@@ -24,9 +24,9 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   final List<_RincianItem> _rincianItems = [];
   // Track which source was last edited: 'slider' or 'rincian'
   String _budgetSource = 'slider';
-  // Metode bayar (diakses via icon bank di budget)
-  String? _metodeBayar;
-  String? _metodeBayarLabel;
+  // Metode bayar (diakses via icon bank di budget). Default cash, bisa diganti.
+  String? _metodeBayar = 'cash';
+  String? _metodeBayarLabel = 'Cash / Tunai';
 
   // Step 3: Batas Waktu
   int _timeoutMinutes = 15;
@@ -87,12 +87,12 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   }
 
   bool get _isFormValid {
+    // Metode bayar tidak wajib (default 'cash'), hanya bisa diganti via icon bank.
     return _selectedCategory != null &&
         _titleController.text.trim().length >= 4 &&
         _budgetFinal >= _budgetMin &&
         _timeoutMinutes >= _timeoutMin &&
-        _alamatMode.isNotEmpty &&
-        _metodeBayar != null;
+        _alamatMode.isNotEmpty;
   }
 
   String get _timeoutType => _timeoutMinutes <= 60 ? 'singkat' : 'panjang';
