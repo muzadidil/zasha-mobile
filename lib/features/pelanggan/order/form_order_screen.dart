@@ -20,10 +20,27 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   final _addressFocus = FocusNode();
   bool _showSuggestions = false;
   int _budget = 50000;
+  String? _metodeBayar;
+  String _timeoutType = 'singkat';
+  int _timeoutMinutes = 60;
 
   static const _budgetMin = 10000;
   static const _budgetMax = 1000000;
   static const _budgetStep = 5000;
+
+  static const _singkatPresets = [
+    _DurasiPreset(minutes: 30, label: '30 menit'),
+    _DurasiPreset(minutes: 60, label: '1 jam'),
+  ];
+
+  static const _panjangPresets = [
+    _DurasiPreset(minutes: 180, label: '3 jam'),
+    _DurasiPreset(minutes: 360, label: '6 jam'),
+    _DurasiPreset(minutes: 1440, label: '1 hari'),
+    _DurasiPreset(minutes: 4320, label: '3 hari'),
+    _DurasiPreset(minutes: 10080, label: '7 hari'),
+    _DurasiPreset(minutes: 43200, label: '30 hari'),
+  ];
 
   static const _dummyAddresses = [
     _Address(
@@ -70,10 +87,26 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   bool get _isFormValid {
     return _selectedCategory != null &&
         _titleController.text.trim().length > 3 &&
-        _descController.text.trim().length > 4 &&
-        _addressController.text.trim().isNotEmpty &&
-        _budget >= _budgetMin;
+        _descController.text.trim().length >= 10 &&
+        _addressController.text.trim().length >= 10 &&
+        _budget >= _budgetMin &&
+        _metodeBayar != null &&
+        _timeoutMinutes > 0;
   }
+
+  DateTime get _timeoutAt =>
+      DateTime.now().add(Duration(minutes: _timeoutMinutes));
+
+  Map<String, dynamic> get _payload => {
+        'kategori': _selectedCategory?.id,
+        'deskripsi':
+            '${_titleController.text.trim()}\n\n${_descController.text.trim()}',
+        'budget': _budget,
+        'alamat': _addressController.text.trim(),
+        'metode_bayar': _metodeBayar,
+        'timeout_type': _timeoutType,
+        'timeout_at': _timeoutAt.toIso8601String(),
+      };
 
   Future<void> _pickCategory() async {
     final picked = await showModalBottomSheet<Category>(
@@ -95,6 +128,7 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
 
   Future<void> _submit() async {
     if (!_isFormValid) return;
+    final payload = _payload;
     await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
@@ -103,11 +137,50 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
           children: [
             Icon(Icons.check_circle, color: AppColors.success, size: 28),
             SizedBox(width: 10),
-            Expanded(child: Text('Order berhasil!')),
+            Expanded(child: Text('Order siap dikirim')),
           ],
         ),
-        content: const Text(
-          'Order kamu sudah di-posting. Zasha terdekat akan segera lihat.\n\n(demo — belum konek API)',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Data berikut akan dikirim ke API order:',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              for (final e in payload.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.slate800,
+                        height: 1.4,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: '${e.key}: ',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        TextSpan(text: '${e.value}'),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              const Text(
+                '(demo — belum konek API)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontStyle: FontStyle.italic,
+                  color: AppColors.slate400,
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -224,6 +297,35 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
                           max: _budgetMax,
                           step: _budgetStep,
                           onChanged: (v) => setState(() => _budget = v),
+                        ),
+                        const SizedBox(height: 14),
+                        _FormCard(
+                          step: 5,
+                          label: 'METODE BAYAR',
+                          child: _PaymentMethodPicker(
+                            selected: _metodeBayar,
+                            onPick: (v) => setState(() => _metodeBayar = v),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _FormCard(
+                          step: 6,
+                          label: 'BATAS WAKTU (TIMEOUT)',
+                          child: _TimeoutPicker(
+                            timeoutType: _timeoutType,
+                            minutes: _timeoutMinutes,
+                            singkatPresets: _singkatPresets,
+                            panjangPresets: _panjangPresets,
+                            onTypeChanged: (t) {
+                              setState(() {
+                                _timeoutType = t;
+                                _timeoutMinutes =
+                                    t == 'singkat' ? 60 : 180;
+                              });
+                            },
+                            onMinutesChanged: (m) =>
+                                setState(() => _timeoutMinutes = m),
+                          ),
                         ),
                         const SizedBox(height: 14),
                         const _TrustNotice(),
@@ -1080,6 +1182,395 @@ class _TrustNotice extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+// PAYMENT METHOD CARD
+// ============================================================
+
+class _PaymentMethod {
+  final String value;
+  final String label;
+  final IconData icon;
+
+  const _PaymentMethod({
+    required this.value,
+    required this.label,
+    required this.icon,
+  });
+}
+
+class _PaymentGroup {
+  final String title;
+  final List<_PaymentMethod> items;
+
+  const _PaymentGroup({required this.title, required this.items});
+}
+
+const _paymentGroups = [
+  _PaymentGroup(
+    title: 'Cash',
+    items: [
+      _PaymentMethod(
+        value: 'cash',
+        label: 'Cash / Tunai',
+        icon: Icons.payments_outlined,
+      ),
+    ],
+  ),
+  _PaymentGroup(
+    title: 'Transfer Bank',
+    items: [
+      _PaymentMethod(
+        value: 'transfer_bca',
+        label: 'Transfer BCA',
+        icon: Icons.account_balance_outlined,
+      ),
+      _PaymentMethod(
+        value: 'transfer_bri',
+        label: 'Transfer BRI',
+        icon: Icons.account_balance_outlined,
+      ),
+      _PaymentMethod(
+        value: 'transfer_mandiri',
+        label: 'Transfer Mandiri',
+        icon: Icons.account_balance_outlined,
+      ),
+      _PaymentMethod(
+        value: 'transfer_bni',
+        label: 'Transfer BNI',
+        icon: Icons.account_balance_outlined,
+      ),
+    ],
+  ),
+  _PaymentGroup(
+    title: 'E-Money',
+    items: [
+      _PaymentMethod(
+        value: 'dana',
+        label: 'DANA',
+        icon: Icons.account_balance_wallet_outlined,
+      ),
+      _PaymentMethod(
+        value: 'ovo',
+        label: 'OVO',
+        icon: Icons.account_balance_wallet_outlined,
+      ),
+      _PaymentMethod(
+        value: 'gopay',
+        label: 'GoPay',
+        icon: Icons.account_balance_wallet_outlined,
+      ),
+      _PaymentMethod(
+        value: 'shopeepay',
+        label: 'ShopeePay',
+        icon: Icons.account_balance_wallet_outlined,
+      ),
+      _PaymentMethod(
+        value: 'linkaja',
+        label: 'LinkAja',
+        icon: Icons.account_balance_wallet_outlined,
+      ),
+    ],
+  ),
+];
+
+class _PaymentMethodPicker extends StatelessWidget {
+  final String? selected;
+  final ValueChanged<String> onPick;
+
+  const _PaymentMethodPicker({required this.selected, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int g = 0; g < _paymentGroups.length; g++) ...[
+          if (g > 0) const SizedBox(height: 12),
+          Text(
+            _paymentGroups[g].title,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.slate600,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final m in _paymentGroups[g].items)
+                _PaymentChip(
+                  method: m,
+                  active: selected == m.value,
+                  onTap: () => onPick(m.value),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        const Text(
+          'Info untuk Zasha — bayar langsung ke Zasha setelah selesai',
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.slate400,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaymentChip extends StatelessWidget {
+  final _PaymentMethod method;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _PaymentChip({
+    required this.method,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: active ? AppColors.navy : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                method.icon,
+                size: 18,
+                color: active ? AppColors.gold : AppColors.slate600,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                method.label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: active ? Colors.white : AppColors.slate800,
+                ),
+              ),
+              if (active) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.check_circle, size: 16, color: AppColors.gold),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// TIMEOUT CARD
+// ============================================================
+
+class _DurasiPreset {
+  final int minutes;
+  final String label;
+
+  const _DurasiPreset({required this.minutes, required this.label});
+}
+
+class _TimeoutPicker extends StatelessWidget {
+  final String timeoutType;
+  final int minutes;
+  final List<_DurasiPreset> singkatPresets;
+  final List<_DurasiPreset> panjangPresets;
+  final ValueChanged<String> onTypeChanged;
+  final ValueChanged<int> onMinutesChanged;
+
+  const _TimeoutPicker({
+    required this.timeoutType,
+    required this.minutes,
+    required this.singkatPresets,
+    required this.panjangPresets,
+    required this.onTypeChanged,
+    required this.onMinutesChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final presets =
+        timeoutType == 'singkat' ? singkatPresets : panjangPresets;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _TimeoutTypeCard(
+                emoji: '🟢',
+                title: 'Singkat (urgent)',
+                desc: 'Order cepat, 30 menit - 1 jam',
+                active: timeoutType == 'singkat',
+                onTap: () => onTypeChanged('singkat'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _TimeoutTypeCard(
+                emoji: '🔵',
+                title: 'Panjang (santai)',
+                desc: 'Bisa nunggu, 1 jam - 30 hari',
+                active: timeoutType == 'panjang',
+                onTap: () => onTypeChanged('panjang'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in presets)
+              _DurasiChip(
+                label: p.label,
+                active: minutes == p.minutes,
+                onTap: () => onMinutesChanged(p.minutes),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _TimeoutTypeCard extends StatelessWidget {
+  final String emoji;
+  final String title;
+  final String desc;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _TimeoutTypeCard({
+    required this.emoji,
+    required this.title,
+    required this.desc,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: active ? AppColors.bgWash : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(emoji, style: const TextStyle(fontSize: 18)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                      ),
+                    ),
+                  ),
+                  if (active)
+                    const Icon(
+                      Icons.check_circle,
+                      size: 18,
+                      color: AppColors.navy,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.slate600,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DurasiChip extends StatelessWidget {
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _DurasiChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(100),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? AppColors.navy : Colors.white,
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: active ? Colors.white : AppColors.slate800,
+            ),
+          ),
+        ),
       ),
     );
   }
