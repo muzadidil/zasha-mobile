@@ -5,11 +5,14 @@ import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/onboarding_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
+import '../features/pelanggan/akun/akun_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
+import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
+import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/form_order_screen.dart';
-import '../features/pelanggan/order/submitting_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
-import '../shared/providers/auth_provider.dart';
+import '../features/pelanggan/order/submitting_screen.dart';
+import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -56,19 +59,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/riwayat',
-        builder: (context, state) => const _Placeholder(title: 'Riwayat'),
+        builder: (context, state) => const RiwayatScreen(),
       ),
       GoRoute(
         path: '/notifikasi',
-        builder: (context, state) => const _Placeholder(title: 'Notifikasi'),
+        builder: (context, state) => const NotifikasiScreen(),
       ),
       GoRoute(
         path: '/akun',
-        builder: (context, state) => const _AkunPlaceholder(),
+        builder: (context, state) => const AkunScreen(),
       ),
       GoRoute(
         path: '/jadi-zasha',
-        builder: (context, state) => const _Placeholder(title: 'Jadi Zasha'),
+        builder: (context, state) => const JadiZashaScreen(),
       ),
     ],
   );
@@ -92,37 +95,6 @@ class _Placeholder extends StatelessWidget {
             Text(
               '$title — Segera hadir',
               style: const TextStyle(fontSize: 16, color: Colors.grey),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AkunPlaceholder extends ConsumerWidget {
-  const _AkunPlaceholder();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Akun')),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.person, size: 64, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('Akun — Segera hadir',
-                style: TextStyle(fontSize: 16, color: Colors.grey)),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: () async {
-                await ref.read(authProvider.notifier).logout();
-                if (context.mounted) context.go('/login');
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Logout'),
             ),
           ],
         ),
