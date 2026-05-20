@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/onboarding_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/register_screen.dart';
 import '../shared/providers/auth_provider.dart';
 import '../theme/colors.dart';
 
@@ -25,7 +26,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => const _RegisterPlaceholder(),
+        builder: (context, state) => const RegisterScreen(),
       ),
       GoRoute(
         path: '/home',
@@ -34,18 +35,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-class _RegisterPlaceholder extends StatelessWidget {
-  const _RegisterPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Daftar')),
-      body: const Center(child: Text('Register Screen — Iterasi 4')),
-    );
-  }
-}
 
 class _HomePlaceholder extends ConsumerWidget {
   const _HomePlaceholder();

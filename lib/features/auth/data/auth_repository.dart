@@ -42,6 +42,36 @@ class AuthRepository {
     }
   }
 
+  Future<AuthResponse> registerPelanggan({
+    required String nama,
+    required String hp,
+    required String password,
+    String deviceName = 'flutter_mobile',
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/v1/auth/pelanggan/register',
+        data: {
+          'nama': nama,
+          'hp': hp,
+          'password': password,
+          'device_name': deviceName,
+        },
+      );
+
+      return AuthResponse.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 422) {
+        final errors = e.response?.data['errors'] as Map<String, dynamic>?;
+        final firstError = errors?.values.first as List?;
+        throw ApiException(
+          (firstError?.first as String?) ?? 'Validasi gagal',
+        );
+      }
+      throw ApiException('Koneksi gagal. Cek internet kamu.');
+    }
+  }
+
   Future<void> logout() async {
     try {
       await _dio.post('/v1/pelanggan/logout');
