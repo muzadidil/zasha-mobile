@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "193224524329",
+    "project_id": "zasha-online-jember",
+    "storage_bucket": "zasha-online-jember.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:193224524329:android:e7038f5ed4a88a9fab1238",
+        "android_client_info": {
+          "package_name": "online.zasha.zasha_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBYD2VHrgiE5ZHhSpkqyAeabcCPrguuJUA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
