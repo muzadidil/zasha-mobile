@@ -129,8 +129,8 @@ class _Spinner extends StatelessWidget {
           ),
           // Logo box
           Container(
-            width: 92,
-            height: 92,
+            width: 96,
+            height: 96,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(22),
@@ -146,14 +146,26 @@ class _Spinner extends StatelessWidget {
                 width: 1.5,
               ),
             ),
-            alignment: Alignment.center,
-            child: const Text(
-              'Z',
-              style: TextStyle(
-                fontSize: 44,
-                fontWeight: FontWeight.w900,
-                color: AppColors.navy,
-                height: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20.5),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Image.asset(
+                  'assets/images/zs-mark.png',
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.high,
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Text(
+                      'Z',
+                      style: TextStyle(
+                        fontSize: 44,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.navy,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
