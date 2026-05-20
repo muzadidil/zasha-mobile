@@ -22,8 +22,8 @@ android {
 
     defaultConfig {
         applicationId = "online.zasha.zasha_mobile"
-        // minSdk 23 required for firebase_messaging
-        minSdk = 23
+        // flutter.minSdkVersion = 24 (Flutter 3.41+), already >= 23 required by firebase_messaging
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
