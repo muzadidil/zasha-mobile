@@ -1,41 +1,72 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/auth_storage.dart';
+import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/domain/auth_models.dart';
 
 class AuthState {
-  final String? token;
-  final String? role;
+  final bool isLoading;
+  final UserData? user;
+  final String? error;
 
-  const AuthState({this.token, this.role});
+  const AuthState({
+    this.isLoading = false,
+    this.user,
+    this.error,
+  });
 
-  bool get isAuthenticated => token != null;
-
-  AuthState copyWith({String? token, String? role}) =>
-      AuthState(token: token ?? this.token, role: role ?? this.role);
+  AuthState copyWith({
+    bool? isLoading,
+    UserData? user,
+    String? error,
+    bool clearError = false,
+  }) {
+    return AuthState(
+      isLoading: isLoading ?? this.isLoading,
+      user: user ?? this.user,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
-  AuthNotifier() : super(const AuthState()) {
-    _load();
-  }
+  final AuthRepository _repo;
 
-  Future<void> _load() async {
-    final token = await AuthStorage.getToken();
-    final role = await AuthStorage.getUserRole();
-    state = AuthState(token: token, role: role);
-  }
+  AuthNotifier(this._repo) : super(const AuthState());
 
-  Future<void> setAuth(String token, String role) async {
-    await AuthStorage.saveToken(token);
-    await AuthStorage.saveUserRole(role);
-    state = AuthState(token: token, role: role);
+  Future<bool> login({required String hp, required String password}) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+
+    try {
+      final response = await _repo.loginPelanggan(hp: hp, password: password);
+
+      await AuthStorage.saveToken(response.token);
+      await AuthStorage.saveUserRole('pelanggan');
+
+      state = state.copyWith(isLoading: false, user: response.user);
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        error: e.toString().replaceAll('Exception: ', ''),
+      );
+      return false;
+    }
   }
 
   Future<void> logout() async {
+    await _repo.logout();
     await AuthStorage.clear();
     state = const AuthState();
   }
+
+  Future<bool> checkAuth() async {
+    final token = await AuthStorage.getToken();
+    return token != null && token.isNotEmpty;
+  }
 }
 
+final authRepositoryProvider = Provider((ref) => AuthRepository());
+
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier();
+  return AuthNotifier(ref.read(authRepositoryProvider));
 });
