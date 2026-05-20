@@ -53,6 +53,34 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  Future<bool> register({
+    required String nama,
+    required String hp,
+    required String password,
+  }) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+
+    try {
+      final response = await _repo.registerPelanggan(
+        nama: nama,
+        hp: hp,
+        password: password,
+      );
+
+      await AuthStorage.saveToken(response.token);
+      await AuthStorage.saveUserRole('pelanggan');
+
+      state = state.copyWith(isLoading: false, user: response.user);
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        error: e.toString().replaceAll('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
   Future<void> logout() async {
     await _repo.logout();
     await AuthStorage.clear();
