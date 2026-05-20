@@ -135,43 +135,56 @@ class _SplashScreenState extends State<SplashScreen>
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
+                        // Gold halo blur
                         Container(
-                          width: 160,
-                          height: 160,
+                          width: 220,
+                          height: 220,
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(40),
-                            color: AppColors.gold.withValues(alpha: 0.22),
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                AppColors.gold.withValues(alpha: 0.28),
+                                AppColors.gold.withValues(alpha: 0.0),
+                              ],
+                            ),
                           ),
                         ),
+                        // White rounded box with logo
                         Container(
-                          width: 128,
-                          height: 128,
-                          padding: const EdgeInsets.all(14),
+                          width: 168,
+                          height: 168,
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(32),
+                            borderRadius: BorderRadius.circular(36),
                             border: Border.all(
-                              color: AppColors.gold.withValues(alpha: 0.4),
-                              width: 1,
+                              color: AppColors.gold.withValues(alpha: 0.45),
+                              width: 1.5,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.gold.withValues(alpha: 0.3),
-                                blurRadius: 48,
-                                offset: const Offset(0, 24),
+                                color: AppColors.gold.withValues(alpha: 0.25),
+                                blurRadius: 40,
+                                offset: const Offset(0, 18),
                               ),
                             ],
                           ),
-                          child: Image.asset(
-                            'assets/images/zs-mark.png',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => const Center(
-                              child: Text(
-                                'Z',
-                                style: TextStyle(
-                                  fontSize: 64,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.navy,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(34.5),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Image.asset(
+                                'assets/images/zs-mark.png',
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                errorBuilder: (_, _, _) => const Center(
+                                  child: Text(
+                                    'Z',
+                                    style: TextStyle(
+                                      fontSize: 72,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppColors.navy,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -185,28 +198,14 @@ class _SplashScreenState extends State<SplashScreen>
                     opacity: _textFade,
                     child: SlideTransition(
                       position: _textSlide,
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Zasha',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.6,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'ZONA · AGREGATOR · SHARE',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.55),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 2.4,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'ZONA · AGREGATOR · SHARE',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.6),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 2.4,
+                        ),
                       ),
                     ),
                   ),
