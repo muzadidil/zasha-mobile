@@ -9,5 +9,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('Zasha'), findsOneWidget);
+
+    // Drain pending timers (splash auto-nav) so test exits cleanly.
+    await tester.pump(const Duration(seconds: 3));
   });
 }
