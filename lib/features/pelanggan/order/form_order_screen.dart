@@ -13,27 +13,27 @@ class FormOrderScreen extends StatefulWidget {
 }
 
 class _FormOrderScreenState extends State<FormOrderScreen> {
-  // Step 1
+  // Step 1: Kategori & Detail
   Category? _selectedCategory;
-  // Step 2
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
-  // Step 3
+  bool _showDesc = false;
+  // Step 2: Budget
   int _budget = 50000;
-  // Step 4
+  bool _showBudgetChips = false;
   final List<_RincianItem> _rincianItems = [];
-  // Step 5
+  // Step 3: Batas Waktu
   int _timeoutMinutes = 15;
-  // Step 6
-  _SavedAlamat? _selectedAlamat;
+  bool _showManualMinutes = false;
+  final _manualMinutesController = TextEditingController();
+  // Step 4: Alamat
   bool _useGps = false;
-  // Step 7
+  // Step 5: Metode Bayar
   String? _metodeBayar;
 
   static const _budgetMin = 10000;
   static const _budgetMax = 1000000;
   static const _budgetStep = 5000;
-
   static const _budgetPresets = [25000, 100000, 250000, 500000];
   static const _timeoutMin = 5;
   static const _timeoutMax = 240;
@@ -44,13 +44,6 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
     _DurasiPreset(minutes: 120, label: '2 jam'),
     _DurasiPreset(minutes: 240, label: '4 jam'),
   ];
-
-  static const _dummyAlamat = _SavedAlamat(
-    label: 'rumah baru',
-    isDefault: true,
-    full:
-        'TOKO MARZA, Krajan, Karangsono, Kabupaten Jember, Jawa Timur',
-  );
 
   @override
   void initState() {
@@ -67,16 +60,16 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   void dispose() {
     _titleController.dispose();
     _descController.dispose();
+    _manualMinutesController.dispose();
     super.dispose();
   }
 
   bool get _isFormValid {
     return _selectedCategory != null &&
         _titleController.text.trim().length >= 4 &&
-        _descController.text.trim().length >= 5 &&
         _budget >= _budgetMin &&
         _timeoutMinutes >= _timeoutMin &&
-        (_selectedAlamat != null || _useGps) &&
+        _useGps &&
         _metodeBayar != null;
   }
 
@@ -85,28 +78,24 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   DateTime get _timeoutAt =>
       DateTime.now().add(Duration(minutes: _timeoutMinutes));
 
-  String get _alamatFinal {
-    if (_useGps) return 'GPS:current_location';
-    return _selectedAlamat?.full ?? '';
-  }
+  String get _alamatFinal => _useGps ? 'GPS:current_location' : '';
 
-  Map<String, dynamic> get _payload => {
-        'kategori': _selectedCategory?.id,
-        'deskripsi':
-            '${_titleController.text.trim()}\n\n${_descController.text.trim()}',
-        'budget': _budget,
-        'rincian_item': _rincianItems
-            .map((r) => {
-                  'nama': r.nama,
-                  'qty': r.qty,
-                  'harga': r.harga,
-                })
-            .toList(),
-        'timeout_type': _timeoutType,
-        'timeout_at': _timeoutAt.toIso8601String(),
-        'alamat': _alamatFinal,
-        'metode_bayar': _metodeBayar,
-      };
+  Map<String, dynamic> get _payload {
+    final desc = _descController.text.trim();
+    final title = _titleController.text.trim();
+    return {
+      'kategori': _selectedCategory?.id,
+      'deskripsi': desc.isEmpty ? title : '$title\n\n$desc',
+      'budget': _budget,
+      'rincian_item': _rincianItems
+          .map((r) => {'nama': r.nama, 'qty': r.qty, 'harga': r.harga})
+          .toList(),
+      'timeout_type': _timeoutType,
+      'timeout_at': _timeoutAt.toIso8601String(),
+      'alamat': _alamatFinal,
+      'metode_bayar': _metodeBayar,
+    };
+  }
 
   Future<void> _pickCategory() async {
     final picked = await showModalBottomSheet<Category>(
@@ -134,6 +123,13 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
           ..addAll(result);
       });
     }
+  }
+
+  void _applyManualMinutes() {
+    final v = int.tryParse(_manualMinutesController.text.trim());
+    if (v == null) return;
+    final clamped = v.clamp(_timeoutMin, _timeoutMax);
+    setState(() => _timeoutMinutes = clamped);
   }
 
   Future<void> _submit() async {
@@ -221,75 +217,97 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       children: [
-                        // Step 1: Kategori
+                        // Step 1: Kategori & Detail
                         _FormCard(
                           step: 1,
-                          label: 'KATEGORI JASA',
-                          child: _CategoryPickerButton(
-                            selected: _selectedCategory,
-                            onTap: _pickCategory,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        // Step 2: Detail Order
-                        _FormCard(
-                          step: 2,
-                          label: 'DETAIL ORDER',
-                          child: _DetailFields(
+                          label: 'KATEGORI & DETAIL',
+                          child: _KategoriDetailFields(
+                            category: _selectedCategory,
+                            onPickCategory: _pickCategory,
                             titleController: _titleController,
                             descController: _descController,
+                            showDesc: _showDesc,
+                            onToggleDesc: () =>
+                                setState(() => _showDesc = !_showDesc),
                             onChanged: () => setState(() {}),
                           ),
                         ),
                         const SizedBox(height: 14),
-                        // Step 3: Budget
+                        // Step 2: Budget
                         _BudgetCard(
                           budget: _budget,
                           min: _budgetMin,
                           max: _budgetMax,
                           step: _budgetStep,
                           presets: _budgetPresets,
+                          showChips: _showBudgetChips,
+                          rincianCount: _rincianItems.length,
                           onChanged: (v) => setState(() => _budget = v),
+                          onToggleChips: () => setState(
+                              () => _showBudgetChips = !_showBudgetChips),
+                          onAddRincian: _editRincian,
                         ),
                         const SizedBox(height: 14),
-                        // Step 4: Rincian Item (opsional)
-                        _RincianItemCard(
-                          items: _rincianItems,
-                          onTap: _editRincian,
-                        ),
-                        const SizedBox(height: 14),
-                        // Step 5: Batas Waktu
+                        // Step 3: Batas Waktu
                         _FormCard(
-                          step: 5,
+                          step: 3,
                           label: 'BATAS WAKTU',
+                          trailing: _ChevronToggle(
+                            expanded: _showManualMinutes,
+                            onTap: () {
+                              setState(() {
+                                _showManualMinutes = !_showManualMinutes;
+                                if (_showManualMinutes) {
+                                  _manualMinutesController.text =
+                                      '$_timeoutMinutes';
+                                }
+                              });
+                            },
+                          ),
                           child: _TimeoutPicker(
                             minutes: _timeoutMinutes,
                             min: _timeoutMin,
                             max: _timeoutMax,
                             presets: _timeoutPresets,
+                            showManual: _showManualMinutes,
+                            manualController: _manualMinutesController,
                             onChanged: (m) =>
                                 setState(() => _timeoutMinutes = m),
+                            onApplyManual: _applyManualMinutes,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        // Step 6: Alamat Tujuan
-                        _AlamatCard(
-                          selected: _selectedAlamat,
-                          useGps: _useGps,
-                          dummyAlamat: _dummyAlamat,
-                          onGpsTap: () => setState(() {
-                            _useGps = true;
-                            _selectedAlamat = null;
-                          }),
-                          onAlamatTap: (a) => setState(() {
-                            _selectedAlamat = a;
-                            _useGps = false;
-                          }),
+                        // Step 4: Alamat
+                        _FormCard(
+                          step: 4,
+                          label: 'ALAMAT TUJUAN',
+                          trailing: GestureDetector(
+                            onTap: () {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content:
+                                      Text('Kelola alamat — segera hadir'),
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              '+ Kelola Alamat',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.navy,
+                              ),
+                            ),
+                          ),
+                          child: _GpsAlamatCard(
+                            active: _useGps,
+                            onTap: () => setState(() => _useGps = true),
+                          ),
                         ),
                         const SizedBox(height: 14),
-                        // Step 7: Metode Bayar
+                        // Step 5: Metode Bayar
                         _FormCard(
-                          step: 7,
+                          step: 5,
                           label: 'METODE BAYAR',
                           child: _PaymentMethodPicker(
                             selected: _metodeBayar,
@@ -530,8 +548,190 @@ class _FormCard extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 1: CATEGORY PICKER
+// CHEVRON TOGGLE (reusable)
 // ============================================================
+
+class _ChevronToggle extends StatelessWidget {
+  final bool expanded;
+  final VoidCallback onTap;
+
+  const _ChevronToggle({required this.expanded, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: AnimatedRotation(
+          turns: expanded ? 0.5 : 0,
+          duration: const Duration(milliseconds: 200),
+          child: const Icon(
+            Icons.expand_more,
+            color: AppColors.slate600,
+            size: 20,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// STEP 1: KATEGORI + DETAIL (gabungan)
+// ============================================================
+
+class _KategoriDetailFields extends StatelessWidget {
+  final Category? category;
+  final VoidCallback onPickCategory;
+  final TextEditingController titleController;
+  final TextEditingController descController;
+  final bool showDesc;
+  final VoidCallback onToggleDesc;
+  final VoidCallback onChanged;
+
+  const _KategoriDetailFields({
+    required this.category,
+    required this.onPickCategory,
+    required this.titleController,
+    required this.descController,
+    required this.showDesc,
+    required this.onToggleDesc,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CategoryPickerButton(selected: category, onTap: onPickCategory),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: titleController,
+                onChanged: (_) => onChanged(),
+                maxLength: 100,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.slate800,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'Judul singkat (cth: Beli rokok + nasi padang)',
+                  hintStyle: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.slate400,
+                  ),
+                  isDense: true,
+                  border: InputBorder.none,
+                  counterText: '',
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _PlusButton(
+              active: showDesc,
+              onTap: onToggleDesc,
+              tooltip: showDesc ? 'Tutup deskripsi' : 'Tambah deskripsi',
+            ),
+          ],
+        ),
+        const Text(
+          'Judul min 4 karakter. Deskripsi opsional.',
+          style: TextStyle(fontSize: 10, color: AppColors.slate400),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          child: showDesc
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 1),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: descController,
+                        onChanged: (_) => onChanged(),
+                        minLines: 3,
+                        maxLines: 8,
+                        maxLength: 1000,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.slate800,
+                        ),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Detail lengkap: ukuran, warna, merk, patokan, dll (opsional)',
+                          hintStyle: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.slate400,
+                          ),
+                          isDense: true,
+                          border: InputBorder.none,
+                          counter: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '${descController.text.length}/1000',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.slate400,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlusButton extends StatelessWidget {
+  final bool active;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  const _PlusButton({required this.active, required this.onTap, this.tooltip});
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = Material(
+      color: active ? AppColors.navy : AppColors.bgWash,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: AnimatedRotation(
+            turns: active ? 0.125 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: Icon(
+              Icons.add,
+              color: active ? Colors.white : AppColors.navy,
+              size: 20,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null) return btn;
+    return Tooltip(message: tooltip!, child: btn);
+  }
+}
 
 class _CategoryPickerButton extends StatelessWidget {
   final Category? selected;
@@ -579,11 +779,11 @@ class _CategoryPickerButton extends StatelessWidget {
               : Row(
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: AppColors.navy.withValues(alpha: 0.15),
                         ),
@@ -591,10 +791,10 @@ class _CategoryPickerButton extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Text(
                         selected!.emoji,
-                        style: const TextStyle(fontSize: 24),
+                        style: const TextStyle(fontSize: 22),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,7 +811,7 @@ class _CategoryPickerButton extends StatelessWidget {
                           Text(
                             selected!.desc,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               color: AppColors.slate600,
                             ),
                           ),
@@ -741,85 +941,7 @@ class _CategoryPickerSheet extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 2: DETAIL FIELDS
-// ============================================================
-
-class _DetailFields extends StatelessWidget {
-  final TextEditingController titleController;
-  final TextEditingController descController;
-  final VoidCallback onChanged;
-
-  const _DetailFields({
-    required this.titleController,
-    required this.descController,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: titleController,
-          onChanged: (_) => onChanged(),
-          maxLength: 100,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: AppColors.slate800,
-          ),
-          decoration: const InputDecoration(
-            hintText: 'Judul singkat (cth: Beli rokok + nasi padang)',
-            hintStyle: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppColors.slate400,
-            ),
-            isDense: true,
-            border: InputBorder.none,
-            counterText: '',
-          ),
-        ),
-        const Divider(height: 16),
-        TextField(
-          controller: descController,
-          onChanged: (_) => onChanged(),
-          minLines: 4,
-          maxLines: 8,
-          maxLength: 1000,
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.slate800,
-          ),
-          decoration: InputDecoration(
-            hintText:
-                'Detail lengkap: ukuran, warna, merk, patokan, dll',
-            hintStyle: const TextStyle(
-              fontSize: 13,
-              color: AppColors.slate400,
-            ),
-            isDense: true,
-            border: InputBorder.none,
-            counter: Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '${descController.text.length}/1000',
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppColors.slate400,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ============================================================
-// STEP 3: BUDGET CARD
+// STEP 2: BUDGET CARD (chips collapsible + tombol rincian)
 // ============================================================
 
 String _formatRp(int v) {
@@ -839,7 +961,11 @@ class _BudgetCard extends StatelessWidget {
   final int max;
   final int step;
   final List<int> presets;
+  final bool showChips;
+  final int rincianCount;
   final ValueChanged<int> onChanged;
+  final VoidCallback onToggleChips;
+  final VoidCallback onAddRincian;
 
   const _BudgetCard({
     required this.budget,
@@ -847,7 +973,11 @@ class _BudgetCard extends StatelessWidget {
     required this.max,
     required this.step,
     required this.presets,
+    required this.showChips,
+    required this.rincianCount,
     required this.onChanged,
+    required this.onToggleChips,
+    required this.onAddRincian,
   });
 
   @override
@@ -877,7 +1007,7 @@ class _BudgetCard extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: const Text(
-                  '3',
+                  '2',
                   style: TextStyle(
                     color: AppColors.navy,
                     fontSize: 12,
@@ -886,14 +1016,30 @@ class _BudgetCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              const Text(
-                'BUDGET KAMU',
-                style: TextStyle(
-                  color: AppColors.gold,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
+              const Expanded(
+                child: Text(
+                  'BUDGET KAMU',
+                  style: TextStyle(
+                    color: AppColors.gold,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
                 ),
+              ),
+              _DarkIconButton(
+                icon: Icons.add,
+                tooltip: rincianCount > 0
+                    ? 'Edit rincian ($rincianCount)'
+                    : 'Tambah rincian item',
+                badge: rincianCount > 0 ? '$rincianCount' : null,
+                onTap: onAddRincian,
+              ),
+              const SizedBox(width: 8),
+              _DarkIconButton(
+                icon: showChips ? Icons.expand_less : Icons.expand_more,
+                tooltip: showChips ? 'Tutup preset' : 'Pilih preset cepat',
+                onTap: onToggleChips,
               ),
             ],
           ),
@@ -945,22 +1091,91 @@ class _BudgetCard extends StatelessWidget {
               onChanged: (v) => onChanged(v.toInt()),
             ),
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final v in presets)
-                _DarkChip(
-                  label: '${(v / 1000).toInt()}rb',
-                  active: budget == v,
-                  onTap: () => onChanged(v),
-                ),
-            ],
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            child: showChips
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final v in presets)
+                          _DarkChip(
+                            label: '${(v / 1000).toInt()}rb',
+                            active: budget == v,
+                            onTap: () => onChanged(v),
+                          ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ),
     );
+  }
+}
+
+class _DarkIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final String? badge;
+
+  const _DarkIconButton({
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+    this.badge,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = Material(
+      color: Colors.white.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            SizedBox(
+              width: 30,
+              height: 30,
+              child: Icon(icon, color: Colors.white, size: 18),
+            ),
+            if (badge != null)
+              Positioned(
+                right: -4,
+                top: -4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (tooltip == null) return btn;
+    return Tooltip(message: tooltip!, child: btn);
   }
 }
 
@@ -1008,7 +1223,7 @@ class _DarkChip extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 4: RINCIAN ITEM (OPSIONAL)
+// RINCIAN ITEM BOTTOM SHEET (opsional, dipanggil dari Budget +)
 // ============================================================
 
 class _RincianItem {
@@ -1017,121 +1232,6 @@ class _RincianItem {
   final int? harga;
 
   const _RincianItem({required this.nama, required this.qty, this.harga});
-}
-
-class _RincianItemCard extends StatelessWidget {
-  final List<_RincianItem> items;
-  final VoidCallback onTap;
-
-  const _RincianItemCard({required this.items, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasItems = items.isNotEmpty;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: hasItems
-                  ? AppColors.navy.withValues(alpha: 0.2)
-                  : AppColors.slate200,
-              style: hasItems ? BorderStyle.solid : BorderStyle.solid,
-              width: 1.5,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      '4',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'RINCIAN ITEM (opsional)',
-                    style: TextStyle(
-                      color: AppColors.slate600,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.bgWash,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.receipt_long_outlined,
-                      color: AppColors.navy,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          hasItems
-                              ? '${items.length} item terisi'
-                              : 'Tambah rincian belanja',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.slate800,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Detail belanja seperti nota kasir',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.slate600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right, color: AppColors.slate400),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _RincianItemSheet extends StatefulWidget {
@@ -1207,7 +1307,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Rincian Item',
+                  'Rincian Item (opsional)',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -1252,8 +1352,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                             color: AppColors.danger,
                             size: 20,
                           ),
-                          onPressed: () =>
-                              setState(() => _items.removeAt(i)),
+                          onPressed: () => setState(() => _items.removeAt(i)),
                         ),
                       ],
                     ),
@@ -1337,7 +1436,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
 }
 
 // ============================================================
-// STEP 5: TIMEOUT PICKER
+// STEP 3: TIMEOUT PICKER (+ optional manual input)
 // ============================================================
 
 class _DurasiPreset {
@@ -1352,14 +1451,20 @@ class _TimeoutPicker extends StatelessWidget {
   final int min;
   final int max;
   final List<_DurasiPreset> presets;
+  final bool showManual;
+  final TextEditingController manualController;
   final ValueChanged<int> onChanged;
+  final VoidCallback onApplyManual;
 
   const _TimeoutPicker({
     required this.minutes,
     required this.min,
     required this.max,
     required this.presets,
+    required this.showManual,
+    required this.manualController,
     required this.onChanged,
+    required this.onApplyManual,
   });
 
   String _displayDurasi(int m) {
@@ -1439,6 +1544,45 @@ class _TimeoutPicker extends StatelessWidget {
               ),
           ],
         ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          child: showManual
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: manualController,
+                          keyboardType: TextInputType.number,
+                          onSubmitted: (_) => onApplyManual(),
+                          decoration: InputDecoration(
+                            labelText: 'Menit pasti (5-240)',
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                            suffixText: 'menit',
+                            suffixStyle: const TextStyle(
+                              color: AppColors.slate600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: onApplyManual,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.navy,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Set'),
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }
@@ -1486,99 +1630,155 @@ class _LightChip extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 6: ALAMAT
+// STEP 4: ALAMAT (GPS only, dengan pulse halo)
 // ============================================================
 
-class _SavedAlamat {
-  final String label;
-  final String full;
-  final bool isDefault;
+class _GpsAlamatCard extends StatelessWidget {
+  final bool active;
+  final VoidCallback onTap;
 
-  const _SavedAlamat({
-    required this.label,
-    required this.full,
-    this.isDefault = false,
-  });
-}
-
-class _AlamatCard extends StatelessWidget {
-  final _SavedAlamat? selected;
-  final bool useGps;
-  final _SavedAlamat dummyAlamat;
-  final VoidCallback onGpsTap;
-  final ValueChanged<_SavedAlamat> onAlamatTap;
-
-  const _AlamatCard({
-    required this.selected,
-    required this.useGps,
-    required this.dummyAlamat,
-    required this.onGpsTap,
-    required this.onAlamatTap,
-  });
+  const _GpsAlamatCard({required this.active, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return _FormCard(
-      step: 6,
-      label: 'ALAMAT TUJUAN',
-      trailing: GestureDetector(
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Kelola alamat — segera hadir')),
-          );
-        },
-        child: const Text(
-          '+ Kelola Alamat',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            color: AppColors.navy,
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _AlamatOptionTile(
-            icon: Icons.my_location,
-            iconColor: AppColors.success,
-            title: 'Gunakan Lokasi Saat Ini',
-            subtitle: 'Otomatis dari GPS HP kamu',
-            active: useGps,
-            onTap: onGpsTap,
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              const Expanded(child: Divider(color: AppColors.slate200)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  'ATAU PILIH ALAMAT TERSIMPAN',
-                  style: TextStyle(
-                    color: AppColors.slate400,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                  ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: active ? AppColors.bgWash : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: active ? AppColors.navy : AppColors.slate200,
+                  width: active ? 1.5 : 1,
                 ),
               ),
-              const Expanded(child: Divider(color: AppColors.slate200)),
-            ],
+              child: Row(
+                children: [
+                  const _PulseGpsIcon(),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Gunakan Lokasi Saat Ini',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.slate800,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Otomatis dari GPS HP kamu',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.slate600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (active)
+                    const Icon(
+                      Icons.check_circle,
+                      color: AppColors.navy,
+                      size: 20,
+                    ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 10),
-          _SavedAlamatTile(
-            alamat: dummyAlamat,
-            active: selected?.label == dummyAlamat.label,
-            onTap: () => onAlamatTap(dummyAlamat),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'Alamat hanya terlihat Zasha setelah order diambil.',
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.slate400,
+            fontStyle: FontStyle.italic,
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'Alamat hanya terlihat Zasha setelah order diambil.',
-            style: TextStyle(
-              fontSize: 11,
-              color: AppColors.slate400,
-              fontStyle: FontStyle.italic,
+        ),
+      ],
+    );
+  }
+}
+
+class _PulseGpsIcon extends StatefulWidget {
+  const _PulseGpsIcon();
+
+  @override
+  State<_PulseGpsIcon> createState() => _PulseGpsIconState();
+}
+
+class _PulseGpsIconState extends State<_PulseGpsIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, _) {
+              final t = _ctrl.value;
+              final size = 28 + (16 * t);
+              final opacity = (1.0 - t) * 0.5;
+              return Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.info.withValues(alpha: opacity),
+                ),
+              );
+            },
+          ),
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: AppColors.info,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.info.withValues(alpha: 0.4),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.my_location,
+              color: Colors.white,
+              size: 16,
             ),
           ),
         ],
@@ -1587,209 +1787,8 @@ class _AlamatCard extends StatelessWidget {
   }
 }
 
-class _AlamatOptionTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _AlamatOptionTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: active ? AppColors.bgWash : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? AppColors.navy : AppColors.slate200,
-              width: active ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.slate800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.slate600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (active)
-                const Icon(
-                  Icons.check_circle,
-                  color: AppColors.navy,
-                  size: 20,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SavedAlamatTile extends StatelessWidget {
-  final _SavedAlamat alamat;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _SavedAlamatTile({
-    required this.alamat,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: active ? AppColors.bgWash : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? AppColors.navy : AppColors.slate200,
-              width: active ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.home_outlined,
-                  color: AppColors.navy,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          alamat.label,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.slate800,
-                          ),
-                        ),
-                        if (alamat.isDefault) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.gold,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'DEFAULT',
-                              style: TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.navy,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      alamat.full,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.slate600,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (active)
-                const Icon(
-                  Icons.check_circle,
-                  color: AppColors.navy,
-                  size: 20,
-                )
-              else
-                const Icon(
-                  Icons.chevron_right,
-                  color: AppColors.slate400,
-                  size: 20,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ============================================================
-// STEP 7: PAYMENT METHOD
+// STEP 5: PAYMENT METHOD
 // ============================================================
 
 class _PaymentMethod {
