@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 class AppColors {
   // Brand
-  static const navy = Color(0xFF1E3A5F);
-  static const navyDark = Color(0xFF142943);
-  static const gold = Color(0xFFD4A574);
-  static const goldDark = Color(0xFFB8854D);
+  static const navy = Color(0xFF1F2F65);
+  static const navyDark = Color(0xFF172548);
+  static const navyDeepest = Color(0xFF0F1A33);
+  static const gold = Color(0xFFC9A227);
+  static const goldDark = Color(0xFFA8841F);
+  static const bgWash = Color(0xFFF0F3FA);
 
   // Neutral
   static const slate50 = Color(0xFFF8FAFC);
