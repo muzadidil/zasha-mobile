@@ -171,71 +171,10 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
     }
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     if (!_isFormValid) return;
-    final payload = _payload;
-    await showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.check_circle, color: AppColors.success, size: 28),
-            SizedBox(width: 10),
-            Expanded(child: Text('Order siap dikirim')),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Data berikut akan dikirim ke API order:',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 10),
-              for (final e in payload.entries)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.slate800,
-                        height: 1.4,
-                      ),
-                      children: [
-                        TextSpan(
-                          text: '${e.key}: ',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        TextSpan(text: '${e.value}'),
-                      ],
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 8),
-              const Text(
-                '(demo — belum konek API)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontStyle: FontStyle.italic,
-                  color: AppColors.slate400,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
-    if (mounted) context.go('/home');
+    debugPrint('Order payload: $_payload');
+    context.go('/submitting');
   }
 
   @override
