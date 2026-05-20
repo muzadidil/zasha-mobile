@@ -1236,6 +1236,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
   final _qtyController = TextEditingController(text: '1');
   final _hargaController = TextEditingController();
   final _namaFocus = FocusNode();
+  String? _inputError;
 
   @override
   void initState() {
@@ -1262,16 +1263,33 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
 
   void _add() {
     final nama = _namaController.text.trim();
-    final qty = int.tryParse(_qtyController.text.trim()) ?? 0;
+    final qtyText = _qtyController.text.trim();
+    final qty = int.tryParse(qtyText) ?? 0;
     final harga = int.tryParse(_hargaController.text.trim());
-    if (nama.isEmpty || qty <= 0) return;
+    if (nama.isEmpty) {
+      setState(() => _inputError = 'Isi nama item dulu');
+      _namaFocus.requestFocus();
+      return;
+    }
+    if (qty <= 0) {
+      setState(() => _inputError = 'Qty minimal 1');
+      return;
+    }
     setState(() {
       _items.add(_RincianItem(nama: nama, qty: qty, harga: harga));
+      _inputError = null;
       _namaController.clear();
       _qtyController.text = '1';
       _hargaController.clear();
     });
-    _namaFocus.requestFocus();
+    // Pastikan focus balik ke nama supaya bisa langsung ngetik item berikutnya
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _namaFocus.requestFocus();
+    });
+  }
+
+  void _remove(int i) {
+    setState(() => _items.removeAt(i));
   }
 
   @override
@@ -1304,10 +1322,12 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Rincian Item (opsional)',
-                      style: TextStyle(
+                      _items.isEmpty
+                          ? 'Rincian Item (opsional)'
+                          : 'Rincian Item (${_items.length})',
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppColors.slate800,
@@ -1336,68 +1356,34 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
             ),
             const SizedBox(height: 8),
             Flexible(
-              child: _items.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 20),
-                      child: Text(
-                        'Belum ada item. Tambah item satu per satu di bawah.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.slate400,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: _items.length,
-                      itemBuilder: (_, i) {
-                        final it = _items[i];
-                        final sub = it.harga != null ? it.harga! * it.qty : 0;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${it.qty}× ${it.nama}',
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.slate800,
-                                      ),
-                                    ),
-                                    if (it.harga != null)
-                                      Text(
-                                        '${_formatRp(it.harga!)} × ${it.qty} = ${_formatRp(sub)}',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.slate600,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: AppColors.danger,
-                                  size: 20,
-                                ),
-                                onPressed: () =>
-                                    setState(() => _items.removeAt(i)),
-                              ),
-                            ],
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'Belum ada item. Tambah item satu per satu di bawah.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.slate400,
+                            fontStyle: FontStyle.italic,
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      )
+                    else
+                      for (int i = 0; i < _items.length; i++)
+                        _RincianRow(
+                          key: ValueKey('rincian_$i'),
+                          index: i,
+                          item: _items[i],
+                          onDelete: () => _remove(i),
+                        ),
+                  ],
+                ),
+              ),
             ),
             const Divider(height: 1),
             Padding(
@@ -1439,7 +1425,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _add(),
                       decoration: const InputDecoration(
-                        labelText: 'Harga (opsional)',
+                        labelText: 'Harga',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -1448,8 +1434,23 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                 ],
               ),
             ),
+            if (_inputError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _inputError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
               child: Row(
                 children: [
                   Expanded(
@@ -1457,6 +1458,11 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                       onPressed: _add,
                       icon: const Icon(Icons.add),
                       label: const Text('Tambah item'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.navy,
+                        side: const BorderSide(color: AppColors.navy),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1466,6 +1472,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.navy,
                         foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       child: const Text('Simpan'),
                     ),
@@ -1475,6 +1482,81 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _RincianRow extends StatelessWidget {
+  final int index;
+  final _RincianItem item;
+  final VoidCallback onDelete;
+
+  const _RincianRow({
+    super.key,
+    required this.index,
+    required this.item,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = item.harga != null ? item.harga! * item.qty : 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: AppColors.bgWash,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '${index + 1}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navy,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${item.qty}× ${item.nama}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.slate800,
+                  ),
+                ),
+                if (item.harga != null)
+                  Text(
+                    '${_formatRp(item.harga!)} × ${item.qty} = ${_formatRp(sub)}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.slate600,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(
+              Icons.delete_outline,
+              color: AppColors.danger,
+              size: 20,
+            ),
+            onPressed: onDelete,
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
       ),
     );
   }
