@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/categories.dart';
 
+// Minimum order (Rp). Module-level supaya bisa dipakai sheet rincian juga.
+const int _budgetMinOrder = 10000;
+
 class FormOrderScreen extends StatefulWidget {
   final String? initialKategoriId;
 
@@ -35,7 +38,7 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   // Step 4: Alamat (default = saved)
   String _alamatMode = 'saved'; // 'saved' atau 'gps'
 
-  static const _budgetMin = 10000;
+  static const _budgetMin = _budgetMinOrder;
   static const _budgetMax = 1000000;
   static const _budgetStep = 5000;
   static const _timeoutMin = 5;
@@ -278,6 +281,9 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
                           step: _budgetStep,
                           rincianCount: _rincianItems.length,
                           metodeBayarLabel: _metodeBayarLabel,
+                          belowMin: _budgetFinal < _budgetMin,
+                          fromRincian: _budgetSource == 'rincian' &&
+                              _rincianTotal > 0,
                           onSliderChanged: (v) => setState(() {
                             _budgetSlider = v;
                             _budgetSource = 'slider';
@@ -987,6 +993,8 @@ class _BudgetCard extends StatelessWidget {
   final int step;
   final int rincianCount;
   final String? metodeBayarLabel;
+  final bool belowMin;
+  final bool fromRincian;
   final ValueChanged<int> onSliderChanged;
   final VoidCallback onAddRincian;
   final VoidCallback onPickMetode;
@@ -999,6 +1007,8 @@ class _BudgetCard extends StatelessWidget {
     required this.step,
     required this.rincianCount,
     required this.metodeBayarLabel,
+    required this.belowMin,
+    required this.fromRincian,
     required this.onSliderChanged,
     required this.onAddRincian,
     required this.onPickMetode,
@@ -1073,13 +1083,40 @@ class _BudgetCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Text(
-            _formatRp(budget),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                _formatRp(budget),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (fromRincian) ...[
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.gold.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                    child: const Text(
+                      'dari rincian',
+                      style: TextStyle(
+                        color: AppColors.gold,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -1103,6 +1140,39 @@ class _BudgetCard extends StatelessWidget {
               ),
             ],
           ),
+          if (belowMin) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.danger.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Minimal order ${_formatRp(min)}. Naikkan budget atau rincian.',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 4),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -1367,15 +1437,19 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: AppColors.gold.withValues(alpha: 0.15),
+                        color: _total < _budgetMinOrder
+                            ? AppColors.danger.withValues(alpha: 0.15)
+                            : AppColors.gold.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(100),
                       ),
                       child: Text(
                         'Total: ${_formatRp(_total)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.navy,
+                          color: _total < _budgetMinOrder
+                              ? AppColors.danger
+                              : AppColors.navy,
                         ),
                       ),
                     ),
@@ -1383,6 +1457,42 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_total > 0 && _total < _budgetMinOrder)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.danger.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppColors.danger,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Total ${_formatRp(_total)} di bawah minimum order ${_formatRp(_budgetMinOrder)}.',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.danger,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
