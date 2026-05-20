@@ -1292,6 +1292,34 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
     setState(() => _items.removeAt(i));
   }
 
+  // Auto-commit input yang masih nyangkut di TextField sebelum tutup sheet.
+  // Aturan:
+  //  - Kalau nama & harga & qty kosong semua → skip (gak commit)
+  //  - Kalau salah satu terisi → commit dengan default sensible:
+  //      nama kosong → 'Item ${_items.length + 1}'
+  //      qty kosong/0 → 1
+  //      harga kosong → null
+  void _commitPendingAndClose() {
+    final nama = _namaController.text.trim();
+    final qtyText = _qtyController.text.trim();
+    final hargaText = _hargaController.text.trim();
+    final harga = int.tryParse(hargaText);
+    final qtyParsed = int.tryParse(qtyText) ?? 0;
+
+    // Cek apakah ada input "berarti" yang nyangkut
+    final hasName = nama.isNotEmpty;
+    final hasHarga = harga != null && harga > 0;
+    // qty default '1' setelah _add() — anggap ada input qty kalau text bukan '1' dan bukan kosong
+    final hasCustomQty = qtyText.isNotEmpty && qtyText != '1' && qtyParsed > 0;
+
+    if (hasName || hasHarga || hasCustomQty) {
+      final finalNama = nama.isEmpty ? 'Item ${_items.length + 1}' : nama;
+      final finalQty = qtyParsed > 0 ? qtyParsed : 1;
+      _items.add(_RincianItem(nama: finalNama, qty: finalQty, harga: harga));
+    }
+    Navigator.of(context).pop(_items);
+  }
+
   @override
   Widget build(BuildContext context) {
     final viewInsets = MediaQuery.of(context).viewInsets.bottom;
@@ -1468,7 +1496,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () => Navigator.of(context).pop(_items),
+                      onPressed: _commitPendingAndClose,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.navy,
                         foregroundColor: Colors.white,
