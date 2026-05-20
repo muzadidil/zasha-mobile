@@ -6,6 +6,14 @@ import '../features/auth/presentation/onboarding_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/pelanggan/akun/akun_screen.dart';
+import '../features/pelanggan/akun/pages/alamat_screen.dart';
+import '../features/pelanggan/akun/pages/cara_kerja_screen.dart';
+import '../features/pelanggan/akun/pages/faq_screen.dart';
+import '../features/pelanggan/akun/pages/info_pribadi_screen.dart';
+import '../features/pelanggan/akun/pages/kontak_cs_screen.dart';
+import '../features/pelanggan/akun/pages/lapor_form_screen.dart';
+import '../features/pelanggan/akun/pages/rating_saya_screen.dart';
+import '../features/pelanggan/akun/pages/verifikasi_wa_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
@@ -72,6 +80,47 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/jadi-zasha',
         builder: (context, state) => const JadiZashaScreen(),
+      ),
+      // Submenu Akun
+      GoRoute(
+        path: '/akun/info',
+        builder: (context, state) => const InfoPribadiScreen(),
+      ),
+      GoRoute(
+        path: '/akun/alamat',
+        builder: (context, state) => const AlamatScreen(),
+      ),
+      GoRoute(
+        path: '/akun/verifikasi-wa',
+        builder: (context, state) => const VerifikasiWaScreen(),
+      ),
+      GoRoute(
+        path: '/akun/rating',
+        builder: (context, state) => const RatingSayaScreen(),
+      ),
+      // Bantuan
+      GoRoute(
+        path: '/bantuan/cara-kerja',
+        builder: (context, state) => const CaraKerjaScreen(),
+      ),
+      GoRoute(
+        path: '/bantuan/faq',
+        builder: (context, state) => const FaqScreen(),
+      ),
+      GoRoute(
+        path: '/bantuan/cs',
+        builder: (context, state) => const KontakCsScreen(),
+      ),
+      // Laporan
+      GoRoute(
+        path: '/lapor/abuse',
+        builder: (context, state) =>
+            const LaporFormScreen(kind: LaporKind.abuse),
+      ),
+      GoRoute(
+        path: '/lapor/bug',
+        builder: (context, state) =>
+            const LaporFormScreen(kind: LaporKind.bug),
       ),
     ],
   );
