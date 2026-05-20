@@ -6,6 +6,7 @@ import '../features/auth/presentation/onboarding_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
+import '../features/pelanggan/order/form_order_screen.dart';
 import '../shared/providers/auth_provider.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -34,7 +35,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/form',
-        builder: (context, state) => const _Placeholder(title: 'Posting Order'),
+        builder: (context, state) => FormOrderScreen(
+          initialKategoriId: state.uri.queryParameters['kategori'],
+        ),
       ),
       GoRoute(
         path: '/category-picker',
