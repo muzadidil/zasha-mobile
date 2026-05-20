@@ -18,23 +18,26 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
   bool _showDesc = false;
+
   // Step 2: Budget
-  int _budget = 50000;
-  bool _showBudgetChips = false;
+  int _budgetSlider = 50000;
   final List<_RincianItem> _rincianItems = [];
+  // Track which source was last edited: 'slider' or 'rincian'
+  String _budgetSource = 'slider';
+  // Metode bayar (diakses via icon bank di budget)
+  String? _metodeBayar;
+  String? _metodeBayarLabel;
+
   // Step 3: Batas Waktu
   int _timeoutMinutes = 15;
-  bool _showManualMinutes = false;
-  final _manualMinutesController = TextEditingController();
-  // Step 4: Alamat
-  bool _useGps = false;
-  // Step 5: Metode Bayar
-  String? _metodeBayar;
+  bool _showTimeoutChips = true;
+
+  // Step 4: Alamat (default = saved)
+  String _alamatMode = 'saved'; // 'saved' atau 'gps'
 
   static const _budgetMin = 10000;
   static const _budgetMax = 1000000;
   static const _budgetStep = 5000;
-  static const _budgetPresets = [25000, 100000, 250000, 500000];
   static const _timeoutMin = 5;
   static const _timeoutMax = 240;
   static const _timeoutPresets = [
@@ -44,6 +47,11 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
     _DurasiPreset(minutes: 120, label: '2 jam'),
     _DurasiPreset(minutes: 240, label: '4 jam'),
   ];
+
+  // Dummy saved address
+  static const _savedAlamatLabel = 'Rumah';
+  static const _savedAlamatDetail =
+      'Jl. Soekarno Hatta No. 123, Krajan, Kebomas, Gresik';
 
   @override
   void initState() {
@@ -60,16 +68,30 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   void dispose() {
     _titleController.dispose();
     _descController.dispose();
-    _manualMinutesController.dispose();
     super.dispose();
+  }
+
+  // Total rincian (qty × harga jika ada, kalau tidak ada harga skip)
+  int get _rincianTotal {
+    int total = 0;
+    for (final r in _rincianItems) {
+      if (r.harga != null) total += r.harga! * r.qty;
+    }
+    return total;
+  }
+
+  // Budget final: nilai terakhir yang diisi
+  int get _budgetFinal {
+    if (_budgetSource == 'rincian' && _rincianTotal > 0) return _rincianTotal;
+    return _budgetSlider;
   }
 
   bool get _isFormValid {
     return _selectedCategory != null &&
         _titleController.text.trim().length >= 4 &&
-        _budget >= _budgetMin &&
+        _budgetFinal >= _budgetMin &&
         _timeoutMinutes >= _timeoutMin &&
-        _useGps &&
+        _alamatMode.isNotEmpty &&
         _metodeBayar != null;
   }
 
@@ -78,7 +100,9 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
   DateTime get _timeoutAt =>
       DateTime.now().add(Duration(minutes: _timeoutMinutes));
 
-  String get _alamatFinal => _useGps ? 'GPS:current_location' : '';
+  String get _alamatFinal => _alamatMode == 'gps'
+      ? 'GPS:current_location'
+      : '$_savedAlamatLabel: $_savedAlamatDetail';
 
   Map<String, dynamic> get _payload {
     final desc = _descController.text.trim();
@@ -86,7 +110,7 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
     return {
       'kategori': _selectedCategory?.id,
       'deskripsi': desc.isEmpty ? title : '$title\n\n$desc',
-      'budget': _budget,
+      'budget': _budgetFinal,
       'rincian_item': _rincianItems
           .map((r) => {'nama': r.nama, 'qty': r.qty, 'harga': r.harga})
           .toList(),
@@ -121,15 +145,27 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
         _rincianItems
           ..clear()
           ..addAll(result);
+        // Kalau ada rincian dengan harga → budget jadi total rincian
+        if (_rincianTotal > 0) {
+          _budgetSource = 'rincian';
+        }
       });
     }
   }
 
-  void _applyManualMinutes() {
-    final v = int.tryParse(_manualMinutesController.text.trim());
-    if (v == null) return;
-    final clamped = v.clamp(_timeoutMin, _timeoutMax);
-    setState(() => _timeoutMinutes = clamped);
+  Future<void> _pickMetodeBayar() async {
+    final result = await showModalBottomSheet<_MetodeBayarResult>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _MetodeBayarSheet(selected: _metodeBayar),
+    );
+    if (result != null) {
+      setState(() {
+        _metodeBayar = result.value;
+        _metodeBayarLabel = result.label;
+      });
+    }
   }
 
   Future<void> _submit() async {
@@ -233,51 +269,44 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        // Step 2: Budget
+                        // Step 2: Budget (slider + rincian + metode bayar)
                         _BudgetCard(
-                          budget: _budget,
+                          budget: _budgetFinal,
+                          sliderValue: _budgetSlider,
                           min: _budgetMin,
                           max: _budgetMax,
                           step: _budgetStep,
-                          presets: _budgetPresets,
-                          showChips: _showBudgetChips,
                           rincianCount: _rincianItems.length,
-                          onChanged: (v) => setState(() => _budget = v),
-                          onToggleChips: () => setState(
-                              () => _showBudgetChips = !_showBudgetChips),
+                          metodeBayarLabel: _metodeBayarLabel,
+                          onSliderChanged: (v) => setState(() {
+                            _budgetSlider = v;
+                            _budgetSource = 'slider';
+                          }),
                           onAddRincian: _editRincian,
+                          onPickMetode: _pickMetodeBayar,
                         ),
                         const SizedBox(height: 14),
-                        // Step 3: Batas Waktu
+                        // Step 3: Batas Waktu (slider + chips only)
                         _FormCard(
                           step: 3,
                           label: 'BATAS WAKTU',
                           trailing: _ChevronToggle(
-                            expanded: _showManualMinutes,
-                            onTap: () {
-                              setState(() {
-                                _showManualMinutes = !_showManualMinutes;
-                                if (_showManualMinutes) {
-                                  _manualMinutesController.text =
-                                      '$_timeoutMinutes';
-                                }
-                              });
-                            },
+                            expanded: _showTimeoutChips,
+                            onTap: () => setState(
+                                () => _showTimeoutChips = !_showTimeoutChips),
                           ),
                           child: _TimeoutPicker(
                             minutes: _timeoutMinutes,
                             min: _timeoutMin,
                             max: _timeoutMax,
                             presets: _timeoutPresets,
-                            showManual: _showManualMinutes,
-                            manualController: _manualMinutesController,
+                            showChips: _showTimeoutChips,
                             onChanged: (m) =>
                                 setState(() => _timeoutMinutes = m),
-                            onApplyManual: _applyManualMinutes,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        // Step 4: Alamat
+                        // Step 4: Alamat (saved kiri + GPS kanan)
                         _FormCard(
                           step: 4,
                           label: 'ALAMAT TUJUAN',
@@ -299,19 +328,14 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
                               ),
                             ),
                           ),
-                          child: _GpsAlamatCard(
-                            active: _useGps,
-                            onTap: () => setState(() => _useGps = true),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        // Step 5: Metode Bayar
-                        _FormCard(
-                          step: 5,
-                          label: 'METODE BAYAR',
-                          child: _PaymentMethodPicker(
-                            selected: _metodeBayar,
-                            onPick: (v) => setState(() => _metodeBayar = v),
+                          child: _AlamatPicker(
+                            mode: _alamatMode,
+                            savedLabel: _savedAlamatLabel,
+                            savedDetail: _savedAlamatDetail,
+                            onPickSaved: () =>
+                                setState(() => _alamatMode = 'saved'),
+                            onPickGps: () =>
+                                setState(() => _alamatMode = 'gps'),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -941,7 +965,7 @@ class _CategoryPickerSheet extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 2: BUDGET CARD (chips collapsible + tombol rincian)
+// STEP 2: BUDGET CARD (slider + rincian + metode bayar)
 // ============================================================
 
 String _formatRp(int v) {
@@ -957,32 +981,34 @@ String _formatRp(int v) {
 
 class _BudgetCard extends StatelessWidget {
   final int budget;
+  final int sliderValue;
   final int min;
   final int max;
   final int step;
-  final List<int> presets;
-  final bool showChips;
   final int rincianCount;
-  final ValueChanged<int> onChanged;
-  final VoidCallback onToggleChips;
+  final String? metodeBayarLabel;
+  final ValueChanged<int> onSliderChanged;
   final VoidCallback onAddRincian;
+  final VoidCallback onPickMetode;
 
   const _BudgetCard({
     required this.budget,
+    required this.sliderValue,
     required this.min,
     required this.max,
     required this.step,
-    required this.presets,
-    required this.showChips,
     required this.rincianCount,
-    required this.onChanged,
-    required this.onToggleChips,
+    required this.metodeBayarLabel,
+    required this.onSliderChanged,
     required this.onAddRincian,
+    required this.onPickMetode,
   });
 
   @override
   Widget build(BuildContext context) {
     final komisi = (budget * 0.05).round();
+    // Slider value harus tetap di range — kalau budget dari rincian, slider tampilkan budget final
+    final displaySlider = budget.clamp(min, max).toDouble();
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -1037,9 +1063,12 @@ class _BudgetCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               _DarkIconButton(
-                icon: showChips ? Icons.expand_less : Icons.expand_more,
-                tooltip: showChips ? 'Tutup preset' : 'Pilih preset cepat',
-                onTap: onToggleChips,
+                icon: Icons.account_balance_outlined,
+                tooltip: metodeBayarLabel == null
+                    ? 'Pilih metode bayar'
+                    : 'Metode: $metodeBayarLabel',
+                badge: metodeBayarLabel != null ? '✓' : null,
+                onTap: onPickMetode,
               ),
             ],
           ),
@@ -1084,34 +1113,35 @@ class _BudgetCard extends StatelessWidget {
               trackHeight: 4,
             ),
             child: Slider(
-              value: budget.toDouble(),
+              value: displaySlider,
               min: min.toDouble(),
               max: max.toDouble(),
               divisions: (max - min) ~/ step,
-              onChanged: (v) => onChanged(v.toInt()),
+              onChanged: (v) => onSliderChanged(v.toInt()),
             ),
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            child: showChips
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final v in presets)
-                          _DarkChip(
-                            label: '${(v / 1000).toInt()}rb',
-                            active: budget == v,
-                            onTap: () => onChanged(v),
-                          ),
-                      ],
+          if (metodeBayarLabel != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.payments_outlined,
+                    color: AppColors.gold.withValues(alpha: 0.8),
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Bayar via: $metodeBayarLabel',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
                     ),
-                  )
-                : const SizedBox.shrink(),
-          ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -1179,49 +1209,6 @@ class _DarkIconButton extends StatelessWidget {
   }
 }
 
-class _DarkChip extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _DarkChip({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(100),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color:
-                active ? AppColors.gold : Colors.white.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(100),
-            border: Border.all(
-              color:
-                  active ? AppColors.gold : Colors.white.withValues(alpha: 0.2),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: active ? AppColors.navy : Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ============================================================
 // RINCIAN ITEM BOTTOM SHEET (opsional, dipanggil dari Budget +)
 // ============================================================
@@ -1248,6 +1235,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
   final _namaController = TextEditingController();
   final _qtyController = TextEditingController(text: '1');
   final _hargaController = TextEditingController();
+  final _namaFocus = FocusNode();
 
   @override
   void initState() {
@@ -1260,7 +1248,16 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
     _namaController.dispose();
     _qtyController.dispose();
     _hargaController.dispose();
+    _namaFocus.dispose();
     super.dispose();
+  }
+
+  int get _total {
+    int total = 0;
+    for (final r in _items) {
+      if (r.harga != null) total += r.harga! * r.qty;
+    }
+    return total;
   }
 
   void _add() {
@@ -1274,6 +1271,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
       _qtyController.text = '1';
       _hargaController.clear();
     });
+    _namaFocus.requestFocus();
   }
 
   @override
@@ -1302,64 +1300,106 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Rincian Item (opsional)',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.slate800,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Rincian Item (opsional)',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                      ),
+                    ),
                   ),
-                ),
+                  if (_total > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        'Total: ${_formatRp(_total)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navy,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 8),
             Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: _items.length,
-                itemBuilder: (_, i) {
-                  final it = _items[i];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${it.qty}× ${it.nama}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.slate800,
-                            ),
-                          ),
+              child: _items.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 20),
+                      child: Text(
+                        'Belum ada item. Tambah item satu per satu di bawah.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.slate400,
+                          fontStyle: FontStyle.italic,
                         ),
-                        if (it.harga != null)
-                          Text(
-                            _formatRp(it.harga!),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.slate600,
-                            ),
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      itemCount: _items.length,
+                      itemBuilder: (_, i) {
+                        final it = _items[i];
+                        final sub = it.harga != null ? it.harga! * it.qty : 0;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${it.qty}× ${it.nama}',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.slate800,
+                                      ),
+                                    ),
+                                    if (it.harga != null)
+                                      Text(
+                                        '${_formatRp(it.harga!)} × ${it.qty} = ${_formatRp(sub)}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.slate600,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: AppColors.danger,
+                                  size: 20,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _items.removeAt(i)),
+                              ),
+                            ],
                           ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: AppColors.danger,
-                            size: 20,
-                          ),
-                          onPressed: () => setState(() => _items.removeAt(i)),
-                        ),
-                      ],
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
+            const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: Row(
@@ -1368,6 +1408,8 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                     flex: 3,
                     child: TextField(
                       controller: _namaController,
+                      focusNode: _namaFocus,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Nama item',
                         isDense: true,
@@ -1380,6 +1422,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                     child: TextField(
                       controller: _qtyController,
                       keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Qty',
                         isDense: true,
@@ -1393,6 +1436,8 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                     child: TextField(
                       controller: _hargaController,
                       keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _add(),
                       decoration: const InputDecoration(
                         labelText: 'Harga (opsional)',
                         isDense: true,
@@ -1411,7 +1456,7 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
                     child: OutlinedButton.icon(
                       onPressed: _add,
                       icon: const Icon(Icons.add),
-                      label: const Text('Tambah'),
+                      label: const Text('Tambah item'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1436,7 +1481,335 @@ class _RincianItemSheetState extends State<_RincianItemSheet> {
 }
 
 // ============================================================
-// STEP 3: TIMEOUT PICKER (+ optional manual input)
+// METODE BAYAR BOTTOM SHEET (dipanggil dari icon bank di Budget)
+// ============================================================
+
+class _MetodeBayarResult {
+  final String value;
+  final String label;
+  const _MetodeBayarResult({required this.value, required this.label});
+}
+
+class _MetodeBayarGroup {
+  final String title;
+  final List<_MetodeBayarOption> options;
+  const _MetodeBayarGroup({required this.title, required this.options});
+}
+
+class _MetodeBayarOption {
+  final String value;
+  final String label;
+  const _MetodeBayarOption({required this.value, required this.label});
+}
+
+const _metodeBayarGroups = [
+  _MetodeBayarGroup(
+    title: 'Tunai',
+    options: [
+      _MetodeBayarOption(value: 'cash', label: 'Cash / Tunai'),
+    ],
+  ),
+  _MetodeBayarGroup(
+    title: 'Transfer Bank',
+    options: [
+      _MetodeBayarOption(value: 'transfer_bri', label: 'BRI'),
+      _MetodeBayarOption(value: 'transfer_bca', label: 'BCA'),
+      _MetodeBayarOption(value: 'transfer_bni', label: 'BNI'),
+      _MetodeBayarOption(value: 'transfer_mandiri', label: 'Mandiri'),
+    ],
+  ),
+  _MetodeBayarGroup(
+    title: 'E-Money',
+    options: [
+      _MetodeBayarOption(value: 'dana', label: 'DANA'),
+      _MetodeBayarOption(value: 'shopeepay', label: 'ShopeePay'),
+      _MetodeBayarOption(value: 'seabank', label: 'SeaBank'),
+    ],
+  ),
+];
+
+class _MetodeBayarSheet extends StatefulWidget {
+  final String? selected;
+
+  const _MetodeBayarSheet({required this.selected});
+
+  @override
+  State<_MetodeBayarSheet> createState() => _MetodeBayarSheetState();
+}
+
+class _MetodeBayarSheetState extends State<_MetodeBayarSheet> {
+  String? _picked;
+  String? _otherGroup; // 'bank' atau 'emoney'
+  final _otherController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _picked = widget.selected;
+  }
+
+  @override
+  void dispose() {
+    _otherController.dispose();
+    super.dispose();
+  }
+
+  void _select(String value) {
+    setState(() {
+      _picked = value;
+      _otherGroup = null;
+      _otherController.clear();
+    });
+  }
+
+  void _selectOther(String group) {
+    setState(() {
+      _otherGroup = group;
+      _picked = null;
+    });
+  }
+
+  void _confirm() {
+    if (_otherGroup != null) {
+      final t = _otherController.text.trim();
+      if (t.isEmpty) return;
+      final value = '${_otherGroup}_other_${t.toLowerCase().replaceAll(' ', '_')}';
+      final label = _otherGroup == 'bank' ? 'Transfer $t' : t;
+      Navigator.of(context).pop(_MetodeBayarResult(value: value, label: label));
+      return;
+    }
+    if (_picked == null) return;
+    // Cari label dari _picked
+    for (final g in _metodeBayarGroups) {
+      for (final o in g.options) {
+        if (o.value == _picked) {
+          final lbl = g.title == 'Transfer Bank' ? 'Transfer ${o.label}' : o.label;
+          Navigator.of(context).pop(_MetodeBayarResult(
+            value: o.value,
+            label: lbl,
+          ));
+          return;
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewInsets = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsets),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.only(top: 12, bottom: 16),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.slate200,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Metode Pembayaran',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Info untuk Zasha — bayar langsung setelah selesai',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.slate600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int g = 0; g < _metodeBayarGroups.length; g++) ...[
+                      if (g > 0) const SizedBox(height: 14),
+                      Text(
+                        _metodeBayarGroups[g].title,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.slate600,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final o in _metodeBayarGroups[g].options)
+                            _MetodeChip(
+                              label: o.label,
+                              active: _picked == o.value,
+                              onTap: () => _select(o.value),
+                            ),
+                          if (_metodeBayarGroups[g].title == 'Transfer Bank')
+                            _MetodeChip(
+                              label: 'Other',
+                              icon: Icons.edit_outlined,
+                              active: _otherGroup == 'bank',
+                              onTap: () => _selectOther('bank'),
+                            ),
+                          if (_metodeBayarGroups[g].title == 'E-Money')
+                            _MetodeChip(
+                              label: 'Other',
+                              icon: Icons.edit_outlined,
+                              active: _otherGroup == 'emoney',
+                              onTap: () => _selectOther('emoney'),
+                            ),
+                        ],
+                      ),
+                    ],
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      child: _otherGroup != null
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 14),
+                              child: TextField(
+                                controller: _otherController,
+                                autofocus: true,
+                                decoration: InputDecoration(
+                                  labelText: _otherGroup == 'bank'
+                                      ? 'Nama bank (cth: Permata)'
+                                      : 'Nama e-money (cth: OVO)',
+                                  isDense: true,
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed:
+                      (_picked == null && _otherGroup == null) ? null : _confirm,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: AppColors.slate200,
+                    disabledForegroundColor: AppColors.slate400,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Pilih',
+                    style:
+                        TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetodeChip extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _MetodeChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(100),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: active ? AppColors.navy : Colors.white,
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: active ? Colors.white : AppColors.slate600,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: active ? Colors.white : AppColors.slate800,
+                ),
+              ),
+              if (active) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.check_circle, size: 14, color: AppColors.gold),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// STEP 3: TIMEOUT PICKER (slider + chips collapsible)
 // ============================================================
 
 class _DurasiPreset {
@@ -1451,20 +1824,16 @@ class _TimeoutPicker extends StatelessWidget {
   final int min;
   final int max;
   final List<_DurasiPreset> presets;
-  final bool showManual;
-  final TextEditingController manualController;
+  final bool showChips;
   final ValueChanged<int> onChanged;
-  final VoidCallback onApplyManual;
 
   const _TimeoutPicker({
     required this.minutes,
     required this.min,
     required this.max,
     required this.presets,
-    required this.showManual,
-    required this.manualController,
+    required this.showChips,
     required this.onChanged,
-    required this.onApplyManual,
   });
 
   String _displayDurasi(int m) {
@@ -1531,53 +1900,22 @@ class _TimeoutPicker extends StatelessWidget {
             onChanged: (v) => onChanged(v.toInt()),
           ),
         ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final p in presets)
-              _LightChip(
-                label: p.label,
-                active: minutes == p.minutes,
-                onTap: () => onChanged(p.minutes),
-              ),
-          ],
-        ),
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
-          child: showManual
+          child: showChips
               ? Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Row(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: TextField(
-                          controller: manualController,
-                          keyboardType: TextInputType.number,
-                          onSubmitted: (_) => onApplyManual(),
-                          decoration: InputDecoration(
-                            labelText: 'Menit pasti (5-240)',
-                            isDense: true,
-                            border: const OutlineInputBorder(),
-                            suffixText: 'menit',
-                            suffixStyle: const TextStyle(
-                              color: AppColors.slate600,
-                              fontSize: 12,
-                            ),
-                          ),
+                      for (final p in presets)
+                        _LightChip(
+                          label: p.label,
+                          active: minutes == p.minutes,
+                          onTap: () => onChanged(p.minutes),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: onApplyManual,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.navy,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('Set'),
-                      ),
                     ],
                   ),
                 )
@@ -1630,71 +1968,51 @@ class _LightChip extends StatelessWidget {
 }
 
 // ============================================================
-// STEP 4: ALAMAT (GPS only, dengan pulse halo)
+// STEP 4: ALAMAT (saved kiri + GPS kanan, GPS pulse)
 // ============================================================
 
-class _GpsAlamatCard extends StatelessWidget {
-  final bool active;
-  final VoidCallback onTap;
+class _AlamatPicker extends StatelessWidget {
+  final String mode; // 'saved' | 'gps'
+  final String savedLabel;
+  final String savedDetail;
+  final VoidCallback onPickSaved;
+  final VoidCallback onPickGps;
 
-  const _GpsAlamatCard({required this.active, required this.onTap});
+  const _AlamatPicker({
+    required this.mode,
+    required this.savedLabel,
+    required this.savedDetail,
+    required this.onPickSaved,
+    required this.onPickGps,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: active ? AppColors.bgWash : Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: active ? AppColors.navy : AppColors.slate200,
-                  width: active ? 1.5 : 1,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 3,
+                child: _SavedAlamatCard(
+                  label: savedLabel,
+                  detail: savedDetail,
+                  active: mode == 'saved',
+                  onTap: onPickSaved,
                 ),
               ),
-              child: Row(
-                children: [
-                  const _PulseGpsIcon(),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Gunakan Lokasi Saat Ini',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.slate800,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Otomatis dari GPS HP kamu',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.slate600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (active)
-                    const Icon(
-                      Icons.check_circle,
-                      color: AppColors.navy,
-                      size: 20,
-                    ),
-                ],
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: _GpsAlamatCard(
+                  active: mode == 'gps',
+                  onTap: onPickGps,
+                ),
               ),
-            ),
+            ],
           ),
         ),
         const SizedBox(height: 10),
@@ -1707,6 +2025,160 @@ class _GpsAlamatCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SavedAlamatCard extends StatelessWidget {
+  final String label;
+  final String detail;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _SavedAlamatCard({
+    required this.label,
+    required this.detail,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: active ? AppColors.bgWash : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: AppColors.navy.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.home_outlined,
+                      size: 16,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (active)
+                    const Icon(
+                      Icons.check_circle,
+                      color: AppColors.navy,
+                      size: 18,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                detail,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.slate600,
+                  height: 1.3,
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GpsAlamatCard extends StatelessWidget {
+  final bool active;
+  final VoidCallback onTap;
+
+  const _GpsAlamatCard({required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: active ? AppColors.bgWash : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? AppColors.navy : AppColors.slate200,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const _PulseGpsIcon(),
+              const SizedBox(height: 8),
+              const Text(
+                'Lokasi Saat Ini',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate800,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Dari GPS HP',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.slate600.withValues(alpha: 0.8),
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (active)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Icon(
+                    Icons.check_circle,
+                    color: AppColors.navy,
+                    size: 16,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1782,204 +2254,6 @@ class _PulseGpsIconState extends State<_PulseGpsIcon>
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ============================================================
-// STEP 5: PAYMENT METHOD
-// ============================================================
-
-class _PaymentMethod {
-  final String value;
-  final String label;
-  final IconData icon;
-
-  const _PaymentMethod({
-    required this.value,
-    required this.label,
-    required this.icon,
-  });
-}
-
-class _PaymentGroup {
-  final String title;
-  final List<_PaymentMethod> items;
-
-  const _PaymentGroup({required this.title, required this.items});
-}
-
-const _paymentGroups = [
-  _PaymentGroup(
-    title: 'Cash',
-    items: [
-      _PaymentMethod(
-        value: 'cash',
-        label: 'Cash / Tunai',
-        icon: Icons.payments_outlined,
-      ),
-    ],
-  ),
-  _PaymentGroup(
-    title: 'Transfer Bank',
-    items: [
-      _PaymentMethod(
-        value: 'transfer_bca',
-        label: 'Transfer BCA',
-        icon: Icons.account_balance_outlined,
-      ),
-      _PaymentMethod(
-        value: 'transfer_bri',
-        label: 'Transfer BRI',
-        icon: Icons.account_balance_outlined,
-      ),
-      _PaymentMethod(
-        value: 'transfer_mandiri',
-        label: 'Transfer Mandiri',
-        icon: Icons.account_balance_outlined,
-      ),
-      _PaymentMethod(
-        value: 'transfer_bni',
-        label: 'Transfer BNI',
-        icon: Icons.account_balance_outlined,
-      ),
-    ],
-  ),
-  _PaymentGroup(
-    title: 'E-Money',
-    items: [
-      _PaymentMethod(
-        value: 'dana',
-        label: 'DANA',
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-      _PaymentMethod(
-        value: 'ovo',
-        label: 'OVO',
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-      _PaymentMethod(
-        value: 'gopay',
-        label: 'GoPay',
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-      _PaymentMethod(
-        value: 'shopeepay',
-        label: 'ShopeePay',
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-      _PaymentMethod(
-        value: 'linkaja',
-        label: 'LinkAja',
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-    ],
-  ),
-];
-
-class _PaymentMethodPicker extends StatelessWidget {
-  final String? selected;
-  final ValueChanged<String> onPick;
-
-  const _PaymentMethodPicker({required this.selected, required this.onPick});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (int g = 0; g < _paymentGroups.length; g++) ...[
-          if (g > 0) const SizedBox(height: 12),
-          Text(
-            _paymentGroups[g].title,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.slate600,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final m in _paymentGroups[g].items)
-                _PaymentChip(
-                  method: m,
-                  active: selected == m.value,
-                  onTap: () => onPick(m.value),
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 10),
-        const Text(
-          'Info untuk Zasha — bayar langsung ke Zasha setelah selesai',
-          style: TextStyle(
-            fontSize: 11,
-            color: AppColors.slate400,
-            fontStyle: FontStyle.italic,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PaymentChip extends StatelessWidget {
-  final _PaymentMethod method;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _PaymentChip({
-    required this.method,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: active ? AppColors.navy : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? AppColors.navy : AppColors.slate200,
-              width: active ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                method.icon,
-                size: 18,
-                color: active ? AppColors.gold : AppColors.slate600,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                method.label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: active ? Colors.white : AppColors.slate800,
-                ),
-              ),
-              if (active) ...[
-                const SizedBox(width: 6),
-                const Icon(Icons.check_circle, size: 16, color: AppColors.gold),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }
