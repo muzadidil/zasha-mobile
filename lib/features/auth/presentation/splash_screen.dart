@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/storage/auth_storage.dart';
 import '../../../theme/colors.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -53,8 +54,15 @@ class _SplashScreenState extends State<SplashScreen>
       if (mounted) _textController.forward();
     });
 
-    _navTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) context.go('/onboarding');
+    _navTimer = Timer(const Duration(seconds: 2), () async {
+      if (!mounted) return;
+      final token = await AuthStorage.getToken();
+      if (!mounted) return;
+      if (token != null && token.isNotEmpty) {
+        context.go('/home');
+      } else {
+        context.go('/onboarding');
+      }
     });
   }
 
