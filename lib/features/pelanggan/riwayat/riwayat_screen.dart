@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/order_card.dart';
@@ -121,14 +122,127 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: list.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) => OrderCard(
-                      data: list[i],
-                      onTap: () => context.go('/order-detail'),
-                    ),
+                    itemBuilder: (_, i) {
+                      final order = list[i];
+                      final canOrderLagi =
+                          order.status == OrderCardStatus.selesai ||
+                              order.status == OrderCardStatus.dibatalkan;
+                      return OrderCard(
+                        data: order,
+                        onTap: () => context.push('/order-detail'),
+                        onLongPress: () => _openActionSheet(order),
+                        onOrderLagi: canOrderLagi
+                            ? () => _orderLagi(order)
+                            : null,
+                      );
+                    },
                   ),
           ),
           const BottomNav(activeIndex: 1),
         ],
+      ),
+    );
+  }
+
+  void _orderLagi(OrderCardData order) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.refresh_rounded,
+                color: AppColors.gold, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Order lagi ke ${order.zashaNama ?? "Zasha"}: ${order.judul}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(milliseconds: 1500),
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (mounted) context.push('/form');
+    });
+  }
+
+  Future<void> _openActionSheet(OrderCardData order) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _ActionSheet(
+        order: order,
+        onLihatDetail: () {
+          Navigator.of(sheetCtx).pop();
+          context.push('/order-detail');
+        },
+        onOrderLagi: order.status == OrderCardStatus.selesai ||
+                order.status == OrderCardStatus.dibatalkan
+            ? () {
+                Navigator.of(sheetCtx).pop();
+                _orderLagi(order);
+              }
+            : null,
+        onSalinId: () async {
+          Navigator.of(sheetCtx).pop();
+          await Clipboard.setData(ClipboardData(text: order.id));
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('ID order disalin: ${order.id}'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
+        onLapor: () {
+          Navigator.of(sheetCtx).pop();
+          context.push('/lapor/abuse');
+        },
+        onHapus: order.status == OrderCardStatus.selesai ||
+                order.status == OrderCardStatus.dibatalkan
+            ? () async {
+                Navigator.of(sheetCtx).pop();
+                await _confirmHapus(order);
+              }
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _confirmHapus(OrderCardData order) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('Hapus dari riwayat?'),
+        content: Text(
+          'Order "${order.judul}" akan dihapus dari riwayatmu. Data order tetap ada di sistem.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dCtx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Order ${order.id} dihapus dari riwayat'),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -289,6 +403,199 @@ class _EmptyRiwayat extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionSheet extends StatelessWidget {
+  final OrderCardData order;
+  final VoidCallback onLihatDetail;
+  final VoidCallback? onOrderLagi;
+  final VoidCallback onSalinId;
+  final VoidCallback onLapor;
+  final VoidCallback? onHapus;
+
+  const _ActionSheet({
+    required this.order,
+    required this.onLihatDetail,
+    required this.onOrderLagi,
+    required this.onSalinId,
+    required this.onLapor,
+    required this.onHapus,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.only(top: 12, bottom: 16),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.slate200,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.bgWash,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(order.emoji,
+                        style: const TextStyle(fontSize: 22)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.judul,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.slate800,
+                          ),
+                        ),
+                        Text(
+                          'ID ${order.id}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.slate400,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Divider(height: 16),
+            _ActionRow(
+              icon: Icons.visibility_outlined,
+              label: 'Lihat Detail',
+              onTap: onLihatDetail,
+            ),
+            if (onOrderLagi != null)
+              _ActionRow(
+                icon: Icons.refresh_rounded,
+                label: 'Order Lagi',
+                hint: 'Tag Zasha sama (eksklusif 5 menit)',
+                color: AppColors.goldDark,
+                onTap: onOrderLagi!,
+              ),
+            _ActionRow(
+              icon: Icons.copy_rounded,
+              label: 'Salin ID Order',
+              onTap: onSalinId,
+            ),
+            _ActionRow(
+              icon: Icons.flag_outlined,
+              label: 'Laporkan Order',
+              color: AppColors.danger,
+              onTap: onLapor,
+            ),
+            if (onHapus != null) ...[
+              const Divider(height: 16),
+              _ActionRow(
+                icon: Icons.delete_outline_rounded,
+                label: 'Hapus dari Riwayat',
+                color: AppColors.danger,
+                onTap: onHapus!,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String? hint;
+  final Color? color;
+  final VoidCallback onTap;
+
+  const _ActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.hint,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = color ?? AppColors.slate800;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: fg.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: fg, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: fg,
+                      ),
+                    ),
+                    if (hint != null)
+                      Text(
+                        hint!,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.slate400,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -26,8 +26,16 @@ class OrderCardData {
 class OrderCard extends StatelessWidget {
   final OrderCardData data;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onOrderLagi;
 
-  const OrderCard({super.key, required this.data, required this.onTap});
+  const OrderCard({
+    super.key,
+    required this.data,
+    required this.onTap,
+    this.onLongPress,
+    this.onOrderLagi,
+  });
 
   ({Color bg, Color fg, String label}) get _badge {
     switch (data.status) {
@@ -77,6 +85,7 @@ class OrderCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.all(14),
@@ -222,12 +231,61 @@ class OrderCard extends StatelessWidget {
                     )
                   else
                     const Spacer(),
-                  const Icon(
-                    Icons.chevron_right,
-                    color: AppColors.slate400,
-                    size: 20,
-                  ),
+                  if (onOrderLagi != null)
+                    _OrderLagiButton(onTap: onOrderLagi!)
+                  else
+                    const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.slate400,
+                      size: 20,
+                    ),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderLagiButton extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _OrderLagiButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.gold.withValues(alpha: 0.15),
+      borderRadius: BorderRadius.circular(100),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(100),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(
+              color: AppColors.gold.withValues(alpha: 0.4),
+            ),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.refresh_rounded,
+                size: 14,
+                color: AppColors.goldDark,
+              ),
+              SizedBox(width: 4),
+              Text(
+                'Order Lagi',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.goldDark,
+                ),
               ),
             ],
           ),
