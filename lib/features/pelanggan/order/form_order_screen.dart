@@ -2547,7 +2547,7 @@ class _CtaBar extends StatelessWidget {
               foregroundColor: Colors.white,
               disabledForegroundColor: AppColors.slate400,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(26),
               ),
               elevation: 0,
             ),

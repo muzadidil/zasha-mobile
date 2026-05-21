@@ -192,7 +192,7 @@ class _LaporFormScreenState extends State<LaporFormScreen> {
                 disabledBackgroundColor: AppColors.slate200,
                 disabledForegroundColor: AppColors.slate400,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(26),
                 ),
                 elevation: 0,
               ),
