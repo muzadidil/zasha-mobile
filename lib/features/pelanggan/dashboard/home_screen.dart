@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
+import '../akun/profile_provider.dart';
 import 'categories.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -12,8 +14,10 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
-    final nama = user?.nama ?? 'Pelanggan';
+    final profile = ref.watch(profileProvider);
+    final nama = profile.namaOverride ?? user?.nama ?? 'Pelanggan';
     final avatarUrl = user?.avatarUrl;
+    final avatarLocalPath = profile.avatarPath;
 
     return Scaffold(
       backgroundColor: AppColors.bgWash,
@@ -24,7 +28,11 @@ class HomeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _HeroHeader(nama: nama, avatarUrl: avatarUrl),
+                _HeroHeader(
+                  nama: nama,
+                  avatarUrl: avatarUrl,
+                  avatarLocalPath: avatarLocalPath,
+                ),
                 Transform.translate(
                   offset: const Offset(0, -40),
                   child: const Padding(
@@ -72,8 +80,13 @@ class HomeScreen extends ConsumerWidget {
 class _HeroHeader extends StatelessWidget {
   final String nama;
   final String? avatarUrl;
+  final String? avatarLocalPath;
 
-  const _HeroHeader({required this.nama, this.avatarUrl});
+  const _HeroHeader({
+    required this.nama,
+    this.avatarUrl,
+    this.avatarLocalPath,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +147,11 @@ class _HeroHeader extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _HeroTopRow(nama: nama, avatarUrl: avatarUrl),
+              _HeroTopRow(
+                nama: nama,
+                avatarUrl: avatarUrl,
+                avatarLocalPath: avatarLocalPath,
+              ),
               const SizedBox(height: 16),
               const _LocationPill(),
               const SizedBox(height: 20),
@@ -152,8 +169,13 @@ class _HeroHeader extends StatelessWidget {
 class _HeroTopRow extends StatelessWidget {
   final String nama;
   final String? avatarUrl;
+  final String? avatarLocalPath;
 
-  const _HeroTopRow({required this.nama, this.avatarUrl});
+  const _HeroTopRow({
+    required this.nama,
+    this.avatarUrl,
+    this.avatarLocalPath,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +184,11 @@ class _HeroTopRow extends StatelessWidget {
         GestureDetector(
           onTap: () => context.go('/akun'),
           behavior: HitTestBehavior.opaque,
-          child: _Avatar(nama: nama, url: avatarUrl),
+          child: _Avatar(
+            nama: nama,
+            url: avatarUrl,
+            localPath: avatarLocalPath,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -203,8 +229,9 @@ class _HeroTopRow extends StatelessWidget {
 class _Avatar extends StatelessWidget {
   final String nama;
   final String? url;
+  final String? localPath;
 
-  const _Avatar({required this.nama, this.url});
+  const _Avatar({required this.nama, this.url, this.localPath});
 
   @override
   Widget build(BuildContext context) {
@@ -226,13 +253,19 @@ class _Avatar extends StatelessWidget {
         ],
       ),
       child: ClipOval(
-        child: url != null && url!.isNotEmpty
-            ? Image.network(
-                url!,
+        child: localPath != null && localPath!.isNotEmpty
+            ? Image.file(
+                File(localPath!),
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => _initialFallback(initial),
               )
-            : _initialFallback(initial),
+            : (url != null && url!.isNotEmpty
+                ? Image.network(
+                    url!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => _initialFallback(initial),
+                  )
+                : _initialFallback(initial)),
       ),
     );
   }

@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../theme/colors.dart';
+import 'profile_provider.dart';
 
 class AkunScreen extends ConsumerWidget {
   const AkunScreen({super.key});
@@ -11,7 +14,8 @@ class AkunScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
-    final nama = user?.nama ?? 'Calon Pelanggan';
+    final profile = ref.watch(profileProvider);
+    final nama = profile.namaOverride ?? user?.nama ?? 'Calon Pelanggan';
     final hp = user?.hp ?? '+62 8xx-xxxx-xxxx';
     final initial = nama.isNotEmpty ? nama[0].toUpperCase() : 'P';
     return Scaffold(
@@ -28,6 +32,8 @@ class AkunScreen extends ConsumerWidget {
                     nama: nama,
                     hp: hp,
                     initial: initial,
+                    avatarPath: profile.avatarPath,
+                    onTapAvatar: () => _showAvatarSheet(context, ref),
                   ),
                   Transform.translate(
                     offset: const Offset(0, -28),
@@ -142,6 +148,119 @@ class AkunScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _showAvatarSheet(BuildContext context, WidgetRef ref) async {
+    final hasAvatar = ref.read(profileProvider).avatarPath != null;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.only(top: 12, bottom: 16),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate200,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Foto Profil',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _AvatarOption(
+                  icon: Icons.photo_camera_outlined,
+                  label: 'Ambil Foto (Kamera)',
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    await _pickImage(context, ref, ImageSource.camera);
+                  },
+                ),
+                _AvatarOption(
+                  icon: Icons.photo_library_outlined,
+                  label: 'Pilih dari Galeri',
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    await _pickImage(context, ref, ImageSource.gallery);
+                  },
+                ),
+                if (hasAvatar)
+                  _AvatarOption(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Hapus Foto',
+                    danger: true,
+                    onTap: () {
+                      Navigator.of(sheetCtx).pop();
+                      ref.read(profileProvider.notifier).clearAvatar();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Foto profil dihapus'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickImage(
+    BuildContext context,
+    WidgetRef ref,
+    ImageSource source,
+  ) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+      if (picked == null || !context.mounted) return;
+      ref.read(profileProvider.notifier).setAvatar(picked.path);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil diperbarui'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal ambil foto: ${e.toString().split("\n").first}'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -179,11 +298,15 @@ class _ProfileHeader extends StatelessWidget {
   final String nama;
   final String hp;
   final String initial;
+  final String? avatarPath;
+  final VoidCallback onTapAvatar;
 
   const _ProfileHeader({
     required this.nama,
     required this.hp,
     required this.initial,
+    required this.onTapAvatar,
+    this.avatarPath,
   });
 
   @override
@@ -231,25 +354,73 @@ class _ProfileHeader extends StatelessWidget {
               const SizedBox(height: 18),
               Row(
                 children: [
-                  Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppColors.gold.withValues(alpha: 0.5),
-                        width: 2,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      initial,
-                      style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.navy,
-                      ),
+                  GestureDetector(
+                    onTap: onTapAvatar,
+                    behavior: HitTestBehavior.opaque,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: AppColors.gold.withValues(alpha: 0.5),
+                              width: 2,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: avatarPath != null
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.file(
+                                    File(avatarPath!),
+                                    width: 56,
+                                    height: 56,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Text(
+                                      initial,
+                                      style: const TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.navy,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  initial,
+                                  style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.navy,
+                                  ),
+                                ),
+                        ),
+                        Positioned(
+                          bottom: -2,
+                          right: -2,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: AppColors.gold,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppColors.navy,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt_rounded,
+                              color: AppColors.navy,
+                              size: 12,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -620,6 +791,59 @@ class _AppFooter extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AvatarOption extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+
+  const _AvatarOption({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = danger ? AppColors.danger : AppColors.slate800;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: fg.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: fg, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
