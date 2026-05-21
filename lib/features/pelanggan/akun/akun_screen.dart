@@ -45,20 +45,19 @@ class AkunScreen extends ConsumerWidget {
                               _MenuItem(
                                 icon: Icons.person_outline,
                                 label: 'Info Pribadi',
-                                onTap: () => _toast(context, 'Info pribadi'),
+                                onTap: () => context.push('/akun/info'),
                               ),
                               _MenuItem(
                                 icon: Icons.location_on_outlined,
                                 label: 'Alamat Tersimpan',
-                                onTap: () =>
-                                    _toast(context, 'Alamat tersimpan'),
+                                onTap: () => context.push('/akun/alamat'),
                               ),
                               _MenuItem(
                                 icon: Icons.chat_outlined,
                                 label: 'Verifikasi WhatsApp',
                                 badge: _MenuBadge.verified('Terverifikasi'),
                                 onTap: () =>
-                                    _toast(context, 'WhatsApp sudah verified'),
+                                    context.push('/akun/verifikasi-wa'),
                               ),
                             ],
                           ),
@@ -79,7 +78,7 @@ class AkunScreen extends ConsumerWidget {
                               _MenuItem(
                                 icon: Icons.star_outline_rounded,
                                 label: 'Rating Saya Beri',
-                                onTap: () => _toast(context, 'Rating diberikan'),
+                                onTap: () => context.push('/akun/rating'),
                               ),
                             ],
                           ),
@@ -90,17 +89,18 @@ class AkunScreen extends ConsumerWidget {
                               _MenuItem(
                                 icon: Icons.help_outline_rounded,
                                 label: 'Cara Kerja Zasha',
-                                onTap: () => _toast(context, 'Cara kerja'),
+                                onTap: () =>
+                                    context.push('/bantuan/cara-kerja'),
                               ),
                               _MenuItem(
                                 icon: Icons.quiz_outlined,
                                 label: 'FAQ',
-                                onTap: () => _toast(context, 'FAQ'),
+                                onTap: () => context.push('/bantuan/faq'),
                               ),
                               _MenuItem(
                                 icon: Icons.support_agent_outlined,
                                 label: 'Kontak Customer Service',
-                                onTap: () => _toast(context, 'Kontak CS'),
+                                onTap: () => context.push('/bantuan/cs'),
                               ),
                             ],
                           ),
@@ -112,13 +112,13 @@ class AkunScreen extends ConsumerWidget {
                                 icon: Icons.report_gmailerrorred_rounded,
                                 label: 'Laporkan Penyalahgunaan',
                                 danger: true,
-                                onTap: () => _toast(context, 'Lapor abuse'),
+                                onTap: () => context.push('/lapor/abuse'),
                               ),
                               _MenuItem(
                                 icon: Icons.bug_report_outlined,
                                 label: 'Laporkan Bug',
                                 danger: true,
-                                onTap: () => _toast(context, 'Lapor bug'),
+                                onTap: () => context.push('/lapor/bug'),
                               ),
                             ],
                           ),
@@ -138,15 +138,6 @@ class AkunScreen extends ConsumerWidget {
           ),
           const BottomNav(activeIndex: 3),
         ],
-      ),
-    );
-  }
-
-  void _toast(BuildContext context, String label) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$label — segera hadir'),
-        behavior: SnackBarBehavior.floating,
       ),
     );
   }
