@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/auth/presentation/splash_screen.dart';
@@ -14,6 +13,7 @@ import '../features/pelanggan/akun/pages/kontak_cs_screen.dart';
 import '../features/pelanggan/akun/pages/lapor_form_screen.dart';
 import '../features/pelanggan/akun/pages/rating_saya_screen.dart';
 import '../features/pelanggan/akun/pages/verifikasi_wa_screen.dart';
+import '../features/pelanggan/dashboard/category_picker_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
@@ -62,8 +62,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/category-picker',
-        builder: (context, state) =>
-            const _Placeholder(title: 'Pilih Kategori'),
+        builder: (context, state) => const CategoryPickerScreen(),
       ),
       GoRoute(
         path: '/riwayat',
@@ -125,29 +124,3 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-class _Placeholder extends StatelessWidget {
-  final String title;
-
-  const _Placeholder({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.construction, size: 64, color: Colors.grey),
-            const SizedBox(height: 12),
-            Text(
-              '$title — Segera hadir',
-              style: const TextStyle(fontSize: 16, color: Colors.grey),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
