@@ -1,9 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../theme/colors.dart';
+
+const _mitraUrl = 'https://mitra.zasha.online';
 
 class JadiZashaScreen extends StatelessWidget {
   const JadiZashaScreen({super.key});
+
+  Future<void> _openMitra(BuildContext context) async {
+    final uri = Uri.parse(_mitraUrl);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) {
+        await Clipboard.setData(const ClipboardData(text: _mitraUrl));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak bisa membuka browser. Link disalin: $_mitraUrl'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      await Clipboard.setData(const ClipboardData(text: _mitraUrl));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak bisa membuka browser. Link disalin: $_mitraUrl'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   static const _benefits = [
     _Benefit(
@@ -79,15 +110,7 @@ class JadiZashaScreen extends StatelessWidget {
           Align(
             alignment: Alignment.bottomCenter,
             child: _CtaBar(
-              onDaftar: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                        'Pendaftaran Zasha — segera hadir (perlu verifikasi KTP + selfie)'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              onDaftar: () => _openMitra(context),
             ),
           ),
         ],
