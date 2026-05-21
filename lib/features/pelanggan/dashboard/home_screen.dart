@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ class HomeScreen extends ConsumerWidget {
     final nama = profile.namaOverride ?? user?.nama ?? 'Pelanggan';
     final avatarUrl = user?.avatarUrl;
     final avatarLocalPath = profile.avatarPath;
+    final avatarLocalBytes = profile.avatarBytes;
 
     return Scaffold(
       backgroundColor: AppColors.bgWash,
@@ -32,6 +34,7 @@ class HomeScreen extends ConsumerWidget {
                   nama: nama,
                   avatarUrl: avatarUrl,
                   avatarLocalPath: avatarLocalPath,
+                  avatarLocalBytes: avatarLocalBytes,
                 ),
                 Transform.translate(
                   offset: const Offset(0, -40),
@@ -81,11 +84,13 @@ class _HeroHeader extends StatelessWidget {
   final String nama;
   final String? avatarUrl;
   final String? avatarLocalPath;
+  final Uint8List? avatarLocalBytes;
 
   const _HeroHeader({
     required this.nama,
     this.avatarUrl,
     this.avatarLocalPath,
+    this.avatarLocalBytes,
   });
 
   @override
@@ -151,6 +156,7 @@ class _HeroHeader extends StatelessWidget {
                 nama: nama,
                 avatarUrl: avatarUrl,
                 avatarLocalPath: avatarLocalPath,
+                avatarLocalBytes: avatarLocalBytes,
               ),
               const SizedBox(height: 16),
               const _LocationPill(),
@@ -170,11 +176,13 @@ class _HeroTopRow extends StatelessWidget {
   final String nama;
   final String? avatarUrl;
   final String? avatarLocalPath;
+  final Uint8List? avatarLocalBytes;
 
   const _HeroTopRow({
     required this.nama,
     this.avatarUrl,
     this.avatarLocalPath,
+    this.avatarLocalBytes,
   });
 
   @override
@@ -188,6 +196,7 @@ class _HeroTopRow extends StatelessWidget {
             nama: nama,
             url: avatarUrl,
             localPath: avatarLocalPath,
+            localBytes: avatarLocalBytes,
           ),
         ),
         const SizedBox(width: 12),
@@ -230,8 +239,41 @@ class _Avatar extends StatelessWidget {
   final String nama;
   final String? url;
   final String? localPath;
+  final Uint8List? localBytes;
 
-  const _Avatar({required this.nama, this.url, this.localPath});
+  const _Avatar({
+    required this.nama,
+    this.url,
+    this.localPath,
+    this.localBytes,
+  });
+
+  Widget _picture(String initial) {
+    // Prioritas: bytes (web-safe) → file path (mobile) → URL → initial
+    if (localBytes != null) {
+      return Image.memory(
+        localBytes!,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _initialFallback(initial),
+      );
+    }
+    if (localPath != null && localPath!.isNotEmpty) {
+      return Image.file(
+        File(localPath!),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _initialFallback(initial),
+      );
+    }
+    if (url != null && url!.isNotEmpty) {
+      return Image.network(
+        url!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _initialFallback(initial),
+      );
+    }
+    return _initialFallback(initial);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -253,19 +295,7 @@ class _Avatar extends StatelessWidget {
         ],
       ),
       child: ClipOval(
-        child: localPath != null && localPath!.isNotEmpty
-            ? Image.file(
-                File(localPath!),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _initialFallback(initial),
-              )
-            : (url != null && url!.isNotEmpty
-                ? Image.network(
-                    url!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => _initialFallback(initial),
-                  )
-                : _initialFallback(initial)),
+        child: _picture(initial),
       ),
     );
   }

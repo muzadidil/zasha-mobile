@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class SavedAlamat {
@@ -34,20 +35,26 @@ class SavedAlamat {
 class ProfileState {
   final String? namaOverride;
   final String? emailOverride;
-  final String? avatarPath; // local file path
+  // Mobile: pakai file path. Web: pakai bytes (file path tidak ada di web).
+  final String? avatarPath;
+  final Uint8List? avatarBytes;
   final List<SavedAlamat> alamatList;
 
   const ProfileState({
     this.namaOverride,
     this.emailOverride,
     this.avatarPath,
+    this.avatarBytes,
     this.alamatList = const [],
   });
+
+  bool get hasAvatar => avatarBytes != null || avatarPath != null;
 
   ProfileState copyWith({
     String? namaOverride,
     String? emailOverride,
     String? avatarPath,
+    Uint8List? avatarBytes,
     bool clearAvatar = false,
     List<SavedAlamat>? alamatList,
   }) {
@@ -55,6 +62,7 @@ class ProfileState {
       namaOverride: namaOverride ?? this.namaOverride,
       emailOverride: emailOverride ?? this.emailOverride,
       avatarPath: clearAvatar ? null : (avatarPath ?? this.avatarPath),
+      avatarBytes: clearAvatar ? null : (avatarBytes ?? this.avatarBytes),
       alamatList: alamatList ?? this.alamatList,
     );
   }
@@ -89,8 +97,20 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
     state = state.copyWith(emailOverride: email);
   }
 
-  void setAvatar(String path) {
-    state = state.copyWith(avatarPath: path);
+  // Mobile (Android/iOS): pakai file path. Lebih efisien (lazy load dari disk).
+  void setAvatarPath(String path) {
+    state = state.copyWith(
+      avatarPath: path,
+      avatarBytes: null,
+    );
+  }
+
+  // Web: pakai bytes karena Flutter Web tidak support Image.file.
+  void setAvatarBytes(Uint8List bytes) {
+    state = state.copyWith(
+      avatarBytes: bytes,
+      avatarPath: null,
+    );
   }
 
   void clearAvatar() {
