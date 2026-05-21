@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
 
@@ -72,10 +73,7 @@ class KontakCsScreen extends StatelessWidget {
                   bg: const Color(0xFF25D366),
                   highlight: true,
                   cta: 'Chat',
-                  onTap: () => _toastAction(
-                    context,
-                    'Buka WhatsApp ke $_waNumber',
-                  ),
+                  onTap: () => _openWhatsApp(context),
                   onLongPress: () => _copy(context, _waNumber),
                 ),
                 const SizedBox(height: 10),
@@ -85,7 +83,7 @@ class KontakCsScreen extends StatelessWidget {
                   value: _email,
                   bg: AppColors.info,
                   cta: 'Kirim',
-                  onTap: () => _toastAction(context, 'Kirim email ke $_email'),
+                  onTap: () => _openEmail(context),
                   onLongPress: () => _copy(context, _email),
                 ),
                 const SizedBox(height: 10),
@@ -95,7 +93,7 @@ class KontakCsScreen extends StatelessWidget {
                   value: _telepon,
                   bg: AppColors.navy,
                   cta: 'Telepon',
-                  onTap: () => _toastAction(context, 'Telepon ke $_telepon'),
+                  onTap: () => _openDialer(context),
                   onLongPress: () => _copy(context, _telepon),
                 ),
                 const SizedBox(height: 20),
@@ -135,13 +133,82 @@ class KontakCsScreen extends StatelessWidget {
     );
   }
 
-  void _toastAction(BuildContext context, String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        behavior: SnackBarBehavior.floating,
-      ),
+  // Normalisasi nomor WA: hapus karakter non-digit, ganti leading 0 → 62.
+  String _normalizeWa(String raw) {
+    var digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('0')) digits = '62${digits.substring(1)}';
+    if (digits.startsWith('+')) digits = digits.substring(1);
+    return digits;
+  }
+
+  Future<void> _openWhatsApp(BuildContext context) async {
+    final number = _normalizeWa(_waNumber);
+    final uri = Uri.parse(
+      'https://wa.me/$number?text=${Uri.encodeComponent("Halo CS Zasha, saya butuh bantuan terkait...")}',
     );
+    await _launchOrFallback(
+      context,
+      uri,
+      fallback: 'Tidak bisa membuka WhatsApp. Nomor disalin: $_waNumber',
+      copyOnFail: _waNumber,
+    );
+  }
+
+  Future<void> _openEmail(BuildContext context) async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: _email,
+      query: Uri.encodeFull('subject=Bantuan Zasha&body=Halo CS,\n\n'),
+    );
+    await _launchOrFallback(
+      context,
+      uri,
+      fallback: 'Tidak ada aplikasi email. Email disalin: $_email',
+      copyOnFail: _email,
+    );
+  }
+
+  Future<void> _openDialer(BuildContext context) async {
+    final digits = _telepon.replaceAll(RegExp(r'[^\d+]'), '');
+    final uri = Uri(scheme: 'tel', path: digits);
+    await _launchOrFallback(
+      context,
+      uri,
+      fallback: 'Tidak bisa membuka dialer. Nomor disalin: $_telepon',
+      copyOnFail: _telepon,
+    );
+  }
+
+  Future<void> _launchOrFallback(
+    BuildContext context,
+    Uri uri, {
+    required String fallback,
+    required String copyOnFail,
+  }) async {
+    try {
+      final ok =
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) {
+        await Clipboard.setData(ClipboardData(text: copyOnFail));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(fallback),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      await Clipboard.setData(ClipboardData(text: copyOnFail));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(fallback),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _copy(BuildContext context, String value) {
