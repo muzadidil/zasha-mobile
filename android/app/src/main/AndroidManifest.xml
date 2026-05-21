@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- image_picker: kamera untuk ambil foto profil -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <application
         android:label="zasha_mobile"
         android:name="${applicationName}"

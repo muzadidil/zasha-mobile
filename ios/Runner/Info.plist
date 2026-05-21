@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Zasha butuh akses kamera untuk ambil foto profil kamu.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Zasha butuh akses galeri untuk pilih foto profil kamu.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

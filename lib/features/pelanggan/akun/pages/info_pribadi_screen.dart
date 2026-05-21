@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/providers/auth_provider.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
+import '../profile_provider.dart';
 
 class InfoPribadiScreen extends ConsumerWidget {
   const InfoPribadiScreen({super.key});
@@ -10,6 +11,10 @@ class InfoPribadiScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
+    final profile = ref.watch(profileProvider);
+    final nama = profile.namaOverride ?? user?.nama ?? '-';
+    final email = profile.emailOverride ?? user?.email;
+
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
@@ -26,7 +31,8 @@ class InfoPribadiScreen extends ConsumerWidget {
                 _FieldCard(
                   icon: Icons.person_outline,
                   label: 'Nama Lengkap',
-                  value: user?.nama ?? '-',
+                  value: nama,
+                  onEdit: () => _editNama(context, ref, nama),
                 ),
                 const SizedBox(height: 10),
                 _FieldCard(
@@ -34,38 +40,21 @@ class InfoPribadiScreen extends ConsumerWidget {
                   label: 'Nomor HP',
                   value: user?.hp ?? '-',
                   trailing: const _VerifiedBadge(),
+                  lockedHint: 'Perlu verifikasi ulang untuk ganti',
                 ),
                 const SizedBox(height: 10),
                 _FieldCard(
                   icon: Icons.email_outlined,
                   label: 'Email',
-                  value: user?.email ?? 'Belum diisi',
-                  faded: user?.email == null,
+                  value: email ?? 'Belum diisi',
+                  faded: email == null,
+                  onEdit: () => _editEmail(context, ref, email),
                 ),
                 const SizedBox(height: 20),
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: () => _toast(context),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text(
-                      'Edit Profil',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.navy,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
-                    'Beberapa data (mis. nomor HP) butuh verifikasi ulang kalau diubah.',
+                    'Ketuk pensil di tiap field untuk edit. Nomor HP butuh verifikasi ulang lewat WhatsApp kalau diubah.',
                     style: TextStyle(
                       fontSize: 11,
                       color: AppColors.slate400.withValues(alpha: 0.9),
@@ -81,13 +70,136 @@ class InfoPribadiScreen extends ConsumerWidget {
     );
   }
 
-  void _toast(BuildContext context) {
+  Future<void> _editNama(
+    BuildContext context,
+    WidgetRef ref,
+    String current,
+  ) async {
+    final result = await _showEditDialog(
+      context: context,
+      title: 'Ubah Nama',
+      label: 'Nama Lengkap',
+      initial: current,
+      hint: 'Minimal 2 karakter',
+      validator: (v) {
+        if (v.trim().length < 2) return 'Nama minimal 2 karakter';
+        return null;
+      },
+    );
+    if (result == null || !context.mounted) return;
+    ref.read(profileProvider.notifier).setNama(result.trim());
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Edit profil — segera hadir'),
+        content: Text('Nama diperbarui'),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  Future<void> _editEmail(
+    BuildContext context,
+    WidgetRef ref,
+    String? current,
+  ) async {
+    final result = await _showEditDialog(
+      context: context,
+      title: 'Ubah Email',
+      label: 'Email',
+      initial: current ?? '',
+      hint: 'cth: kamu@email.com',
+      keyboardType: TextInputType.emailAddress,
+      validator: (v) {
+        final t = v.trim();
+        if (t.isEmpty) return null; // boleh dikosongkan
+        final ok = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t);
+        if (!ok) return 'Format email tidak valid';
+        return null;
+      },
+    );
+    if (result == null || !context.mounted) return;
+    final trimmed = result.trim();
+    ref
+        .read(profileProvider.notifier)
+        .setEmail(trimmed.isEmpty ? null : trimmed);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(trimmed.isEmpty ? 'Email dihapus' : 'Email diperbarui'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<String?> _showEditDialog({
+    required BuildContext context,
+    required String title,
+    required String label,
+    required String initial,
+    required String hint,
+    required String? Function(String) validator,
+    TextInputType keyboardType = TextInputType.text,
+  }) async {
+    final controller = TextEditingController(text: initial);
+    String? errorText;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+              title: Text(title),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    keyboardType: keyboardType,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: label,
+                      hintText: hint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                      errorText: errorText,
+                    ),
+                    onChanged: (_) {
+                      if (errorText != null) {
+                        setLocal(() => errorText = null);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dCtx).pop(),
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final err = validator(controller.text);
+                    if (err != null) {
+                      setLocal(() => errorText = err);
+                      return;
+                    }
+                    Navigator.of(dCtx).pop(controller.text);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('Simpan'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    controller.dispose();
+    return result;
   }
 }
 
@@ -97,6 +209,8 @@ class _FieldCard extends StatelessWidget {
   final String value;
   final bool faded;
   final Widget? trailing;
+  final VoidCallback? onEdit;
+  final String? lockedHint;
 
   const _FieldCard({
     required this.icon,
@@ -104,6 +218,8 @@ class _FieldCard extends StatelessWidget {
     required this.value,
     this.faded = false,
     this.trailing,
+    this.onEdit,
+    this.lockedHint,
   });
 
   @override
@@ -121,45 +237,83 @@ class _FieldCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.navy.withValues(alpha: 0.07),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, size: 18, color: AppColors.navy),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.slate600,
-                    letterSpacing: 0.4,
-                  ),
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.navy.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: faded ? AppColors.slate400 : AppColors.slate800,
+                alignment: Alignment.center,
+                child: Icon(icon, size: 18, color: AppColors.navy),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.slate600,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color:
+                            faded ? AppColors.slate400 : AppColors.slate800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ?trailing,
+              if (onEdit != null) ...[
+                const SizedBox(width: 6),
+                Material(
+                  color: AppColors.bgWash,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    onTap: onEdit,
+                    borderRadius: BorderRadius.circular(8),
+                    child: const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(
+                        Icons.edit_outlined,
+                        size: 16,
+                        color: AppColors.navy,
+                      ),
+                    ),
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-          ?trailing,
+          if (lockedHint != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 50, top: 4),
+              child: Text(
+                lockedHint!,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: AppColors.slate400,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
         ],
       ),
     );

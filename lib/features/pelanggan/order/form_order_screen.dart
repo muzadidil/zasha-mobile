@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
+import '../akun/profile_provider.dart';
 import '../dashboard/categories.dart';
 
 // Minimum order (Rp). Module-level supaya bisa dipakai sheet rincian juga.
 const int _budgetMinOrder = 10000;
 
-class FormOrderScreen extends StatefulWidget {
+class FormOrderScreen extends ConsumerStatefulWidget {
   final String? initialKategoriId;
 
   const FormOrderScreen({super.key, this.initialKategoriId});
 
   @override
-  State<FormOrderScreen> createState() => _FormOrderScreenState();
+  ConsumerState<FormOrderScreen> createState() => _FormOrderScreenState();
 }
 
-class _FormOrderScreenState extends State<FormOrderScreen> {
+class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   // Step 1: Kategori & Detail
   Category? _selectedCategory;
   final _titleController = TextEditingController();
@@ -51,10 +53,20 @@ class _FormOrderScreenState extends State<FormOrderScreen> {
     _DurasiPreset(minutes: 240, label: '4 jam'),
   ];
 
-  // Dummy saved address
-  static const _savedAlamatLabel = 'Rumah';
-  static const _savedAlamatDetail =
-      'Jl. Soekarno Hatta No. 123, Krajan, Kebomas, Gresik';
+  // Saved address ditarik dari profileProvider (default: yang isDefault=true,
+  // fallback ke item pertama, fallback ke null).
+  SavedAlamat? get _savedAlamat {
+    final list = ref.read(profileProvider).alamatList;
+    if (list.isEmpty) return null;
+    return list.firstWhere(
+      (a) => a.isDefault,
+      orElse: () => list.first,
+    );
+  }
+
+  String get _savedAlamatLabel => _savedAlamat?.label ?? 'Belum ada';
+  String get _savedAlamatDetail =>
+      _savedAlamat?.detail ?? 'Tambahkan alamat dulu di menu Akun';
 
   @override
   void initState() {
