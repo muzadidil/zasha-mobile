@@ -5,11 +5,44 @@
 // Logic backend (payload + Riverpod) dipertahankan. Layout di-redesign.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import '../akun/profile_provider.dart';
 import '../dashboard/categories.dart';
+
+class _TabelRow {
+  _TabelRow()
+      : keteranganCtrl = TextEditingController(),
+        nominalCtrl = TextEditingController();
+
+  final TextEditingController keteranganCtrl;
+  final TextEditingController nominalCtrl;
+  int nominal = 0;
+
+  void dispose() {
+    keteranganCtrl.dispose();
+    nominalCtrl.dispose();
+  }
+}
+
+class _ThousandsFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return const TextEditingValue(text: '');
+    final formatted = int.parse(digits).toString().replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (m) => '${m[1]}.',
+        );
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
 
 class FormOrderScreen extends ConsumerStatefulWidget {
   final String? initialKategoriId;
@@ -28,9 +61,15 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   Category? _selectedCategory;
   final _descController = TextEditingController();
 
+  // Mode catatan: false = teks bebas, true = tabel keterangan + nominal
+  bool _useTabel = false;
+  final List<_TabelRow> _tabelRows = <_TabelRow>[];
+
   int _budget = _budgetMin;
   String _alamatMode = 'saved'; // 'saved' | 'gps'
   final String _metodeBayar = 'cash';
+
+  int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
 
   SavedAlamat? get _savedAlamat {
     final list = ref.read(profileProvider).alamatList;
@@ -48,6 +87,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   @override
   void initState() {
     super.initState();
+    _tabelRows.add(_TabelRow());
     if (widget.initialKategoriId != null) {
       _selectedCategory = kCategories.firstWhere(
         (c) => c.id == widget.initialKategoriId,
@@ -61,6 +101,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   @override
   void dispose() {
     _descController.dispose();
+    for (final r in _tabelRows) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -542,38 +585,287 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'CATATAN UNTUK MITRA (opsional)',
-            style: TextStyle(
-              fontSize: 10,
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'CATATAN UNTUK MITRA (opsional)',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              _modeToggle(),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_useTabel) _buildTabel() else _buildCatatan(),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeToggle() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.all(2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _modeTab(label: 'Catatan', active: !_useTabel, onTap: () {
+            setState(() => _useTabel = false);
+          }),
+          _modeTab(label: 'Tabel', active: _useTabel, onTap: () {
+            setState(() => _useTabel = true);
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeTab({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: AppColors.navy.withValues(alpha: 0.08),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: active
+                ? const Color(0xFF1A2240)
+                : const Color(0xFF8892B0),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCatatan() {
+    return TextField(
+      controller: _descController,
+      maxLines: 3,
+      onChanged: (_) => setState(() {}),
+      style: const TextStyle(fontSize: 13, color: Color(0xFF1A2240)),
+      decoration: InputDecoration(
+        hintText: 'Mis. "Ayam geprek level 3, es teh, bungkus 2"',
+        hintStyle: const TextStyle(
+          fontSize: 13,
+          color: Color(0xFF8892B0),
+        ),
+        filled: true,
+        fillColor: AppColors.bgWash,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding: const EdgeInsets.all(12),
+      ),
+    );
+  }
+
+  Widget _buildTabel() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header kolom
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 6),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'KETERANGAN',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  'NOMINAL',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              SizedBox(width: 30),
+            ],
+          ),
+        ),
+        // Rows
+        ...List.generate(_tabelRows.length, _buildTabelRow),
+        const SizedBox(height: 8),
+        // Tombol tambah baris
+        OutlinedButton.icon(
+          onPressed: () => setState(() => _tabelRows.add(_TabelRow())),
+          icon: const Icon(Icons.add, size: 16),
+          label: const Text('Tambah baris'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.navy,
+            side: BorderSide(color: AppColors.navy.withValues(alpha: 0.3)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            textStyle: const TextStyle(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF8892B0),
-              letterSpacing: 0.5,
             ),
           ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _descController,
-            maxLines: 3,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontSize: 13, color: Color(0xFF1A2240)),
-            decoration: InputDecoration(
-              hintText:
-                  'Mis. "Ayam geprek level 3, es teh, bungkus 2"',
-              hintStyle: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF8892B0),
+        ),
+        // Total perkiraan
+        if (_totalTabel > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.bgWash,
+                borderRadius: BorderRadius.circular(10),
               ),
-              filled: true,
-              fillColor: AppColors.bgWash,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+              child: Row(
+                children: [
+                  const Text(
+                    'TOTAL PERKIRAAN',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF4B5680),
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    _formatRp(_totalTabel),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ],
               ),
-              contentPadding: const EdgeInsets.all(12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTabelRow(int i) {
+    final row = _tabelRows[i];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: row.keteranganCtrl,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: _denseInput(
+                hint: i == 0 ? 'Mis. Nasi padang' : 'Item lain',
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: TextField(
+              controller: row.nominalCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                _ThousandsFormatter(),
+              ],
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1A2240),
+              ),
+              decoration: _denseInput(hint: '0', prefix: 'Rp '),
+              onChanged: (v) {
+                final n = int.tryParse(v.replaceAll('.', '')) ?? 0;
+                setState(() => row.nominal = n);
+              },
+            ),
+          ),
+          SizedBox(
+            width: 30,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              icon: Icon(
+                Icons.close,
+                size: 18,
+                color: _tabelRows.length > 1
+                    ? AppColors.danger
+                    : AppColors.slate200,
+              ),
+              onPressed: _tabelRows.length > 1
+                  ? () => setState(() {
+                        _tabelRows.removeAt(i).dispose();
+                      })
+                  : null,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  InputDecoration _denseInput({String? hint, String? prefix}) {
+    return InputDecoration(
+      hintText: hint,
+      prefixText: prefix,
+      isDense: true,
+      filled: true,
+      fillColor: AppColors.bgWash,
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide.none,
+      ),
+      hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF8892B0)),
+      prefixStyle: const TextStyle(
+        fontSize: 11,
+        color: Color(0xFF8892B0),
+        fontWeight: FontWeight.w700,
       ),
     );
   }
