@@ -2,9 +2,9 @@
     <!-- image_picker: kamera untuk ambil foto profil -->
     <uses-permission android:name="android.permission.CAMERA" />
     <application
-        android:label="zasha_mobile"
+        android:label="zasha.online"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/launcher_icon">
         <activity
             android:name=".MainActivity"
             android:exported="true"

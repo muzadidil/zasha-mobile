@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,6 +35,7 @@ class AkunScreen extends ConsumerWidget {
                     hp: hp,
                     initial: initial,
                     avatarPath: profile.avatarPath,
+                    avatarBytes: profile.avatarBytes,
                     onTapAvatar: () => _showAvatarSheet(context, ref),
                   ),
                   Transform.translate(
@@ -243,7 +246,16 @@ class AkunScreen extends ConsumerWidget {
         imageQuality: 85,
       );
       if (picked == null || !context.mounted) return;
-      ref.read(profileProvider.notifier).setAvatar(picked.path);
+      // Web tidak support Image.file → harus pakai bytes.
+      // Mobile bisa pakai path (lebih hemat memory).
+      final notifier = ref.read(profileProvider.notifier);
+      if (kIsWeb) {
+        final bytes = await picked.readAsBytes();
+        if (!context.mounted) return;
+        notifier.setAvatarBytes(bytes);
+      } else {
+        notifier.setAvatarPath(picked.path);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Foto profil diperbarui'),
@@ -299,6 +311,7 @@ class _ProfileHeader extends StatelessWidget {
   final String hp;
   final String initial;
   final String? avatarPath;
+  final Uint8List? avatarBytes;
   final VoidCallback onTapAvatar;
 
   const _ProfileHeader({
@@ -307,7 +320,42 @@ class _ProfileHeader extends StatelessWidget {
     required this.initial,
     required this.onTapAvatar,
     this.avatarPath,
+    this.avatarBytes,
   });
+
+  Widget _buildAvatarImage() {
+    if (avatarBytes != null) {
+      return Image.memory(
+        avatarBytes!,
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _initialText(),
+      );
+    }
+    if (avatarPath != null) {
+      return Image.file(
+        File(avatarPath!),
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _initialText(),
+      );
+    }
+    return _initialText();
+  }
+
+  Widget _initialText() {
+    return Text(
+      initial,
+      style: const TextStyle(
+        fontSize: 28,
+        fontWeight: FontWeight.w900,
+        color: AppColors.navy,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -372,32 +420,12 @@ class _ProfileHeader extends StatelessWidget {
                             ),
                           ),
                           alignment: Alignment.center,
-                          child: avatarPath != null
+                          child: (avatarBytes != null || avatarPath != null)
                               ? ClipRRect(
                                   borderRadius: BorderRadius.circular(14),
-                                  child: Image.file(
-                                    File(avatarPath!),
-                                    width: 56,
-                                    height: 56,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => Text(
-                                      initial,
-                                      style: const TextStyle(
-                                        fontSize: 28,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppColors.navy,
-                                      ),
-                                    ),
-                                  ),
+                                  child: _buildAvatarImage(),
                                 )
-                              : Text(
-                                  initial,
-                                  style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppColors.navy,
-                                  ),
-                                ),
+                              : _buildAvatarImage(),
                         ),
                         Positioned(
                           bottom: -2,
