@@ -1939,6 +1939,37 @@ class _MatchedScreen extends StatelessWidget {
     }
   }
 
+  /// Normalisasi nomor HP Indonesia → format wa.me (628xx, no '+' / no '0').
+  /// '08123' → '628123'; '+62812' → '62812'; '62812' → '62812'.
+  /// Sisa karakter non-digit (spasi, dash, dot) dibersihkan dulu.
+  static String? _normalizeHpForWa(String? hp) {
+    if (hp == null) return null;
+    final digits = hp.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return null;
+    if (digits.startsWith('62')) return digits;
+    if (digits.startsWith('0')) return '62${digits.substring(1)}';
+    // Fallback: nomor tanpa prefix 0/62 (jarang di prod) — anggap sudah local.
+    return '62$digits';
+  }
+
+  Future<void> _whatsapp(BuildContext context) async {
+    final normalized = _normalizeHpForWa(order.zasha?.hp);
+    if (normalized == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Nomor mitra belum tersedia.'),
+      ));
+      return;
+    }
+    final uri = Uri.parse('https://wa.me/$normalized');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Tidak bisa membuka WhatsApp.'),
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2145,10 +2176,11 @@ class _MatchedScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: () {},
-                          icon: const Icon(Icons.chat_bubble_outline,
-                              size: 16),
-                          label: const Text('Chat'),
+                          onPressed: _normalizeHpForWa(order.zasha?.hp) == null
+                              ? null
+                              : () => _whatsapp(context),
+                          icon: const Icon(Icons.chat, size: 16),
+                          label: const Text('WhatsApp'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.navy,
                             backgroundColor: AppColors.bgWash,
