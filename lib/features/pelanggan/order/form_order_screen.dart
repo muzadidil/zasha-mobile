@@ -244,7 +244,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             lokasiLat: coord.lat,
             lokasiLng: coord.lng,
             metodeBayar: _metodeBayar,
-            timeoutSeconds: 1800, // 30 menit default
+            timeoutSeconds: 60, // 1 menit — auto-cancel kalau no mitra
             rincian: _buildRincian(),
           );
 
@@ -1231,19 +1231,83 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
   bool _matched = false;
   OrderOffer? _matchedApiOffer;
   Timer? _pollTimer;
+  Timer? _countdownTimer;
   bool _accepting = false;
+  bool _timedOut = false;
+  bool _cancellingForTimeout = false;
 
   @override
   void initState() {
     super.initState();
     _poll();
     _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    // Ticker terpisah 1 detik buat refresh label countdown + cek expiry.
+    // Polling status order tetap 3 detik biar gak boros request.
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {}); // rebuild buat update label MM:SS
+      _checkTimeout();
+    });
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _countdownTimer?.cancel();
     super.dispose();
+  }
+
+  // ── Countdown helpers ───────────────────────────────────────────────────
+  Duration get _remaining {
+    final to = _order.timeoutAt;
+    if (to == null) return Duration.zero;
+    final d = to.difference(DateTime.now());
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  String get _remainingLabel {
+    final r = _remaining;
+    final mm = r.inMinutes.toString().padLeft(2, '0');
+    final ss = (r.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mm:$ss';
+  }
+
+  // Dipanggil setiap detik. Kalau order:
+  // - sudah matched / sudah timed-out / lagi accept / lagi cancel → skip.
+  // - timeoutAt belum kelewat → skip.
+  // - status sudah pindah dari biddable (mis. backend flip ke sepakat) →
+  //   stop ticker, biar _poll yang handle render matched.
+  // Selain itu trigger auto-cancel.
+  void _checkTimeout() {
+    if (_timedOut || _matched || _accepting || _cancellingForTimeout) return;
+    final to = _order.timeoutAt;
+    if (to == null) return;
+    if (DateTime.now().isBefore(to)) return;
+    if (!_order.isBiddable) {
+      _countdownTimer?.cancel();
+      return;
+    }
+    _triggerTimeout();
+  }
+
+  Future<void> _triggerTimeout() async {
+    if (_cancellingForTimeout) return;
+    _cancellingForTimeout = true;
+    _pollTimer?.cancel();
+    _countdownTimer?.cancel();
+    try {
+      await ref
+          .read(biddingRepositoryProvider)
+          .cancelOrder(_order.uuid, 'Waktu habis - tidak ada mitra');
+    } catch (_) {
+      // Telan — mis. order sudah sepakat duluan di backend. User tetap dapat
+      // state "Waktu habis" sesuai requirement.
+    }
+    if (!mounted) return;
+    setState(() {
+      _timedOut = true;
+      _cancellingForTimeout = false;
+    });
   }
 
   Future<void> _poll() async {
@@ -1262,6 +1326,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
       // Bidding orders TIDAK pakai status 'pending' — itu legacy FCFS.
       if (!res.order.isBiddable) {
         _pollTimer?.cancel();
+        _countdownTimer?.cancel();
         // Backend bisa pindahin status ke sepakat tanpa accept dari sisi kita
         // (mis. flow lain). Tetap render matched screen kalau zasha sudah ada.
         if (res.order.isSepakat && res.order.zasha != null) {
@@ -1281,7 +1346,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
   }
 
   Future<void> _onAccept(OrderOffer o) async {
-    if (_accepting) return;
+    if (_accepting || _timedOut || _cancellingForTimeout) return;
     setState(() => _accepting = true);
     try {
       final updated = await ref
@@ -1289,6 +1354,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
           .acceptOffer(_order.uuid, o.id);
       if (!mounted) return;
       _pollTimer?.cancel();
+      _countdownTimer?.cancel();
       setState(() {
         _order = updated;
         _matched = true;
@@ -1319,6 +1385,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
 
   Future<void> _onCancel() async {
     _pollTimer?.cancel();
+    _countdownTimer?.cancel();
     try {
       await ref
           .read(biddingRepositoryProvider)
@@ -1348,6 +1415,13 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_timedOut) {
+      return _ExpiredScreen(
+        onCariLagi: () => Navigator.of(context).pop(),
+        onTutup: () =>
+            Navigator.of(context).popUntil((route) => route.isFirst),
+      );
+    }
     if (_matched) {
       final apiOffer = _matchedApiOffer;
       final uiMitra = apiOffer != null
@@ -1465,10 +1539,13 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
   }
 
   Widget _buildSearching() {
+    final hasTimeout = _order.timeoutAt != null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
       child: Column(
         children: [
+          if (hasTimeout) _buildCountdownChip(),
+          if (hasTimeout) const SizedBox(height: 18),
           const _RadarPulse(),
           const SizedBox(height: 20),
           const Text(
@@ -1487,6 +1564,39 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
               fontSize: 12,
               color: Color(0xFF4B5680),
               height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCountdownChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.navy.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: AppColors.navy.withValues(alpha: 0.15),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.timer_outlined,
+            size: 14,
+            color: AppColors.navy,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'Sisa waktu $_remainingLabel',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.navy,
+              letterSpacing: 0.2,
             ),
           ),
         ],
@@ -2388,6 +2498,107 @@ class _RadarPulseState extends State<_RadarPulse>
                 color: AppColors.gold, size: 24),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// EXPIRED SCREEN (timeout 60 detik habis, no mitra cocok)
+// ════════════════════════════════════════════════════════════════════════
+class _ExpiredScreen extends StatelessWidget {
+  final VoidCallback onCariLagi;
+  final VoidCallback onTutup;
+  const _ExpiredScreen({required this.onCariLagi, required this.onTutup});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.timer_off_outlined,
+                  size: 44,
+                  color: AppColors.danger,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Waktu habis',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A2240),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Belum ada mitra yang cocok dengan tawaranmu.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF4B5680),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: onCariLagi,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Cari Lagi'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.gold,
+                    foregroundColor: AppColors.navyDark,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    elevation: 4,
+                    shadowColor: AppColors.gold.withValues(alpha: 0.4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: onTutup,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.navy,
+                    side: const BorderSide(color: AppColors.slate200),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: const Text('Tutup'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
