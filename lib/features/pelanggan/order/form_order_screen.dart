@@ -15,6 +15,7 @@ import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
 import '../akun/profile_provider.dart';
 import '../dashboard/categories.dart';
+import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
 import 'domain/bidding_order.dart';
 import 'domain/order_offer.dart';
@@ -61,21 +62,23 @@ class FormOrderScreen extends ConsumerStatefulWidget {
 }
 
 class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
-  static const int _budgetMin = 15000;
+  static const int _budgetFloor = 10000; // hard floor backend (min Rp 10.000)
   static const int _budgetStep = 5000;
   static const int _budgetMax = 1000000;
 
-  Category? _selectedCategory;
+  Kategori? _selectedCategory;
   final _descController = TextEditingController();
 
   // Mode catatan: false = teks bebas, true = tabel keterangan + nominal
   bool _useTabel = false;
   final List<_TabelRow> _tabelRows = <_TabelRow>[];
 
-  int _budget = _budgetMin;
+  int _budget = _budgetFloor;
   String _alamatMode = 'saved'; // 'saved' | 'gps'
   final String _metodeBayar = 'cash';
   bool _submitting = false;
+
+  int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
 
   // Default koordinat Gresik (alun-alun) — fallback saat mode alamat 'saved'
   // atau geolocator gagal. TODO: ambil dari SavedAlamat kalau sudah simpan lat/lng.
@@ -101,14 +104,37 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   void initState() {
     super.initState();
     _tabelRows.add(_TabelRow());
-    if (widget.initialKategoriId != null) {
-      _selectedCategory = kCategories.firstWhere(
-        (c) => c.id == widget.initialKategoriId,
-        orElse: () => kCategories.first,
-      );
-    } else {
-      _selectedCategory = kCategories[1]; // default Antar Makanan
+    // _selectedCategory akan di-set saat data dari kategoriListProvider tiba.
+    // Lihat _ensureSelectedCategory() yang dipanggil dari build().
+  }
+
+  // Resolve kategori awal dari list API. Cocokkan dengan initialKategoriId
+  // (slug) bila ada, kalau tidak pakai kategori pertama dari API.
+  void _ensureSelectedCategory(List<Kategori> list) {
+    if (list.isEmpty) return;
+    final stillValid = _selectedCategory != null &&
+        list.any((k) => k.id == _selectedCategory!.id);
+    if (stillValid) return;
+    Kategori? picked;
+    final slug = widget.initialKategoriId;
+    if (slug != null) {
+      for (final k in list) {
+        if (k.slug == slug) {
+          picked = k;
+          break;
+        }
+      }
     }
+    picked ??= list.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _selectedCategory = picked;
+        if (_budget < picked!.hargaMinimum) {
+          _budget = picked.hargaMinimum;
+        }
+      });
+    });
   }
 
   @override
@@ -144,15 +170,23 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     setState(() => _budget = next > _budgetMax ? _budgetMax : next);
   }
 
-  Future<void> _pickCategory() async {
-    final picked = await showModalBottomSheet<Category>(
+  Future<void> _pickCategory(List<Kategori> all) async {
+    final picked = await showModalBottomSheet<Kategori>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CategorySheet(selected: _selectedCategory),
+      builder: (_) => _CategorySheet(
+        selected: _selectedCategory,
+        items: all,
+      ),
     );
     if (picked != null) {
-      setState(() => _selectedCategory = picked);
+      setState(() {
+        _selectedCategory = picked;
+        if (_budget < picked.hargaMinimum) {
+          _budget = picked.hargaMinimum;
+        }
+      });
     }
   }
 
@@ -200,9 +234,8 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
     try {
       final coord = await _resolveLatLng();
-      final kategoriId = kategoriBackendId(_selectedCategory!.id);
       final order = await ref.read(biddingRepositoryProvider).createOrder(
-            kategoriId: kategoriId,
+            kategoriId: _selectedCategory!.id,
             deskripsi: _descController.text.trim().isEmpty
                 ? null
                 : _descController.text.trim(),
@@ -251,43 +284,62 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cat = _selectedCategory!;
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 140),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(),
-                Transform.translate(
-                  offset: const Offset(0, -28),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      children: [
-                        _buildKategoriCard(cat),
-                        const SizedBox(height: 14),
-                        _buildAlamatCard(),
-                        const SizedBox(height: 14),
-                        _buildBudgetCard(),
-                        const SizedBox(height: 14),
-                        _buildDeskripsiCard(),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: _buildCtaBar(),
-          ),
-        ],
+    final asyncList = ref.watch(kategoriListProvider);
+    return asyncList.when(
+      loading: () => const _FormLoadingScaffold(),
+      error: (e, _) => _FormErrorScaffold(
+        message: e is ApiException
+            ? e.message
+            : 'Gagal memuat kategori. Cek koneksi lalu coba lagi.',
+        onRetry: () => ref.invalidate(kategoriListProvider),
       ),
+      data: (list) {
+        if (list.isEmpty) {
+          return _FormErrorScaffold(
+            message: 'Belum ada kategori tersedia.',
+            onRetry: () => ref.invalidate(kategoriListProvider),
+          );
+        }
+        _ensureSelectedCategory(list);
+        final cat = _selectedCategory ?? list.first;
+        return Scaffold(
+          backgroundColor: AppColors.bgWash,
+          body: Stack(
+            children: [
+              SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 140),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    Transform.translate(
+                      offset: const Offset(0, -28),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          children: [
+                            _buildKategoriCard(cat, list),
+                            const SizedBox(height: 14),
+                            _buildAlamatCard(),
+                            const SizedBox(height: 14),
+                            _buildBudgetCard(),
+                            const SizedBox(height: 14),
+                            _buildDeskripsiCard(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: _buildCtaBar(),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -346,9 +398,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   }
 
   // ── Card: Kategori ──────────────────────────────────────────────────────
-  Widget _buildKategoriCard(Category cat) {
+  Widget _buildKategoriCard(Kategori cat, List<Kategori> all) {
     return _card(
-      onTap: _pickCategory,
+      onTap: () => _pickCategory(all),
       child: Row(
         children: [
           Container(
@@ -359,7 +411,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
-              child: Text(cat.emoji, style: const TextStyle(fontSize: 26)),
+              child: Icon(cat.icon, size: 26, color: AppColors.navyDark),
             ),
           ),
           const SizedBox(width: 12),
@@ -379,7 +431,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  cat.name,
+                  cat.nama,
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
@@ -387,7 +439,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   ),
                 ),
                 Text(
-                  cat.desc,
+                  'Mulai ${_formatRp(cat.hargaMinimum)}',
                   style: const TextStyle(
                     fontSize: 11,
                     color: Color(0xFF4B5680),
@@ -1042,8 +1094,9 @@ String _formatRp(int n) {
 // CATEGORY PICKER SHEET
 // ════════════════════════════════════════════════════════════════════════
 class _CategorySheet extends StatelessWidget {
-  final Category? selected;
-  const _CategorySheet({required this.selected});
+  final Kategori? selected;
+  final List<Kategori> items;
+  const _CategorySheet({required this.selected, required this.items});
 
   @override
   Widget build(BuildContext context) {
@@ -1093,9 +1146,9 @@ class _CategorySheet extends StatelessWidget {
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
-                itemCount: kCategories.length,
+                itemCount: items.length,
                 itemBuilder: (_, i) {
-                  final c = kCategories[i];
+                  final c = items[i];
                   final isSel = selected?.id == c.id;
                   return GestureDetector(
                     onTap: () => Navigator.pop(context, c),
@@ -1111,11 +1164,14 @@ class _CategorySheet extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(c.emoji,
-                              style: const TextStyle(fontSize: 28)),
+                          Icon(
+                            c.icon,
+                            size: 28,
+                            color: isSel ? Colors.white : AppColors.navy,
+                          ),
                           const SizedBox(height: 6),
                           Text(
-                            c.name,
+                            c.nama,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 11,
@@ -1144,7 +1200,7 @@ class _CategorySheet extends StatelessWidget {
 // ════════════════════════════════════════════════════════════════════════
 class _BiddingScreen extends ConsumerStatefulWidget {
   final BiddingOrder initialOrder;
-  final Category kategori;
+  final Kategori kategori;
   final int step;
   final int minimum;
 
@@ -1381,12 +1437,22 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  '${widget.kategori.emoji} ${widget.kategori.name}',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
+                Row(
+                  children: [
+                    Icon(
+                      widget.kategori.icon,
+                      color: Colors.white70,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.kategori.nama,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -2279,6 +2345,96 @@ class _RadarPulseState extends State<_RadarPulse>
                 color: AppColors.gold, size: 24),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// LOADING / ERROR SCAFFOLDS (saat list kategori belum siap dari API)
+// ════════════════════════════════════════════════════════════════════════
+class _FormLoadingScaffold extends StatelessWidget {
+  const _FormLoadingScaffold();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: const [
+            CircularProgressIndicator(color: AppColors.navy),
+            SizedBox(height: 16),
+            Text(
+              'Memuat kategori…',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.slate600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FormErrorScaffold extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _FormErrorScaffold({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.cloud_off_rounded,
+                  color: AppColors.danger, size: 48),
+              const SizedBox(height: 14),
+              const Text(
+                'Gagal memuat kategori',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.slate600,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('Coba lagi'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navy,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 18, vertical: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
 import 'categories.dart';
+import 'data/kategori_repository.dart';
 
-class CategoryPickerScreen extends StatefulWidget {
+class CategoryPickerScreen extends ConsumerStatefulWidget {
   const CategoryPickerScreen({super.key});
 
   @override
-  State<CategoryPickerScreen> createState() => _CategoryPickerScreenState();
+  ConsumerState<CategoryPickerScreen> createState() =>
+      _CategoryPickerScreenState();
 }
 
-class _CategoryPickerScreenState extends State<CategoryPickerScreen> {
+class _CategoryPickerScreenState extends ConsumerState<CategoryPickerScreen> {
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -21,30 +25,35 @@ class _CategoryPickerScreenState extends State<CategoryPickerScreen> {
     super.dispose();
   }
 
-  List<Category> get _filtered {
+  List<Kategori> _filter(List<Kategori> all) {
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return kCategories;
-    return kCategories.where((c) {
-      return c.name.toLowerCase().contains(q) ||
-          c.desc.toLowerCase().contains(q) ||
-          c.id.toLowerCase().contains(q);
-    }).toList();
+    if (q.isEmpty) return all;
+    return all.where((c) {
+      return c.nama.toLowerCase().contains(q) ||
+          c.slug.toLowerCase().contains(q);
+    }).toList(growable: false);
   }
 
-  void _pick(Category c) {
-    context.go('/form?kategori=${c.id}');
+  void _pick(Kategori c) {
+    context.go('/form?kategori=${c.slug}');
   }
 
   @override
   Widget build(BuildContext context) {
-    final list = _filtered;
+    final asyncList = ref.watch(kategoriListProvider);
+    final totalCount = asyncList.maybeWhen(
+      data: (list) => list.length,
+      orElse: () => 0,
+    );
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
         children: [
           ScreenHeader(
             title: 'Pilih Kategori',
-            subtitle: '${kCategories.length} kategori jasa tersedia',
+            subtitle: totalCount > 0
+                ? '$totalCount kategori jasa tersedia'
+                : 'Memuat daftar kategori…',
             showBack: true,
           ),
           Padding(
@@ -69,7 +78,7 @@ class _CategoryPickerScreenState extends State<CategoryPickerScreen> {
                   color: AppColors.slate800,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Cari kategori (mis. jastip, koder)',
+                  hintText: 'Cari kategori (mis. pindahan, tukang)',
                   hintStyle: const TextStyle(
                     fontSize: 13,
                     color: AppColors.slate400,
@@ -100,73 +109,88 @@ class _CategoryPickerScreenState extends State<CategoryPickerScreen> {
             ),
           ),
           Expanded(
-            child: list.isEmpty
-                ? _EmptyState(query: _query)
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(left: 6, top: 6, bottom: 10),
-                        child: Text(
-                          'POPULER',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.slate600,
-                            letterSpacing: 0.8,
-                          ),
+            child: asyncList.when(
+              loading: () => const Center(
+                child: CircularProgressIndicator(color: AppColors.navy),
+              ),
+              error: (e, _) => _ApiError(
+                message: e is ApiException
+                    ? e.message
+                    : 'Gagal memuat daftar kategori.',
+                onRetry: () => ref.invalidate(kategoriListProvider),
+              ),
+              data: (all) {
+                final list = _filter(all);
+                if (list.isEmpty) {
+                  return _EmptyState(query: _query);
+                }
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(left: 6, top: 6, bottom: 10),
+                      child: Text(
+                        'POPULER',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.slate600,
+                          letterSpacing: 0.8,
                         ),
                       ),
-                      GridView.count(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 10,
-                        crossAxisSpacing: 10,
-                        childAspectRatio: 0.92,
+                    ),
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 0.92,
+                      children: [
+                        for (int i = 0; i < list.length; i++)
+                          _CategoryTile(
+                            category: list[i],
+                            tintNavy: i.isEven,
+                            onTap: () => _pick(list[i]),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.gold.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (int i = 0; i < list.length; i++)
-                            _CategoryTile(
-                              category: list[i],
-                              tintNavy: i.isEven,
-                              onTap: () => _pick(list[i]),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.gold.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppColors.gold.withValues(alpha: 0.3),
+                          const Icon(
+                            Icons.tips_and_updates_outlined,
+                            color: AppColors.goldDark,
+                            size: 20,
                           ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.tips_and_updates_outlined,
-                              color: AppColors.goldDark,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Text(
-                                'Tidak ketemu kategori yang pas? Pilih "Lainnya" — tulis kebutuhanmu di deskripsi, Zasha tetap bisa ambil.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.slate800,
-                                  height: 1.5,
-                                ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Tidak ketemu kategori yang pas? Pilih "Lainnya" — tulis kebutuhanmu di deskripsi, Zasha tetap bisa ambil.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.slate800,
+                                height: 1.5,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -175,7 +199,7 @@ class _CategoryPickerScreenState extends State<CategoryPickerScreen> {
 }
 
 class _CategoryTile extends StatelessWidget {
-  final Category category;
+  final Kategori category;
   final bool tintNavy;
   final VoidCallback onTap;
 
@@ -204,10 +228,10 @@ class _CategoryTile extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(category.emoji, style: const TextStyle(fontSize: 30)),
+              Icon(category.icon, size: 30, color: AppColors.navy),
               const SizedBox(height: 6),
               Text(
-                category.name,
+                category.nama,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
@@ -220,7 +244,7 @@ class _CategoryTile extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                category.desc,
+                'Mulai ${_formatRp(category.hargaMinimum)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
@@ -232,6 +256,73 @@ class _CategoryTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+String _formatRp(int n) {
+  final s = n.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
+    buf.write(s[i]);
+  }
+  return 'Rp ${buf.toString()}';
+}
+
+class _ApiError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ApiError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded,
+                color: AppColors.danger, size: 48),
+            const SizedBox(height: 14),
+            const Text(
+              'Gagal memuat',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.slate600,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Coba lagi'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navy,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
+              ),
+            ),
+          ],
         ),
       ),
     );

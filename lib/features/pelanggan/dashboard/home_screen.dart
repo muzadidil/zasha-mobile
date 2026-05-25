@@ -7,7 +7,9 @@ import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
+import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
+import 'data/kategori_repository.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -705,12 +707,12 @@ class _WelcomeBonusBanner extends StatelessWidget {
 // KATEGORI GRID
 // ============================================================
 
-class _CategoryGrid extends StatelessWidget {
+class _CategoryGrid extends ConsumerWidget {
   const _CategoryGrid();
 
   @override
-  Widget build(BuildContext context) {
-    final items = kCategories.take(8).toList();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncList = ref.watch(kategoriListProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -742,25 +744,116 @@ class _CategoryGrid extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 4,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 0.85,
-          children: [
-            for (int i = 0; i < items.length; i++)
-              _CategoryTile(category: items[i], indexEven: i.isEven),
-          ],
+        asyncList.when(
+          loading: () => const _CategoryGridSkeleton(),
+          error: (e, _) => _CategoryGridError(
+            message: e is ApiException ? e.message : 'Gagal memuat kategori.',
+            onRetry: () => ref.invalidate(kategoriListProvider),
+          ),
+          data: (list) {
+            if (list.isEmpty) {
+              return const _CategoryGridError(
+                message: 'Belum ada kategori tersedia.',
+                onRetry: null,
+              );
+            }
+            final items = list.take(8).toList(growable: false);
+            return GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 4,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.85,
+              children: [
+                for (int i = 0; i < items.length; i++)
+                  _CategoryTile(category: items[i], indexEven: i.isEven),
+              ],
+            );
+          },
         ),
       ],
     );
   }
 }
 
+class _CategoryGridSkeleton extends StatelessWidget {
+  const _CategoryGridSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.count(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisCount: 4,
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 0.85,
+      children: List.generate(
+        8,
+        (_) => Container(
+          decoration: BoxDecoration(
+            color: AppColors.slate50,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.slate200),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryGridError extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+
+  const _CategoryGridError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.danger.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: AppColors.danger, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.slate800,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: onRetry,
+              child: const Text(
+                'Coba lagi',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _CategoryTile extends StatelessWidget {
-  final Category category;
+  final Kategori category;
   final bool indexEven;
 
   const _CategoryTile({required this.category, required this.indexEven});
@@ -772,7 +865,7 @@ class _CategoryTile extends StatelessWidget {
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        onTap: () => context.push('/form?kategori=${category.id}'),
+        onTap: () => context.push('/form?kategori=${category.slug}'),
         borderRadius: BorderRadius.circular(14),
         child: Container(
           decoration: BoxDecoration(
@@ -787,7 +880,7 @@ class _CategoryTile extends StatelessWidget {
               Icon(category.icon, size: 28, color: AppColors.navy),
               const SizedBox(height: 6),
               Text(
-                category.name,
+                category.nama,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,

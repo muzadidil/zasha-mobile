@@ -14,6 +14,9 @@ class ApiEndpoints {
   // Topup
   static const String topup = '/v1/topup';
 
+  // Kategori
+  static const String kategoris = '/v1/kategoris';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
