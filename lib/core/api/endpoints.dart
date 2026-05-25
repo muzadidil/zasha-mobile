@@ -1,16 +1,24 @@
 class ApiEndpoints {
   static const String baseUrl = 'https://zasha.online/api';
 
-  // Auth
-  static const String login = '/login';
-  static const String register = '/register';
-  static const String logout = '/logout';
-  static const String me = '/me';
+  // Auth (pelanggan)
+  static const String login = '/v1/auth/pelanggan/login';
+  static const String register = '/v1/auth/pelanggan/register';
+  static const String logout = '/v1/pelanggan/logout';
+  static const String me = '/v1/pelanggan/me';
 
-  // Orders
-  static const String orders = '/orders';
-  static const String orderBoard = '/orders/board';
+  // Orders (legacy / board)
+  static const String orders = '/v1/orders';
+  static const String orderBoard = '/v1/orders/board';
 
   // Topup
-  static const String topup = '/topup';
+  static const String topup = '/v1/topup';
+
+  // Bidding (pelanggan)
+  static const String biddingOrders = '/v1/bidding/orders';
+  static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
+  static String biddingAcceptOffer(String uuid) =>
+      '/v1/bidding/orders/$uuid/accept-offer';
+  static String biddingCancel(String uuid) =>
+      '/v1/bidding/orders/$uuid/cancel';
 }

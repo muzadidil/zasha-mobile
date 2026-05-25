@@ -784,7 +784,7 @@ class _CategoryTile extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(category.emoji, style: const TextStyle(fontSize: 28)),
+              Icon(category.icon, size: 28, color: AppColors.navy),
               const SizedBox(height: 6),
               Text(
                 category.name,

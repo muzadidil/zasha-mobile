@@ -4,13 +4,20 @@
 //
 // Logic backend (payload + Riverpod) dipertahankan. Layout di-redesign.
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
 import '../akun/profile_provider.dart';
 import '../dashboard/categories.dart';
+import 'data/bidding_repository.dart';
+import 'domain/bidding_order.dart';
+import 'domain/order_offer.dart';
 
 class _TabelRow {
   _TabelRow()
@@ -68,6 +75,12 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   int _budget = _budgetMin;
   String _alamatMode = 'saved'; // 'saved' | 'gps'
   final String _metodeBayar = 'cash';
+  bool _submitting = false;
+
+  // Default koordinat Gresik (alun-alun) — fallback saat mode alamat 'saved'
+  // atau geolocator gagal. TODO: ambil dari SavedAlamat kalau sudah simpan lat/lng.
+  static const double _defaultLat = -7.1556;
+  static const double _defaultLng = 112.6531;
 
   int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
 
@@ -114,15 +127,6 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       ? 'Lokasi saat ini (GPS)'
       : '$_savedAlamatLabel — $_savedAlamatDetail';
 
-  Map<String, dynamic> get _payload => {
-        'kategori': _selectedCategory?.id,
-        'deskripsi': _descController.text.trim(),
-        'budget': _budget,
-        'timeout_type': 'singkat',
-        'alamat': _alamatLabel,
-        'metode_bayar': _metodeBayar,
-      };
-
   void _onPlus() {
     if (_budget < _budgetMax) {
       setState(() => _budget += _budgetStep);
@@ -152,20 +156,97 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     }
   }
 
-  void _cariMitra() {
-    if (!_isFormValid) return;
-    debugPrint('Order payload: $_payload');
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => _BiddingScreen(
-          kategori: _selectedCategory!,
-          budget: _budget,
-          alamatLabel: _alamatLabel,
-          step: _budgetStep,
-          minimum: _budgetMin,
+  Future<({double lat, double lng})> _resolveLatLng() async {
+    if (_alamatMode != 'gps') {
+      return (lat: _defaultLat, lng: _defaultLng);
+    }
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return (lat: _defaultLat, lng: _defaultLng);
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 8),
+      );
+      return (lat: pos.latitude, lng: pos.longitude);
+    } catch (_) {
+      return (lat: _defaultLat, lng: _defaultLng);
+    }
+  }
+
+  List<Map<String, dynamic>>? _buildRincian() {
+    if (!_useTabel) return null;
+    final filled = _tabelRows
+        .where((r) =>
+            r.keteranganCtrl.text.trim().isNotEmpty || r.nominal > 0)
+        .toList(growable: false);
+    if (filled.isEmpty) return null;
+    return filled
+        .map((r) => {
+              'keterangan': r.keteranganCtrl.text.trim(),
+              'nominal': r.nominal,
+            })
+        .toList(growable: false);
+  }
+
+  Future<void> _cariMitra() async {
+    if (!_isFormValid || _submitting) return;
+    setState(() => _submitting = true);
+
+    try {
+      final coord = await _resolveLatLng();
+      final kategoriId = kategoriBackendId(_selectedCategory!.id);
+      final order = await ref.read(biddingRepositoryProvider).createOrder(
+            kategoriId: kategoriId,
+            deskripsi: _descController.text.trim().isEmpty
+                ? null
+                : _descController.text.trim(),
+            hargaAjuan: _budget,
+            alamat: _alamatLabel,
+            lokasiLat: coord.lat,
+            lokasiLng: coord.lng,
+            metodeBayar: _metodeBayar,
+            timeoutSeconds: 1800, // 30 menit default
+            rincian: _buildRincian(),
+          );
+
+      if (!mounted) return;
+      setState(() => _submitting = false);
+
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => _BiddingScreen(
+            initialOrder: order,
+            kategori: _selectedCategory!,
+            step: _budgetStep,
+            minimum: _budgetMin,
+          ),
         ),
-      ),
-    );
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Terjadi kesalahan: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
   }
 
   @override
@@ -1061,79 +1142,76 @@ class _CategorySheet extends StatelessWidget {
 // ════════════════════════════════════════════════════════════════════════
 // BIDDING SCREEN (radar pulse + offer cards from mitra)
 // ════════════════════════════════════════════════════════════════════════
-class _BiddingScreen extends StatefulWidget {
+class _BiddingScreen extends ConsumerStatefulWidget {
+  final BiddingOrder initialOrder;
   final Category kategori;
-  final int budget;
-  final String alamatLabel;
   final int step;
   final int minimum;
 
   const _BiddingScreen({
+    required this.initialOrder,
     required this.kategori,
-    required this.budget,
-    required this.alamatLabel,
     required this.step,
     required this.minimum,
   });
 
   @override
-  State<_BiddingScreen> createState() => _BiddingScreenState();
+  ConsumerState<_BiddingScreen> createState() => _BiddingScreenState();
 }
 
-class _BiddingScreenState extends State<_BiddingScreen> {
-  late int _currentBid = widget.budget;
-  final List<_Offer> _offers = [];
-  bool _matched = false;
-  _Offer? _matchedOffer;
-
-  static final _pool = <_Offer>[
-    _Offer(
-      id: 'andi',
-      nama: 'Andi Pratama',
-      rating: 4.9,
-      trips: 1240,
-      kendaraan: 'Honda Beat 2022',
-      plat: 'P 4271 KZ',
-      warna: Color(0xFF1F8A5B),
-      eta: 4,
-      jarak: 1.2,
-      deltaHarga: 0,
-    ),
-    _Offer(
-      id: 'siti',
-      nama: 'Siti Rahmawati',
-      rating: 4.7,
-      trips: 580,
-      kendaraan: 'Yamaha Mio M3',
-      plat: 'P 5614 PQ',
-      warna: Color(0xFFD45D9C),
-      eta: 7,
-      jarak: 2.0,
-      deltaHarga: 5000,
-    ),
-    _Offer(
-      id: 'joko',
-      nama: 'Joko Susanto',
-      rating: 4.8,
-      trips: 920,
-      kendaraan: 'Honda Vario 125',
-      plat: 'P 8132 ST',
-      warna: Color(0xFF2A6FDB),
-      eta: 9,
-      jarak: 2.6,
-      deltaHarga: 0,
-    ),
+class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
+  static const _palette = <Color>[
+    Color(0xFF1F8A5B),
+    Color(0xFFD45D9C),
+    Color(0xFF2A6FDB),
+    Color(0xFFE07A2F),
+    Color(0xFF8B5CF6),
   ];
+
+  late BiddingOrder _order = widget.initialOrder;
+  List<OrderOffer> _apiOffers = const [];
+  final Set<int> _rejectedOfferIds = <int>{};
+  late int _currentBid = widget.initialOrder.hargaAjuan;
+  bool _matched = false;
+  OrderOffer? _matchedApiOffer;
+  Timer? _pollTimer;
+  bool _accepting = false;
 
   @override
   void initState() {
     super.initState();
-    for (var i = 0; i < _pool.length; i++) {
-      Future.delayed(Duration(milliseconds: 1800 + i * 1500), () {
-        if (mounted) {
-          setState(() => _offers.add(_pool[i]));
-        }
+    _poll();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    if (!mounted) return;
+    try {
+      final res = await ref
+          .read(biddingRepositoryProvider)
+          .getStatus(_order.uuid);
+      if (!mounted) return;
+      setState(() {
+        _order = res.order;
+        _apiOffers = res.offers;
       });
+      // Stop polling kalau status sudah keluar dari pending.
+      if (res.order.status != 'pending') {
+        _pollTimer?.cancel();
+        // Backend bisa pindahin status ke sepakat tanpa accept dari sisi kita
+        // (mis. flow lain). Tetap render matched screen kalau zasha sudah ada.
+        if (res.order.status == 'sepakat' && res.order.zasha != null) {
+          setState(() => _matched = true);
+        }
+      }
+    } catch (_) {
+      // Telan error transient supaya polling lanjut di iterasi berikutnya.
     }
   }
 
@@ -1144,42 +1222,116 @@ class _BiddingScreenState extends State<_BiddingScreen> {
     }
   }
 
-  void _onAccept(_Offer o) {
-    setState(() {
-      _matched = true;
-      _matchedOffer = o;
-    });
+  Future<void> _onAccept(OrderOffer o) async {
+    if (_accepting) return;
+    setState(() => _accepting = true);
+    try {
+      final updated = await ref
+          .read(biddingRepositoryProvider)
+          .acceptOffer(_order.uuid, o.id);
+      if (!mounted) return;
+      _pollTimer?.cancel();
+      setState(() {
+        _order = updated;
+        _matched = true;
+        _matchedApiOffer = o;
+        _accepting = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _accepting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.message),
+        backgroundColor: AppColors.danger,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _accepting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Gagal menerima tawaran: $e'),
+        backgroundColor: AppColors.danger,
+      ));
+    }
   }
 
-  void _onReject(_Offer o) {
-    setState(() => _offers.removeWhere((x) => x.id == o.id));
+  // API belum punya endpoint reject per-offer; cuma sembunyikan lokal.
+  void _onReject(OrderOffer o) {
+    setState(() => _rejectedOfferIds.add(o.id));
+  }
+
+  Future<void> _onCancel() async {
+    _pollTimer?.cancel();
+    try {
+      await ref
+          .read(biddingRepositoryProvider)
+          .cancelOrder(_order.uuid, 'Dibatalkan oleh pelanggan');
+    } catch (_) {
+      // best-effort; tetap pop walau gagal
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  _Offer _toUiOffer(OrderOffer api) {
+    final idx = api.zasha.id.abs() % _palette.length;
+    return _Offer(
+      id: api.id.toString(),
+      nama: api.zasha.nama,
+      rating: api.zasha.ratingAvg,
+      trips: api.zasha.totalOrder,
+      kendaraan: 'Mitra Zasha',
+      plat: '—',
+      warna: _palette[idx],
+      eta: 0,
+      jarak: 0,
+      deltaHarga: api.hargaTawar - widget.initialOrder.hargaAjuan,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_matched && _matchedOffer != null) {
+    if (_matched) {
+      final apiOffer = _matchedApiOffer;
+      final uiMitra = apiOffer != null
+          ? _toUiOffer(apiOffer)
+          : _Offer(
+              id: '${_order.zasha?.id ?? 0}',
+              nama: _order.zasha?.nama ?? 'Mitra',
+              rating: _order.zasha?.ratingAvg ?? 0,
+              trips: _order.zasha?.totalOrder ?? 0,
+              kendaraan: 'Mitra Zasha',
+              plat: '—',
+              warna: _palette[(_order.zasha?.id ?? 0).abs() % _palette.length],
+              eta: 0,
+              jarak: 0,
+              deltaHarga: 0,
+            );
       return _MatchedScreen(
-        mitra: _matchedOffer!,
-        hargaDeal: _matchedOffer!.hargaWithBid(_currentBid),
+        order: _order,
+        mitra: uiMitra,
+        hargaDeal: _order.hargaSepakat ??
+            apiOffer?.hargaTawar ??
+            _order.hargaAjuan,
         onClose: () => Navigator.of(context).pop(),
       );
     }
 
-    final sorted = [..._offers]
-      ..sort((a, b) =>
-          a.hargaWithBid(_currentBid).compareTo(b.hargaWithBid(_currentBid)));
+    final visibleOffers = _apiOffers
+        .where((o) => !_rejectedOfferIds.contains(o.id))
+        .toList(growable: false)
+      ..sort((a, b) => a.hargaTawar.compareTo(b.hargaTawar));
 
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
         children: [
-          _buildHeader(),
+          _buildHeader(visibleOffers.length),
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
-              child: _offers.isEmpty
+              child: visibleOffers.isEmpty
                   ? _buildSearching()
-                  : _buildOffers(sorted),
+                  : _buildOffers(visibleOffers),
             ),
           ),
           _buildBottomBar(),
@@ -1188,7 +1340,7 @@ class _BiddingScreenState extends State<_BiddingScreen> {
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(int offerCount) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 52, 16, 20),
       decoration: const BoxDecoration(
@@ -1219,9 +1371,9 @@ class _BiddingScreenState extends State<_BiddingScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _offers.isEmpty
+                  offerCount == 0
                       ? 'Mencari mitra…'
-                      : '${_offers.length} mitra menawarkan',
+                      : '$offerCount mitra menawarkan',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 17,
@@ -1274,7 +1426,7 @@ class _BiddingScreenState extends State<_BiddingScreen> {
     );
   }
 
-  Widget _buildOffers(List<_Offer> sorted) {
+  Widget _buildOffers(List<OrderOffer> sorted) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Column(
@@ -1283,9 +1435,9 @@ class _BiddingScreenState extends State<_BiddingScreen> {
             .map((o) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _OfferCard(
-                    offer: o,
-                    customerBid: _currentBid,
-                    onAccept: () => _onAccept(o),
+                    offer: _toUiOffer(o),
+                    customerBid: widget.initialOrder.hargaAjuan,
+                    onAccept: _accepting ? () {} : () => _onAccept(o),
                     onReject: () => _onReject(o),
                   ),
                 ))
@@ -1365,7 +1517,7 @@ class _BiddingScreenState extends State<_BiddingScreen> {
             ),
             const SizedBox(height: 8),
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: _onCancel,
               child: const Text(
                 'Batalkan pencarian',
                 style: TextStyle(
@@ -1689,15 +1841,35 @@ class _OfferCard extends StatelessWidget {
 
 // ── Matched screen ──────────────────────────────────────────────────────
 class _MatchedScreen extends StatelessWidget {
+  final BiddingOrder order;
   final _Offer mitra;
   final int hargaDeal;
   final VoidCallback onClose;
 
   const _MatchedScreen({
+    required this.order,
     required this.mitra,
     required this.hargaDeal,
     required this.onClose,
   });
+
+  Future<void> _telepon(BuildContext context) async {
+    final hp = order.zasha?.hp;
+    if (hp == null || hp.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Nomor mitra belum tersedia.'),
+      ));
+      return;
+    }
+    final uri = Uri.parse('tel:$hp');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Tidak bisa membuka aplikasi telepon.'),
+      ));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1918,7 +2090,7 @@ class _MatchedScreen extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: ElevatedButton.icon(
-                          onPressed: () {},
+                          onPressed: () => _telepon(context),
                           icon: const Icon(Icons.call, size: 16),
                           label: const Text('Telepon'),
                           style: ElevatedButton.styleFrom(
@@ -1937,6 +2109,59 @@ class _MatchedScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (order.pin != null && order.pin!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E2),
+                  border: Border.all(color: AppColors.gold),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.vpn_key,
+                        color: AppColors.navyDark, size: 22),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'PIN KONFIRMASI',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                              color: Color(0xFFA07700),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Sebut ke mitra saat ketemu',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF4B5680),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      order.pin!,
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.navyDark,
+                        letterSpacing: 4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const Spacer(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
