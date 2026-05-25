@@ -70,10 +70,31 @@ class BiddingOrder {
     this.zasha,
   });
 
-  bool get isPending => status == 'pending';
-  bool get isSepakat => status == 'sepakat';
+  // ── Status canonical (sumber: backend Order model) ──────────────────────
+  // Legacy FCFS:
+  static const String statusPending  = 'pending';
+  // Bidding lifecycle:
+  static const String statusMencari  = 'mencari';
+  static const String statusNego     = 'nego';
+  static const String statusSepakat  = 'sepakat';
+  static const String statusBerjalan = 'berjalan';
+  static const String statusSelesai  = 'selesai';
+  static const String statusBatal    = 'batal';
+  static const String statusExpired  = 'expired';
+
+  /// Order masih menerima offer baru dari mitra — polling tetap jalan.
+  bool get isBiddable =>
+      status == statusMencari || status == statusNego;
+
+  bool get isSepakat  => status == statusSepakat;
+  bool get isBerjalan => status == statusBerjalan;
+
+  /// Order sudah selesai / dibatalkan / expired — polling stop, tidak akan
+  /// berubah status lagi.
   bool get isFinal =>
-      status == 'selesai' || status == 'batal' || status == 'expired';
+      status == statusSelesai ||
+      status == statusBatal ||
+      status == statusExpired;
 
   factory BiddingOrder.fromJson(Map<String, dynamic> json) {
     return BiddingOrder(

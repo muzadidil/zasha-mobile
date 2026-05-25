@@ -1257,12 +1257,14 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
         _order = res.order;
         _apiOffers = res.offers;
       });
-      // Stop polling kalau status sudah keluar dari pending.
-      if (res.order.status != 'pending') {
+      // Polling LANJUT selama order masih biddable (mencari/nego).
+      // Stop saat status sudah pindah ke sepakat/berjalan/selesai/batal/expired.
+      // Bidding orders TIDAK pakai status 'pending' — itu legacy FCFS.
+      if (!res.order.isBiddable) {
         _pollTimer?.cancel();
         // Backend bisa pindahin status ke sepakat tanpa accept dari sisi kita
         // (mis. flow lain). Tetap render matched screen kalau zasha sudah ada.
-        if (res.order.status == 'sepakat' && res.order.zasha != null) {
+        if (res.order.isSepakat && res.order.zasha != null) {
           setState(() => _matched = true);
         }
       }
