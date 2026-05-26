@@ -1444,7 +1444,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
         hargaDeal: _order.hargaSepakat ??
             apiOffer?.hargaTawar ??
             _order.hargaAjuan,
-        onClose: () => Navigator.of(context).pop(),
+        onClose: () =>
+            Navigator.of(context).popUntil((route) => route.isFirst),
       );
     }
 
@@ -2018,7 +2019,10 @@ class _OfferCard extends StatelessWidget {
 }
 
 // ── Matched screen ──────────────────────────────────────────────────────
-class _MatchedScreen extends StatelessWidget {
+// PIN = FINAL. Tidak ada tombol "Selesai" manual — mitra yang konfirmasi PIN
+// di sisi-nya, backend flip status order ke 'selesai', kita poll & auto-pindah
+// ke layar rating mitra.
+class _MatchedScreen extends ConsumerStatefulWidget {
   final BiddingOrder order;
   final _Offer mitra;
   final int hargaDeal;
@@ -2031,8 +2035,95 @@ class _MatchedScreen extends StatelessWidget {
     required this.onClose,
   });
 
-  Future<void> _telepon(BuildContext context) async {
-    final hp = order.zasha?.hp;
+  @override
+  ConsumerState<_MatchedScreen> createState() => _MatchedScreenState();
+}
+
+class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
+  late BiddingOrder _order = widget.order;
+  Timer? _pollTimer;
+
+  // Rating state
+  int _bintang = 0;
+  final TextEditingController _komentarCtrl = TextEditingController();
+  bool _submittingRating = false;
+  bool _thanks = false;
+  String? _rateError;
+
+  @override
+  void initState() {
+    super.initState();
+    // Polling lanjut sampai status pindah ke 'selesai' / 'batal' / 'expired'.
+    // Pas mitra konfirmasi PIN, backend set order.status = 'selesai' → kita
+    // auto pindah ke layar rating tanpa user perlu tekan apa-apa.
+    if (!_order.isFinal) {
+      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _komentarCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    if (!mounted) return;
+    try {
+      final res =
+          await ref.read(biddingRepositoryProvider).getStatus(_order.uuid);
+      if (!mounted) return;
+      setState(() => _order = res.order);
+      if (res.order.isFinal) {
+        _pollTimer?.cancel();
+      }
+    } catch (_) {
+      // Telan error transient — polling lanjut iterasi berikutnya.
+    }
+  }
+
+  Future<void> _submitRating() async {
+    if (_submittingRating) return;
+    if (_bintang < 1) {
+      setState(() => _rateError = 'Pilih bintang dulu.');
+      return;
+    }
+    setState(() {
+      _submittingRating = true;
+      _rateError = null;
+    });
+    final komentar = _komentarCtrl.text.trim();
+    try {
+      await ref.read(biddingRepositoryProvider).rateOrder(
+            _order.uuid,
+            bintang: _bintang,
+            komentar: komentar.isEmpty ? null : komentar,
+          );
+      if (!mounted) return;
+      setState(() {
+        _submittingRating = false;
+        _thanks = true;
+      });
+    } on ApiException catch (e) {
+      // 422 = sudah pernah rating / validasi gagal. Tampilkan pesan inline,
+      // jangan crash.
+      if (!mounted) return;
+      setState(() {
+        _submittingRating = false;
+        _rateError = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submittingRating = false;
+        _rateError = 'Gagal mengirim rating: $e';
+      });
+    }
+  }
+
+  Future<void> _telepon() async {
+    final hp = _order.zasha?.hp;
     if (hp == null || hp.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Nomor mitra belum tersedia.'),
@@ -2042,7 +2133,7 @@ class _MatchedScreen extends StatelessWidget {
     final uri = Uri.parse('tel:$hp');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
-    } else if (context.mounted) {
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Tidak bisa membuka aplikasi telepon.'),
       ));
@@ -2062,8 +2153,8 @@ class _MatchedScreen extends StatelessWidget {
     return '62$digits';
   }
 
-  Future<void> _whatsapp(BuildContext context) async {
-    final normalized = _normalizeHpForWa(order.zasha?.hp);
+  Future<void> _whatsapp() async {
+    final normalized = _normalizeHpForWa(_order.zasha?.hp);
     if (normalized == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Nomor mitra belum tersedia.'),
@@ -2073,7 +2164,7 @@ class _MatchedScreen extends StatelessWidget {
     final uri = Uri.parse('https://wa.me/$normalized');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (context.mounted) {
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Tidak bisa membuka WhatsApp.'),
       ));
@@ -2082,6 +2173,16 @@ class _MatchedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (_thanks) return _buildThanksView();
+    if (_order.status == BiddingOrder.statusSelesai) return _buildRatingView();
+    if (_order.isFinal) return _buildClosedView();
+    return _buildMatchedView();
+  }
+
+  // ── View: order masih sepakat/berjalan — tunggu mitra konfirmasi PIN ──
+  Widget _buildMatchedView() {
+    final mitra = widget.mitra;
+    final order = _order;
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: LayoutBuilder(
@@ -2091,325 +2192,642 @@ class _MatchedScreen extends StatelessWidget {
             child: IntrinsicHeight(
               child: Column(
                 children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [AppColors.navy, AppColors.navyDark],
-              ),
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(28),
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(24, 64, 24, 32),
-            child: Center(
-              child: Column(
-                children: [
                   Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: AppColors.gold,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.gold.withValues(alpha: 0.4),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.check,
-                      size: 36,
-                      color: AppColors.navyDark,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Mitra ditemukan!',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Mitra sedang menuju ke kamu',
-                    style: TextStyle(fontSize: 12, color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border.all(color: AppColors.slate200),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              mitra.warna,
-                              mitra.warna.withValues(alpha: 0.85),
-                            ],
-                          ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            mitra.nama[0].toUpperCase(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [AppColors.navy, AppColors.navyDark],
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              mitra.nama,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF1A2240),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                const Icon(Icons.star,
-                                    size: 12, color: Color(0xFFD9A400)),
-                                const SizedBox(width: 2),
-                                Text(
-                                  '${mitra.rating.toStringAsFixed(1)} · ${mitra.trips} trip',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF4B5680),
-                                  ),
+                      borderRadius: BorderRadius.vertical(
+                        bottom: Radius.circular(28),
+                      ),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(24, 64, 24, 32),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: AppColors.gold,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.gold.withValues(alpha: 0.4),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${mitra.kendaraan} · ${mitra.plat}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF4B5680),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.bgWash,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'HARGA DEAL',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF8892B0),
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                              Text(
-                                _formatRp(hargaDeal),
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.navy,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            const Text(
-                              'SAMPAI',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF8892B0),
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                            Text(
-                              '± ${mitra.eta} menit',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF1A2240),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _normalizeHpForWa(order.zasha?.hp) == null
-                              ? null
-                              : () => _whatsapp(context),
-                          icon: const Icon(Icons.chat, size: 16),
-                          label: const Text('WhatsApp'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.navy,
-                            backgroundColor: AppColors.bgWash,
-                            side: const BorderSide(color: AppColors.slate200),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                            child: const Icon(
+                              Icons.check,
+                              size: 36,
+                              color: AppColors.navyDark,
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: () => _telepon(context),
-                          icon: const Icon(Icons.call, size: 16),
-                          label: const Text('Telepon'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.navy,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (order.pin != null && order.pin!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E2),
-                  border: Border.all(color: AppColors.gold),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.vpn_key,
-                        color: AppColors.navyDark, size: 22),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'PIN KONFIRMASI',
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Mitra ditemukan!',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 20,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                              color: Color(0xFFA07700),
+                              color: Colors.white,
                             ),
                           ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Sebut ke mitra saat ketemu',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF4B5680),
-                            ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Mitra sedang menuju ke kamu',
+                            style:
+                                TextStyle(fontSize: 12, color: Colors.white70),
                           ),
                         ],
                       ),
                     ),
-                    Text(
-                      order.pin!,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.navyDark,
-                        letterSpacing: 4,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: AppColors.slate200),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        children: [
+                          _buildMitraRow(mitra),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.bgWash,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'HARGA DEAL',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF8892B0),
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                      Text(
+                                        _formatRp(widget.hargaDeal),
+                                        style: const TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.navy,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    const Text(
+                                      'SAMPAI',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF8892B0),
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                    Text(
+                                      '± ${mitra.eta} menit',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1A2240),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _normalizeHpForWa(order.zasha?.hp) == null
+                                          ? null
+                                          : _whatsapp,
+                                  icon: const Icon(Icons.chat, size: 16),
+                                  label: const Text('WhatsApp'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.navy,
+                                    backgroundColor: AppColors.bgWash,
+                                    side: const BorderSide(
+                                        color: AppColors.slate200),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: _telepon,
+                                  icon: const Icon(Icons.call, size: 16),
+                                  label: const Text('Telepon'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.navy,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: onClose,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  side: BorderSide(
-                    color: AppColors.danger.withValues(alpha: 0.3),
                   ),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text(
-                  'Selesai',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ),
+                  if (order.pin != null && order.pin!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF8E2),
+                          border: Border.all(color: AppColors.gold),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.vpn_key,
+                                color: AppColors.navyDark, size: 22),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'PIN KONFIRMASI',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.5,
+                                      color: Color(0xFFA07700),
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Sebut ke mitra saat ketemu',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF4B5680),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              order.pin!,
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.navyDark,
+                                letterSpacing: 4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  // ── View: status='selesai' (mitra sudah konfirmasi PIN) — rating mitra ──
+  Widget _buildRatingView() {
+    final mitra = widget.mitra;
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.navy, AppColors.navyDark],
+                ),
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(28),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(24, 64, 24, 32),
+              child: Center(
+                child: Column(
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AppColors.gold,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.gold.withValues(alpha: 0.4),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.star_rounded,
+                        size: 40,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Beri nilai untuk mitra',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Order sudah selesai. Bagaimana pengalamanmu?',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: AppColors.slate200),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildMitraRow(mitra),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (i) {
+                        final idx = i + 1;
+                        final filled = idx <= _bintang;
+                        return GestureDetector(
+                          onTap: _submittingRating
+                              ? null
+                              : () => setState(() {
+                                    _bintang = idx;
+                                    _rateError = null;
+                                  }),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            child: Icon(
+                              filled
+                                  ? Icons.star_rounded
+                                  : Icons.star_outline_rounded,
+                              size: 44,
+                              color: filled
+                                  ? AppColors.gold
+                                  : AppColors.slate200,
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _komentarCtrl,
+                      maxLines: 4,
+                      maxLength: 500,
+                      enabled: !_submittingRating,
+                      decoration: InputDecoration(
+                        hintText: 'Tulis komentar (opsional)…',
+                        hintStyle: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF8892B0),
+                        ),
+                        filled: true,
+                        fillColor: AppColors.bgWash,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide:
+                              const BorderSide(color: AppColors.slate200),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide:
+                              const BorderSide(color: AppColors.slate200),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide:
+                              const BorderSide(color: AppColors.navy),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                    if (_rateError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _rateError!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _submittingRating ? null : _submitRating,
+                        icon: _submittingRating
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.navyDark,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 18),
+                        label: Text(_submittingRating ? 'Mengirim…' : 'Kirim'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.gold,
+                          foregroundColor: AppColors.navyDark,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          elevation: 4,
+                          shadowColor: AppColors.gold.withValues(alpha: 0.4),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── View: rating sukses ──────────────────────────────────────────────
+  Widget _buildThanksView() {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: AppColors.gold.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  size: 48,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Terima kasih!',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A2240),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Rating kamu sudah terkirim ke mitra.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF4B5680),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: widget.onClose,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  child: const Text('Kembali ke Beranda'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── View: status batal / expired — kasih tau, tombol Tutup ──────────
+  Widget _buildClosedView() {
+    final reason = _order.batalReason;
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.cancel_outlined,
+                  size: 44,
+                  color: AppColors.danger,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Order dibatalkan',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A2240),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                reason?.isNotEmpty == true
+                    ? reason!
+                    : 'Order tidak dilanjutkan.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF4B5680),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: widget.onClose,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  child: const Text('Tutup'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Avatar circle + nama + rating + kendaraan — dipakai matched & rating view.
+  Widget _buildMitraRow(_Offer mitra) {
+    return Row(
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                mitra.warna,
+                mitra.warna.withValues(alpha: 0.85),
+              ],
+            ),
+          ),
+          child: Center(
+            child: Text(
+              mitra.nama.isEmpty ? '?' : mitra.nama[0].toUpperCase(),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 22,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                mitra.nama,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A2240),
+                ),
+              ),
+              Row(
+                children: [
+                  const Icon(Icons.star,
+                      size: 12, color: Color(0xFFD9A400)),
+                  const SizedBox(width: 2),
+                  Text(
+                    '${mitra.rating.toStringAsFixed(1)} · ${mitra.trips} trip',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF4B5680),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${mitra.kendaraan} · ${mitra.plat}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF4B5680),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

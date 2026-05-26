@@ -93,6 +93,24 @@ class BiddingRepository {
     }
   }
 
+  Future<void> rateOrder(
+    String uuid, {
+    required int bintang,
+    String? komentar,
+  }) async {
+    try {
+      await _dio.post(
+        ApiEndpoints.biddingRate(uuid),
+        data: {
+          'bintang': bintang,
+          if (komentar != null && komentar.isNotEmpty) 'komentar': komentar,
+        },
+      );
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal mengirim rating.');
+    }
+  }
+
   ApiException _toApiException(DioException e, {required String fallback}) {
     final res = e.response;
     if (res == null) {

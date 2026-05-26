@@ -24,4 +24,6 @@ class ApiEndpoints {
       '/v1/bidding/orders/$uuid/accept-offer';
   static String biddingCancel(String uuid) =>
       '/v1/bidding/orders/$uuid/cancel';
+  static String biddingRate(String uuid) =>
+      '/v1/bidding/orders/$uuid/rate';
 }
