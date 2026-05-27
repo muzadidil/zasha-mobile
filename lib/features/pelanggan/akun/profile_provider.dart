@@ -1,11 +1,16 @@
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Legacy model — alamat tersimpan sekarang di-fetch dari backend
+/// (alamat_repository.dart → AlamatPelanggan). Class ini dipertahankan
+/// hanya supaya form_order_screen tetap compile sampai dia di-migrate
+/// ke AlamatPelanggan di fase berikutnya. Field `alamatList` di
+/// ProfileState selalu kosong — tidak ada lagi mutator-nya.
 class SavedAlamat {
   final String id;
   final String label;
   final String detail;
-  final String iconKey; // 'home' | 'work' | 'place'
+  final String iconKey;
   final bool isDefault;
 
   const SavedAlamat({
@@ -15,21 +20,6 @@ class SavedAlamat {
     required this.iconKey,
     this.isDefault = false,
   });
-
-  SavedAlamat copyWith({
-    String? label,
-    String? detail,
-    String? iconKey,
-    bool? isDefault,
-  }) {
-    return SavedAlamat(
-      id: id,
-      label: label ?? this.label,
-      detail: detail ?? this.detail,
-      iconKey: iconKey ?? this.iconKey,
-      isDefault: isDefault ?? this.isDefault,
-    );
-  }
 }
 
 class ProfileState {
@@ -38,6 +28,8 @@ class ProfileState {
   // Mobile: pakai file path. Web: pakai bytes (file path tidak ada di web).
   final String? avatarPath;
   final Uint8List? avatarBytes;
+  // Selalu kosong — sumber alamat sekarang dari API. Lihat
+  // alamatsProvider di alamat_repository.dart.
   final List<SavedAlamat> alamatList;
 
   const ProfileState({
@@ -56,38 +48,19 @@ class ProfileState {
     String? avatarPath,
     Uint8List? avatarBytes,
     bool clearAvatar = false,
-    List<SavedAlamat>? alamatList,
   }) {
     return ProfileState(
       namaOverride: namaOverride ?? this.namaOverride,
       emailOverride: emailOverride ?? this.emailOverride,
       avatarPath: clearAvatar ? null : (avatarPath ?? this.avatarPath),
       avatarBytes: clearAvatar ? null : (avatarBytes ?? this.avatarBytes),
-      alamatList: alamatList ?? this.alamatList,
+      alamatList: alamatList,
     );
   }
 }
 
 class ProfileNotifier extends StateNotifier<ProfileState> {
-  ProfileNotifier()
-      : super(const ProfileState(
-          alamatList: [
-            SavedAlamat(
-              id: 'a1',
-              label: 'Rumah',
-              detail:
-                  'Jl. Soekarno Hatta No. 123, Krajan, Kebomas, Gresik',
-              iconKey: 'home',
-              isDefault: true,
-            ),
-            SavedAlamat(
-              id: 'a2',
-              label: 'Kantor',
-              detail: 'Jl. Veteran No. 45, GKB, Manyar, Gresik',
-              iconKey: 'work',
-            ),
-          ],
-        ));
+  ProfileNotifier() : super(const ProfileState());
 
   void setNama(String? nama) {
     state = state.copyWith(namaOverride: nama);
@@ -115,33 +88,6 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
 
   void clearAvatar() {
     state = state.copyWith(clearAvatar: true);
-  }
-
-  void addAlamat(SavedAlamat alamat) {
-    state = state.copyWith(alamatList: [...state.alamatList, alamat]);
-  }
-
-  void updateAlamat(SavedAlamat updated) {
-    state = state.copyWith(
-      alamatList: [
-        for (final a in state.alamatList)
-          if (a.id == updated.id) updated else a,
-      ],
-    );
-  }
-
-  void deleteAlamat(String id) {
-    state = state.copyWith(
-      alamatList: state.alamatList.where((a) => a.id != id).toList(),
-    );
-  }
-
-  void setDefaultAlamat(String id) {
-    state = state.copyWith(
-      alamatList: [
-        for (final a in state.alamatList) a.copyWith(isDefault: a.id == id),
-      ],
-    );
   }
 }
 

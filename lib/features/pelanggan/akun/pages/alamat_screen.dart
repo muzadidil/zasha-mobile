@@ -1,91 +1,206 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/errors/api_exception.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
-import '../profile_provider.dart';
+import '../data/alamat_repository.dart';
 
-class AlamatScreen extends ConsumerWidget {
+class AlamatScreen extends ConsumerStatefulWidget {
   const AlamatScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(profileProvider).alamatList;
+  ConsumerState<AlamatScreen> createState() => _AlamatScreenState();
+}
+
+class _AlamatScreenState extends ConsumerState<AlamatScreen> {
+  // Busy state per-alamat (set-default / delete) — supaya tombol per kartu
+  // jadi spinner sendiri tanpa block kartu lain.
+  final Set<int> _busyIds = <int>{};
+  // Create lewat FAB — disable tombol biar gak double tap.
+  bool _creating = false;
+
+  bool _isBusy(int id) => _busyIds.contains(id);
+
+  // ── Build ─────────────────────────────────────────────────────────────
+  @override
+  Widget build(BuildContext context) {
+    final asyncList = ref.watch(alamatsProvider);
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
         children: [
           ScreenHeader(
             title: 'Alamat Tersimpan',
-            subtitle: '${list.length} alamat tersimpan',
+            subtitle: _subtitleFor(asyncList),
             showBack: true,
           ),
           Expanded(
-            child: list.isEmpty
-                ? const _EmptyAlamat()
-                : ListView.separated(
-                    padding:
-                        const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) => _AlamatCard(
-                      item: list[i],
-                      onEdit: () =>
-                          _openForm(context, ref, existing: list[i]),
-                      onSetDefault: () => ref
-                          .read(profileProvider.notifier)
-                          .setDefaultAlamat(list[i].id),
-                      onDelete: () => _confirmDelete(context, ref, list[i]),
-                    ),
-                  ),
+            child: asyncList.when(
+              loading: () => const _LoadingAlamat(),
+              error: (e, _) => _ErrorAlamat(
+                message: e.toString(),
+                onRetry: () => ref.invalidate(alamatsProvider),
+              ),
+              data: (result) => _buildList(result),
+            ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context, ref),
-        backgroundColor: AppColors.navy,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text(
-          'Tambah Alamat',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
+      floatingActionButton: _buildFab(asyncList),
+    );
+  }
+
+  String _subtitleFor(AsyncValue<AlamatListResult> async) {
+    final r = async.value;
+    if (r == null) return 'Memuat…';
+    return '${r.total} dari ${r.max} alamat tersimpan';
+  }
+
+  Widget _buildFab(AsyncValue<AlamatListResult> async) {
+    final r = async.value;
+    // Saat loading: tetap tampil tapi disabled. Saat data ada & sudah penuh:
+    // disabled + label berbeda.
+    final isFull = r != null && r.total >= r.max;
+    final disabled = _creating || isFull || r == null;
+    return FloatingActionButton.extended(
+      onPressed: disabled ? null : _openCreateForm,
+      backgroundColor: disabled
+          ? AppColors.slate200
+          : AppColors.navy,
+      foregroundColor: Colors.white,
+      icon: _creating
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Icon(Icons.add),
+      label: Text(
+        isFull ? 'Penuh (${r.max}/${r.max})' : 'Tambah Alamat',
+        style: const TextStyle(fontWeight: FontWeight.w800),
       ),
     );
   }
 
-  Future<void> _openForm(
-    BuildContext context,
-    WidgetRef ref, {
-    SavedAlamat? existing,
-  }) async {
-    final result = await showModalBottomSheet<SavedAlamat>(
+  Widget _buildList(AlamatListResult result) {
+    final list = result.alamats;
+    return RefreshIndicator(
+      color: AppColors.navy,
+      onRefresh: () => ref.refresh(alamatsProvider.future),
+      child: list.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 80),
+                _EmptyAlamat(),
+              ],
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+              itemCount: list.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final item = list[i];
+                return _AlamatCard(
+                  item: item,
+                  busy: _isBusy(item.id),
+                  onEdit: () => _openEditForm(item),
+                  onSetDefault: item.isDefault
+                      ? null
+                      : () => _setDefault(item),
+                  onDelete: () => _confirmDelete(item),
+                );
+              },
+            ),
+    );
+  }
+
+  // ── Actions ───────────────────────────────────────────────────────────
+
+  Future<void> _openCreateForm() async {
+    final input = await showModalBottomSheet<_AlamatFormResult>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _AlamatFormSheet(),
+    );
+    if (input == null || !mounted) return;
+    setState(() => _creating = true);
+    try {
+      final created = await ref.read(alamatRepositoryProvider).createAlamat(
+            label: input.label,
+            alamat: input.alamat,
+            isDefault: input.isDefault ? true : null,
+          );
+      ref.invalidate(alamatsProvider);
+      if (!mounted) return;
+      _showSnack('Alamat "${created.label}" ditambahkan');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal menambah alamat: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _openEditForm(AlamatPelanggan existing) async {
+    final input = await showModalBottomSheet<_AlamatFormResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AlamatFormSheet(existing: existing),
     );
-    if (result == null || !context.mounted) return;
-    final notifier = ref.read(profileProvider.notifier);
-    if (existing == null) {
-      notifier.addAlamat(result);
-    } else {
-      notifier.updateAlamat(result);
+    if (input == null || !mounted) return;
+    setState(() => _busyIds.add(existing.id));
+    try {
+      final updated = await ref.read(alamatRepositoryProvider).updateAlamat(
+            id: existing.id,
+            label: input.label,
+            alamat: input.alamat,
+            isDefault: input.isDefault,
+          );
+      ref.invalidate(alamatsProvider);
+      if (!mounted) return;
+      _showSnack('Alamat "${updated.label}" diperbarui');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal memperbarui alamat: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(existing.id));
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(existing == null
-            ? 'Alamat "${result.label}" ditambahkan'
-            : 'Alamat "${result.label}" diperbarui'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
-  Future<void> _confirmDelete(
-    BuildContext context,
-    WidgetRef ref,
-    SavedAlamat item,
-  ) async {
+  Future<void> _setDefault(AlamatPelanggan item) async {
+    if (_isBusy(item.id)) return;
+    setState(() => _busyIds.add(item.id));
+    try {
+      final updated =
+          await ref.read(alamatRepositoryProvider).setDefaultAlamat(item.id);
+      ref.invalidate(alamatsProvider);
+      if (!mounted) return;
+      _showSnack('"${updated.label}" dijadikan default');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal set default: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(item.id));
+    }
+  }
+
+  Future<void> _confirmDelete(AlamatPelanggan item) async {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dCtx) => AlertDialog(
@@ -110,197 +225,122 @@ class AlamatScreen extends ConsumerWidget {
         ],
       ),
     );
-    if (yes != true || !context.mounted) return;
-    ref.read(profileProvider.notifier).deleteAlamat(item.id);
+    if (yes != true || !mounted) return;
+    setState(() => _busyIds.add(item.id));
+    try {
+      await ref.read(alamatRepositoryProvider).deleteAlamat(item.id);
+      ref.invalidate(alamatsProvider);
+      if (!mounted) return;
+      _showSnack('Alamat "${item.label}" dihapus');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal menghapus alamat: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(item.id));
+    }
+  }
+
+  void _showSnack(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Alamat "${item.label}" dihapus'),
+        content: Text(message),
         behavior: SnackBarBehavior.floating,
+        backgroundColor: isError ? AppColors.danger : null,
       ),
     );
   }
 }
 
-IconData _iconFromKey(String key) {
-  switch (key) {
-    case 'home':
-      return Icons.home_outlined;
-    case 'work':
-      return Icons.work_outline;
-    default:
-      return Icons.place_outlined;
-  }
-}
-
-class _AlamatCard extends StatelessWidget {
-  final SavedAlamat item;
-  final VoidCallback onEdit;
-  final VoidCallback onSetDefault;
-  final VoidCallback onDelete;
-
-  const _AlamatCard({
-    required this.item,
-    required this.onEdit,
-    required this.onSetDefault,
-    required this.onDelete,
-  });
+// ── Loading state ─────────────────────────────────────────────────────
+class _LoadingAlamat extends StatelessWidget {
+  const _LoadingAlamat();
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onEdit,
-        onLongPress: () => _showMenu(context),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: item.isDefault
-                  ? AppColors.navy.withValues(alpha: 0.3)
-                  : AppColors.slate200,
-              width: item.isDefault ? 1.5 : 1,
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(color: AppColors.navy),
+          SizedBox(height: 14),
+          Text(
+            'Memuat alamat…',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.slate600,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.navy.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Icon(_iconFromKey(item.iconKey),
-                    color: AppColors.navy, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Error state ───────────────────────────────────────────────────────
+class _ErrorAlamat extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ErrorAlamat({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              color: AppColors.danger,
+              size: 48,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Gagal memuat alamat',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          item.label,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.slate800,
-                          ),
-                        ),
-                        if (item.isDefault) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: AppColors.gold.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(100),
-                            ),
-                            child: const Text(
-                              'Default',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.goldDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.detail,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.slate600,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message.replaceFirst('Exception: ', ''),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.slate600,
+                height: 1.5,
               ),
-              PopupMenuButton<String>(
-                icon: const Icon(
-                  Icons.more_vert,
-                  color: AppColors.slate400,
-                  size: 20,
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Coba lagi'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navy,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                onSelected: (v) {
-                  switch (v) {
-                    case 'edit':
-                      onEdit();
-                    case 'default':
-                      onSetDefault();
-                    case 'delete':
-                      onDelete();
-                  }
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, size: 18),
-                        SizedBox(width: 10),
-                        Text('Edit alamat'),
-                      ],
-                    ),
-                  ),
-                  if (!item.isDefault)
-                    const PopupMenuItem(
-                      value: 'default',
-                      child: Row(
-                        children: [
-                          Icon(Icons.star_outline_rounded, size: 18),
-                          SizedBox(width: 10),
-                          Text('Jadikan default'),
-                        ],
-                      ),
-                    ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline_rounded,
-                            size: 18, color: AppColors.danger),
-                        SizedBox(width: 10),
-                        Text(
-                          'Hapus alamat',
-                          style: TextStyle(color: AppColors.danger),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
-
-  void _showMenu(BuildContext context) {
-    // Long-press shortcut → just trigger edit. PopupMenu already covers full menu.
-    onEdit();
-  }
 }
 
+// ── Empty state ───────────────────────────────────────────────────────
 class _EmptyAlamat extends StatelessWidget {
   const _EmptyAlamat();
 
@@ -339,12 +379,217 @@ class _EmptyAlamat extends StatelessWidget {
   }
 }
 
-// ============================================================
-// FORM SHEET
-// ============================================================
+// ── Card ──────────────────────────────────────────────────────────────
+IconData _iconFromLabel(String label) {
+  final l = label.toLowerCase();
+  if (l.contains('rumah') || l.contains('home') || l.contains('kos')) {
+    return Icons.home_outlined;
+  }
+  if (l.contains('kantor') || l.contains('kerja') || l.contains('office')) {
+    return Icons.work_outline;
+  }
+  return Icons.place_outlined;
+}
+
+class _AlamatCard extends StatelessWidget {
+  final AlamatPelanggan item;
+  final bool busy;
+  final VoidCallback onEdit;
+  final VoidCallback? onSetDefault;
+  final VoidCallback onDelete;
+
+  const _AlamatCard({
+    required this.item,
+    required this.busy,
+    required this.onEdit,
+    required this.onSetDefault,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: busy ? null : onEdit,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: item.isDefault
+                  ? AppColors.navy.withValues(alpha: 0.3)
+                  : AppColors.slate200,
+              width: item.isDefault ? 1.5 : 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.navy.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.navy.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(_iconFromLabel(item.label),
+                    color: AppColors.navy, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.slate800,
+                            ),
+                          ),
+                        ),
+                        if (item.isDefault) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.gold.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: const Text(
+                              'Default',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.goldDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.alamat,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.slate600,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (busy)
+                const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Center(
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                PopupMenuButton<String>(
+                  icon: const Icon(
+                    Icons.more_vert,
+                    color: AppColors.slate400,
+                    size: 20,
+                  ),
+                  onSelected: (v) {
+                    switch (v) {
+                      case 'edit':
+                        onEdit();
+                      case 'default':
+                        onSetDefault?.call();
+                      case 'delete':
+                        onDelete();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 18),
+                          SizedBox(width: 10),
+                          Text('Edit alamat'),
+                        ],
+                      ),
+                    ),
+                    if (onSetDefault != null)
+                      const PopupMenuItem(
+                        value: 'default',
+                        child: Row(
+                          children: [
+                            Icon(Icons.star_outline_rounded, size: 18),
+                            SizedBox(width: 10),
+                            Text('Jadikan default'),
+                          ],
+                        ),
+                      ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded,
+                              size: 18, color: AppColors.danger),
+                          SizedBox(width: 10),
+                          Text(
+                            'Hapus alamat',
+                            style: TextStyle(color: AppColors.danger),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Form Sheet ────────────────────────────────────────────────────────
+class _AlamatFormResult {
+  final String label;
+  final String alamat;
+  final bool isDefault;
+  const _AlamatFormResult({
+    required this.label,
+    required this.alamat,
+    required this.isDefault,
+  });
+}
 
 class _AlamatFormSheet extends StatefulWidget {
-  final SavedAlamat? existing;
+  final AlamatPelanggan? existing;
 
   const _AlamatFormSheet({this.existing});
 
@@ -354,17 +599,10 @@ class _AlamatFormSheet extends StatefulWidget {
 
 class _AlamatFormSheetState extends State<_AlamatFormSheet> {
   late final TextEditingController _labelController;
-  late final TextEditingController _detailController;
-  late String _iconKey;
+  late final TextEditingController _alamatController;
   late bool _isDefault;
   String? _labelError;
-  String? _detailError;
-
-  static const _iconChoices = [
-    ('home', Icons.home_outlined, 'Rumah'),
-    ('work', Icons.work_outline, 'Kantor'),
-    ('place', Icons.place_outlined, 'Lainnya'),
-  ];
+  String? _alamatError;
 
   bool get _isEdit => widget.existing != null;
 
@@ -373,36 +611,35 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
     super.initState();
     _labelController =
         TextEditingController(text: widget.existing?.label ?? '');
-    _detailController =
-        TextEditingController(text: widget.existing?.detail ?? '');
-    _iconKey = widget.existing?.iconKey ?? 'home';
+    _alamatController =
+        TextEditingController(text: widget.existing?.alamat ?? '');
     _isDefault = widget.existing?.isDefault ?? false;
   }
 
   @override
   void dispose() {
     _labelController.dispose();
-    _detailController.dispose();
+    _alamatController.dispose();
     super.dispose();
   }
 
   void _submit() {
     final label = _labelController.text.trim();
-    final detail = _detailController.text.trim();
+    final alamat = _alamatController.text.trim();
     setState(() {
-      _labelError = label.length < 2 ? 'Label minimal 2 karakter' : null;
-      _detailError = detail.length < 10
-          ? 'Alamat lengkap minimal 10 karakter'
-          : null;
+      _labelError = label.length < 2
+          ? 'Label minimal 2 karakter'
+          : (label.length > 50 ? 'Label maksimal 50 karakter' : null);
+      _alamatError = alamat.length < 5
+          ? 'Alamat lengkap minimal 5 karakter'
+          : (alamat.length > 500
+              ? 'Alamat maksimal 500 karakter'
+              : null);
     });
-    if (_labelError != null || _detailError != null) return;
-    final id = widget.existing?.id ??
-        'a_${DateTime.now().millisecondsSinceEpoch}';
-    Navigator.of(context).pop(SavedAlamat(
-      id: id,
+    if (_labelError != null || _alamatError != null) return;
+    Navigator.of(context).pop(_AlamatFormResult(
       label: label,
-      detail: detail,
-      iconKey: _iconKey,
+      alamat: alamat,
       isDefault: _isDefault,
     ));
   }
@@ -448,42 +685,10 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
               const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'JENIS ALAMAT',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.slate600,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        for (final c in _iconChoices)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _IconChoice(
-                              icon: c.$2,
-                              label: c.$3,
-                              active: _iconKey == c.$1,
-                              onTap: () => setState(() => _iconKey = c.$1),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: TextField(
                   controller: _labelController,
                   textCapitalization: TextCapitalization.words,
+                  maxLength: 50,
                   decoration: InputDecoration(
                     labelText: 'Label (cth: Rumah, Kos, Kantor)',
                     isDense: true,
@@ -492,23 +697,25 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: TextField(
-                  controller: _detailController,
+                  controller: _alamatController,
                   minLines: 3,
                   maxLines: 5,
+                  maxLength: 500,
                   decoration: InputDecoration(
                     labelText: 'Alamat lengkap',
-                    hintText: 'Jl. X No. Y, RT/RW, Kelurahan, Kecamatan, Kota',
+                    hintText:
+                        'Jl. X No. Y, RT/RW, Kelurahan, Kecamatan, Kota',
                     isDense: true,
                     border: const OutlineInputBorder(),
-                    errorText: _detailError,
+                    errorText: _alamatError,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: CheckboxListTile(
@@ -577,61 +784,6 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
                       ),
                     ),
                   ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IconChoice extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _IconChoice({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: active ? AppColors.navy : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? AppColors.navy : AppColors.slate200,
-              width: active ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: active ? AppColors.gold : AppColors.slate600,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: active ? Colors.white : AppColors.slate800,
                 ),
               ),
             ],

@@ -20,6 +20,12 @@ class ApiEndpoints {
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';
 
+  // Alamat tersimpan pelanggan (max 5/pelanggan, atomic default toggle).
+  static const String pelangganAlamats = '/v1/pelanggan/alamats';
+  static String pelangganAlamatById(int id) => '/v1/pelanggan/alamats/$id';
+  static String pelangganAlamatSetDefault(int id) =>
+      '/v1/pelanggan/alamats/$id/default';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
