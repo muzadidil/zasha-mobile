@@ -12,6 +12,23 @@ class BiddingStatusResult {
   const BiddingStatusResult({required this.order, required this.offers});
 }
 
+/// Hasil GET /v1/pelanggan/orders — list + meta pagination.
+/// Phase 1 cuma pakai page 1 (perPage 20). Pagination disimpan biar
+/// gampang lanjut load-more nanti.
+class PelangganOrdersPage {
+  final List<BiddingOrder> orders;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+
+  const PelangganOrdersPage({
+    required this.orders,
+    required this.currentPage,
+    required this.lastPage,
+    required this.total,
+  });
+}
+
 class BiddingRepository {
   final Dio _dio = ApiClient.createDio();
 
@@ -111,6 +128,29 @@ class BiddingRepository {
     }
   }
 
+  Future<PelangganOrdersPage> getPelangganOrders({int page = 1}) async {
+    try {
+      final res = await _dio.get(
+        ApiEndpoints.pelangganOrders,
+        queryParameters: page > 1 ? {'page': page} : null,
+      );
+      final data = res.data as Map<String, dynamic>;
+      final ordersJson = (data['orders'] as List? ?? const []);
+      final paginationJson = data['pagination'] as Map<String, dynamic>?;
+      return PelangganOrdersPage(
+        orders: ordersJson
+            .map((o) => BiddingOrder.fromJson(o as Map<String, dynamic>))
+            .toList(growable: false),
+        currentPage:
+            (paginationJson?['current_page'] as num?)?.toInt() ?? 1,
+        lastPage: (paginationJson?['last_page'] as num?)?.toInt() ?? 1,
+        total: (paginationJson?['total'] as num?)?.toInt() ?? 0,
+      );
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat riwayat order.');
+    }
+  }
+
   ApiException _toApiException(DioException e, {required String fallback}) {
     final res = e.response;
     if (res == null) {
@@ -144,4 +184,11 @@ class BiddingRepository {
 
 final biddingRepositoryProvider = Provider<BiddingRepository>((ref) {
   return BiddingRepository();
+});
+
+/// Riwayat order pelanggan — page 1 (20 item terbaru).
+/// Pull-to-refresh: `ref.invalidate(pelangganOrdersProvider)`.
+final pelangganOrdersProvider =
+    FutureProvider.autoDispose<PelangganOrdersPage>((ref) {
+  return ref.read(biddingRepositoryProvider).getPelangganOrders();
 });

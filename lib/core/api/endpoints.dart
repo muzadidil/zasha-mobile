@@ -17,6 +17,9 @@ class ApiEndpoints {
   // Kategori
   static const String kategoris = '/v1/kategoris';
 
+  // Riwayat order pelanggan (paginate 20)
+  static const String pelangganOrders = '/v1/pelanggan/orders';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
