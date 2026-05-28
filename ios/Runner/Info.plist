@@ -8,6 +8,8 @@
 	<string>Zasha butuh akses kamera untuk ambil foto profil kamu.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Zasha butuh akses galeri untuk pilih foto profil kamu.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Aplikasi memerlukan lokasi kamu untuk menampilkan jasa terdekat dan mempermudah pengisian alamat.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

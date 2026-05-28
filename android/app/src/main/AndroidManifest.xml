@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- image_picker: kamera untuk ambil foto profil -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- geolocator: lokasi pelanggan saat post order ("Lokasi saat ini") -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
         android:label="zasha.online"
         android:name="${applicationName}"
