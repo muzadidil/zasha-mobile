@@ -8,6 +8,9 @@ class ApiEndpoints {
   // GET /v1/pelanggan/profile → {user: {...}} — hydrate authProvider.user
   // setelah restart app (token tersimpan tapi state in-memory hilang).
   static const String pelangganProfile = '/v1/pelanggan/profile';
+  // POST /v1/pelanggan/avatar (multipart 'avatar') → {message, user: {...}}
+  // — persist foto profil ke server supaya tetap muncul setelah re-login.
+  static const String pelangganAvatar = '/v1/pelanggan/avatar';
 
   // Orders (legacy / board)
   static const String orders = '/v1/orders';

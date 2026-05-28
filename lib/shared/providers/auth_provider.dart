@@ -105,6 +105,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final user = await _repo.fetchProfile();
     state = state.copyWith(user: user);
   }
+
+  /// Replace state.user dengan data baru (mis. setelah upload avatar atau
+  /// edit profile). Caller bertanggung jawab pass UserData hasil response
+  /// server (sumber kebenaran), bukan composed locally.
+  void setUser(UserData user) {
+    state = state.copyWith(user: user);
+  }
 }
 
 final authRepositoryProvider = Provider((ref) => AuthRepository());

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../theme/colors.dart';
@@ -249,20 +250,40 @@ class AkunScreen extends ConsumerWidget {
       if (picked == null || !context.mounted) return;
       // Web tidak support Image.file → harus pakai bytes.
       // Mobile bisa pakai path (lebih hemat memory).
-      final notifier = ref.read(profileProvider.notifier);
+      final profileNotifier = ref.read(profileProvider.notifier);
+      final bytes = await picked.readAsBytes();
+      if (!context.mounted) return;
+      // 1. Optimistic UI: tampil local dulu biar gak nunggu round-trip.
       if (kIsWeb) {
-        final bytes = await picked.readAsBytes();
-        if (!context.mounted) return;
-        notifier.setAvatarBytes(bytes);
+        profileNotifier.setAvatarBytes(bytes);
       } else {
-        notifier.setAvatarPath(picked.path);
+        profileNotifier.setAvatarPath(picked.path);
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Foto profil diperbarui'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      // 2. Upload ke server. Sukses → update authProvider.user supaya
+      //    avatar_url kebawa setelah logout/login. Gagal → snackbar
+      //    error, biarkan local tetap (user bisa retry).
+      try {
+        final updatedUser = await ref
+            .read(authRepositoryProvider)
+            .uploadAvatar(bytes: bytes, filename: picked.name);
+        if (!context.mounted) return;
+        ref.read(authProvider.notifier).setUser(updatedUser);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Foto profil diperbarui'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } on ApiException catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
