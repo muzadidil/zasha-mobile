@@ -34,6 +34,9 @@ dependencies:
   google_maps_flutter: ^2.6.0
   geolocator: ^11.0.0
   geocoding: ^3.0.0
+  # OSM tile-based map picker (no Google Maps SDK key needed).
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
 
   # Auth + Form
   reactive_forms: ^17.0.0

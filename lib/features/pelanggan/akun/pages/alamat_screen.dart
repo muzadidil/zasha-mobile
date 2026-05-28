@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
 import '../data/alamat_repository.dart';
+import 'map_picker_screen.dart';
 
 class AlamatScreen extends ConsumerStatefulWidget {
   const AlamatScreen({super.key});
@@ -134,6 +136,8 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
       final created = await ref.read(alamatRepositoryProvider).createAlamat(
             label: input.label,
             alamat: input.alamat,
+            lokasiLat: input.lokasiLat,
+            lokasiLng: input.lokasiLng,
             isDefault: input.isDefault ? true : null,
           );
       ref.invalidate(alamatsProvider);
@@ -164,6 +168,8 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
             id: existing.id,
             label: input.label,
             alamat: input.alamat,
+            lokasiLat: input.lokasiLat,
+            lokasiLng: input.lokasiLng,
             isDefault: input.isDefault,
           );
       ref.invalidate(alamatsProvider);
@@ -580,10 +586,14 @@ class _AlamatCard extends StatelessWidget {
 class _AlamatFormResult {
   final String label;
   final String alamat;
+  final double? lokasiLat;
+  final double? lokasiLng;
   final bool isDefault;
   const _AlamatFormResult({
     required this.label,
     required this.alamat,
+    required this.lokasiLat,
+    required this.lokasiLng,
     required this.isDefault,
   });
 }
@@ -599,47 +609,69 @@ class _AlamatFormSheet extends StatefulWidget {
 
 class _AlamatFormSheetState extends State<_AlamatFormSheet> {
   late final TextEditingController _labelController;
-  late final TextEditingController _alamatController;
   late bool _isDefault;
   String? _labelError;
-  String? _alamatError;
+  String? _pickError;
+  // Alamat sekarang HANYA bisa diisi via map picker. State lokal nampung
+  // hasil pilih (alamat formatted + lat/lng).
+  String? _pickedAlamat;
+  double? _pickedLat;
+  double? _pickedLng;
 
   bool get _isEdit => widget.existing != null;
 
   @override
   void initState() {
     super.initState();
-    _labelController =
-        TextEditingController(text: widget.existing?.label ?? '');
-    _alamatController =
-        TextEditingController(text: widget.existing?.alamat ?? '');
-    _isDefault = widget.existing?.isDefault ?? false;
+    final ex = widget.existing;
+    _labelController = TextEditingController(text: ex?.label ?? '');
+    _isDefault = ex?.isDefault ?? false;
+    _pickedAlamat = ex?.alamat;
+    _pickedLat = ex?.lokasiLat;
+    _pickedLng = ex?.lokasiLng;
   }
 
   @override
   void dispose() {
     _labelController.dispose();
-    _alamatController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openMapPicker() async {
+    final initial = (_pickedLat != null && _pickedLng != null)
+        ? LatLng(_pickedLat!, _pickedLng!)
+        : null;
+    final result = await Navigator.of(context).push<MapPickerResult>(
+      MaterialPageRoute(
+        builder: (_) => MapPickerScreen(initial: initial),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _pickedAlamat = result.alamat;
+      _pickedLat = result.lat;
+      _pickedLng = result.lng;
+      _pickError = null;
+    });
   }
 
   void _submit() {
     final label = _labelController.text.trim();
-    final alamat = _alamatController.text.trim();
+    final alamat = _pickedAlamat?.trim() ?? '';
     setState(() {
       _labelError = label.length < 2
           ? 'Label minimal 2 karakter'
           : (label.length > 50 ? 'Label maksimal 50 karakter' : null);
-      _alamatError = alamat.length < 5
-          ? 'Alamat lengkap minimal 5 karakter'
-          : (alamat.length > 500
-              ? 'Alamat maksimal 500 karakter'
-              : null);
+      _pickError = alamat.length < 5
+          ? 'Pilih lokasi dulu di peta'
+          : (alamat.length > 500 ? 'Alamat maksimal 500 karakter' : null);
     });
-    if (_labelError != null || _alamatError != null) return;
+    if (_labelError != null || _pickError != null) return;
     Navigator.of(context).pop(_AlamatFormResult(
       label: label,
       alamat: alamat,
+      lokasiLat: _pickedLat,
+      lokasiLng: _pickedLng,
       isDefault: _isDefault,
     ));
   }
@@ -700,19 +732,11 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
               const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: TextField(
-                  controller: _alamatController,
-                  minLines: 3,
-                  maxLines: 5,
-                  maxLength: 500,
-                  decoration: InputDecoration(
-                    labelText: 'Alamat lengkap',
-                    hintText:
-                        'Jl. X No. Y, RT/RW, Kelurahan, Kecamatan, Kota',
-                    isDense: true,
-                    border: const OutlineInputBorder(),
-                    errorText: _alamatError,
-                  ),
+                child: _AlamatPickerField(
+                  alamat: _pickedAlamat,
+                  hasCoord: _pickedLat != null && _pickedLng != null,
+                  errorText: _pickError,
+                  onTap: _openMapPicker,
                 ),
               ),
               const SizedBox(height: 4),
@@ -790,6 +814,118 @@ class _AlamatFormSheetState extends State<_AlamatFormSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ── Alamat picker field (read-only, tap → MapPickerScreen) ───────────
+class _AlamatPickerField extends StatelessWidget {
+  final String? alamat;
+  final bool hasCoord;
+  final String? errorText;
+  final VoidCallback onTap;
+
+  const _AlamatPickerField({
+    required this.alamat,
+    required this.hasCoord,
+    required this.errorText,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = errorText != null;
+    final isEmpty = alamat == null || alamat!.trim().isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: hasError
+                    ? AppColors.danger
+                    : AppColors.slate400.withValues(alpha: 0.6),
+                width: hasError ? 1.4 : 1,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.map_outlined,
+                  color: hasError ? AppColors.danger : AppColors.navy,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        isEmpty ? 'Pilih di peta' : 'Alamat lengkap',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: hasError
+                              ? AppColors.danger
+                              : AppColors.slate600,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isEmpty
+                            ? 'Tap untuk pilih lokasi di peta'
+                            : alamat!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: isEmpty
+                              ? AppColors.slate400
+                              : AppColors.slate800,
+                          fontWeight: isEmpty
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                        ),
+                      ),
+                      if (!isEmpty && hasCoord) ...[
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Lokasi GPS sudah disimpan',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.slate400,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right,
+                    color: AppColors.slate400, size: 22),
+              ],
+            ),
+          ),
+        ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.only(left: 12, top: 6),
+            child: Text(
+              errorText!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

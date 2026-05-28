@@ -26,6 +26,12 @@ class ApiEndpoints {
   static String pelangganAlamatSetDefault(int id) =>
       '/v1/pelanggan/alamats/$id/default';
 
+  // Google Places proxy (server-side API key di backend, cached). Pakai
+  // ?q=, ?session= (uuid 36 char), ?lat=&lng= sesuai validator backend.
+  static const String placesAutocomplete = '/v1/pelanggan/places/autocomplete';
+  static const String placesDetails = '/v1/pelanggan/places/details';
+  static const String placesReverse = '/v1/pelanggan/places/reverse';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
