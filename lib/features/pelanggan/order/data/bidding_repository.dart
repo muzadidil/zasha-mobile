@@ -99,6 +99,22 @@ class BiddingRepository {
     }
   }
 
+  /// Naikkan harga ajuan order. Server raise-only — kalau hargaBaru <=
+  /// harga_ajuan current, dapet 422 dengan pesan dari validator.
+  /// Response: order dengan harga_ajuan terbaru (sumber kebenaran).
+  Future<BiddingOrder> raiseHarga(String uuid, int hargaBaru) async {
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.biddingHarga(uuid),
+        data: {'harga_ajuan': hargaBaru},
+      );
+      final data = response.data as Map<String, dynamic>;
+      return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menaikkan harga.');
+    }
+  }
+
   Future<void> cancelOrder(String uuid, String reason) async {
     try {
       await _dio.post(

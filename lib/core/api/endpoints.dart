@@ -41,4 +41,8 @@ class ApiEndpoints {
       '/v1/bidding/orders/$uuid/cancel';
   static String biddingRate(String uuid) =>
       '/v1/bidding/orders/$uuid/rate';
+  // PATCH naikkan harga ajuan (raise-only, server validate >= harga_ajuan
+  // current + step minimum kategori).
+  static String biddingHarga(String uuid) =>
+      '/v1/bidding/orders/$uuid/harga';
 }

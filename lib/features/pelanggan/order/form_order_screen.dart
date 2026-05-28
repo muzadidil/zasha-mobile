@@ -1553,6 +1553,9 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   bool _accepting = false;
   bool _timedOut = false;
   bool _cancellingForTimeout = false;
+  // In-flight guard untuk PATCH raise harga. Disable tombol + sembunyiin
+  // double-tap.
+  bool _raisingHarga = false;
 
   // ── Radar map background ────────────────────────────────────────────
   // Map OSM di belakang radar pulse — visual context "area pencarian"
@@ -1718,10 +1721,48 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     }
   }
 
-  void _onPlus() => setState(() => _currentBid += widget.step);
-  void _onMinus() {
-    if (_currentBid > widget.minimum) {
-      setState(() => _currentBid -= widget.step);
+  /// Tombol naik harga → PATCH ke server. JANGAN update _currentBid sebelum
+  /// response sukses — biar harga di layar selalu = harga di DB (no drift).
+  /// Server raise-only: 422 kalau target <= current.
+  Future<void> _onPlus() async {
+    if (_raisingHarga ||
+        _accepting ||
+        _timedOut ||
+        _cancellingForTimeout) {
+      return;
+    }
+    final target = _currentBid + widget.step;
+    setState(() => _raisingHarga = true);
+    try {
+      final updated = await ref
+          .read(biddingRepositoryProvider)
+          .raiseHarga(_order.uuid, target);
+      if (!mounted) return;
+      setState(() {
+        _order = updated;
+        _currentBid = updated.hargaAjuan;
+        _raisingHarga = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          'Harga dinaikkan jadi ${_formatRp(updated.hargaAjuan)}',
+        ),
+        duration: const Duration(seconds: 2),
+      ));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _raisingHarga = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.message),
+        backgroundColor: AppColors.danger,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _raisingHarga = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Gagal menaikkan harga: $e'),
+        backgroundColor: AppColors.danger,
+      ));
     }
   }
 
@@ -2125,7 +2166,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   Widget _buildBottomBar() {
-    final atMin = _currentBid <= widget.minimum;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       color: AppColors.bgWash,
@@ -2151,44 +2191,61 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
                   ),
                 ],
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _bottomCircleBtn(
-                    icon: Icons.remove,
-                    gold: false,
-                    enabled: !atMin,
-                    onTap: _onMinus,
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const Text(
-                          'TAWARANMU SEKARANG',
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white70,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _formatRp(_currentBid),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ],
+                  const Text(
+                    'TAWARANMU SEKARANG',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white70,
+                      letterSpacing: 0.5,
                     ),
                   ),
-                  _bottomCircleBtn(
-                    icon: Icons.add,
-                    gold: true,
-                    enabled: true,
-                    onTap: _onPlus,
+                  const SizedBox(height: 2),
+                  Text(
+                    _formatRp(_currentBid),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _raisingHarga ? null : _onPlus,
+                      icon: Icon(
+                        _raisingHarga
+                            ? Icons.hourglass_top
+                            : Icons.arrow_upward,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _raisingHarga
+                            ? 'Mengirim…'
+                            : 'Naikkan ${_formatRp(widget.step)}',
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.gold,
+                        foregroundColor: AppColors.navyDark,
+                        disabledBackgroundColor:
+                            AppColors.gold.withValues(alpha: 0.5),
+                        disabledForegroundColor:
+                            AppColors.navyDark.withValues(alpha: 0.5),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -2212,42 +2269,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     );
   }
 
-  Widget _bottomCircleBtn({
-    required IconData icon,
-    required bool gold,
-    required bool enabled,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: gold
-          ? AppColors.gold
-          : Colors.white.withValues(alpha: enabled ? 0.18 : 0.08),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: gold
-                ? null
-                : Border.all(
-                    color: Colors.white.withValues(alpha: enabled ? 0.25 : 0),
-                  ),
-          ),
-          child: Icon(
-            icon,
-            color: gold
-                ? AppColors.navyDark
-                : Colors.white.withValues(alpha: enabled ? 1 : 0.3),
-            size: 18,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 // ── Offer model ─────────────────────────────────────────────────────────
