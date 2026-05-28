@@ -36,6 +36,7 @@ class AkunScreen extends ConsumerWidget {
                     initial: initial,
                     avatarPath: profile.avatarPath,
                     avatarBytes: profile.avatarBytes,
+                    avatarUrl: user?.avatarUrl,
                     onTapAvatar: () => _showAvatarSheet(context, ref),
                   ),
                   Transform.translate(
@@ -312,6 +313,11 @@ class _ProfileHeader extends StatelessWidget {
   final String initial;
   final String? avatarPath;
   final Uint8List? avatarBytes;
+  // URL avatar dari server (user.avatarUrl, hasil hydrate /v1/pelanggan/profile).
+  // Chain: bytes → path → URL → initial. URL ditaruh setelah local supaya
+  // crop hasil ImagePicker (yang baru dipilih, belum upload) tetap muncul
+  // sebelum sync server selesai.
+  final String? avatarUrl;
   final VoidCallback onTapAvatar;
 
   const _ProfileHeader({
@@ -321,6 +327,7 @@ class _ProfileHeader extends StatelessWidget {
     required this.onTapAvatar,
     this.avatarPath,
     this.avatarBytes,
+    this.avatarUrl,
   });
 
   Widget _buildAvatarImage() {
@@ -337,6 +344,15 @@ class _ProfileHeader extends StatelessWidget {
     if (avatarPath != null) {
       return Image.file(
         File(avatarPath!),
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _initialText(),
+      );
+    }
+    if (avatarUrl != null && avatarUrl!.isNotEmpty) {
+      return Image.network(
+        avatarUrl!,
         width: 56,
         height: 56,
         fit: BoxFit.cover,

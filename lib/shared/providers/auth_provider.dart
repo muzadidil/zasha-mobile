@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/auth_models.dart';
+import '../../features/pelanggan/akun/profile_provider.dart';
 
 class AuthState {
   final bool isLoading;
@@ -30,8 +31,9 @@ class AuthState {
 
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repo;
+  final Ref _ref;
 
-  AuthNotifier(this._repo) : super(const AuthState());
+  AuthNotifier(this._ref, this._repo) : super(const AuthState());
 
   Future<bool> login({required String hp, required String password}) async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -85,16 +87,28 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await _repo.logout();
     await AuthStorage.clear();
     state = const AuthState();
+    // ProfileProvider in-memory orphan kalau nyangkut — buang juga supaya
+    // login berikutnya gak inherit namaOverride / avatarPath dari user lama.
+    _ref.invalidate(profileProvider);
   }
 
   Future<bool> checkAuth() async {
     final token = await AuthStorage.getToken();
     return token != null && token.isNotEmpty;
   }
+
+  /// Hydrate authProvider.user dari server. Dipanggil di splash setelah cek
+  /// token tersimpan, supaya state.user terisi sebelum dashboard mount.
+  /// Throws ApiException — caller harus tangani (401 = logout, lainnya =
+  /// boleh bypass / offline-tolerant).
+  Future<void> hydrateFromServer() async {
+    final user = await _repo.fetchProfile();
+    state = state.copyWith(user: user);
+  }
 }
 
 final authRepositoryProvider = Provider((ref) => AuthRepository());
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.read(authRepositoryProvider));
+  return AuthNotifier(ref, ref.read(authRepositoryProvider));
 });

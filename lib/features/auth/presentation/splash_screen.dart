@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../core/storage/auth_storage.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../../../theme/colors.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
+class _SplashScreenState extends ConsumerState<SplashScreen>
     with TickerProviderStateMixin {
   late AnimationController _logoController;
   late AnimationController _textController;
@@ -54,16 +57,42 @@ class _SplashScreenState extends State<SplashScreen>
       if (mounted) _textController.forward();
     });
 
-    _navTimer = Timer(const Duration(seconds: 2), () async {
+    _navTimer = Timer(const Duration(seconds: 2), _resolveNextRoute);
+  }
+
+  /// Setelah 2 detik animasi splash:
+  /// - no token → /onboarding
+  /// - token ada → fetch /v1/pelanggan/profile untuk hydrate authProvider
+  ///   - sukses → /home (user terisi, dashboard gak tampil "Pelanggan")
+  ///   - 401 (token invalid/expired) → logout + /login
+  ///   - error lain (offline / 5xx) → tetap /home (jangan kunci user keluar
+  ///     gara2 jaringan blip — UI akan fallback ke 'Pelanggan' sampai
+  ///     berikutnya online, masih lebih baik daripada logout paksa).
+  Future<void> _resolveNextRoute() async {
+    if (!mounted) return;
+    final token = await AuthStorage.getToken();
+    if (!mounted) return;
+    if (token == null || token.isEmpty) {
+      context.go('/onboarding');
+      return;
+    }
+    try {
+      await ref.read(authProvider.notifier).hydrateFromServer();
       if (!mounted) return;
-      final token = await AuthStorage.getToken();
+      context.go('/home');
+    } on ApiException catch (e) {
       if (!mounted) return;
-      if (token != null && token.isNotEmpty) {
-        context.go('/home');
+      if (e.statusCode == 401) {
+        await ref.read(authProvider.notifier).logout();
+        if (!mounted) return;
+        context.go('/login');
       } else {
-        context.go('/onboarding');
+        context.go('/home');
       }
-    });
+    } catch (_) {
+      if (!mounted) return;
+      context.go('/home');
+    }
   }
 
   @override

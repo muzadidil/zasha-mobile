@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../../../core/api/api_client.dart';
+import '../../../core/api/endpoints.dart';
 import '../../../core/errors/api_exception.dart';
 import '../domain/auth_models.dart';
 
@@ -77,6 +78,30 @@ class AuthRepository {
       await _dio.post('/v1/pelanggan/logout');
     } catch (_) {
       // Silent fail — token akan tetap di-clear di local
+    }
+  }
+
+  /// Hydrate user data dari server pakai token tersimpan (Sanctum auto-attach
+  /// via api_client). Dipanggil saat splash setelah cek token, biar UI tidak
+  /// fallback ke 'Pelanggan' / 'Calon Pelanggan' setelah restart app.
+  /// Throws ApiException(statusCode: 401) kalau token invalid/expired —
+  /// caller wajib logout + redirect ke login. Status code lain → propagate
+  /// supaya caller bisa pilih tetap masuk (offline-tolerant).
+  Future<UserData> fetchProfile() async {
+    try {
+      final response = await _dio.get(ApiEndpoints.pelangganProfile);
+      final data = response.data as Map<String, dynamic>;
+      final userJson = data['user'] as Map<String, dynamic>;
+      return UserData.fromJson(userJson);
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      if (code == 401) {
+        throw ApiException('Token tidak valid', statusCode: 401);
+      }
+      throw ApiException(
+        'Gagal memuat profil.',
+        statusCode: code,
+      );
     }
   }
 }

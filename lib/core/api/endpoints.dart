@@ -5,7 +5,9 @@ class ApiEndpoints {
   static const String login = '/v1/auth/pelanggan/login';
   static const String register = '/v1/auth/pelanggan/register';
   static const String logout = '/v1/pelanggan/logout';
-  static const String me = '/v1/pelanggan/me';
+  // GET /v1/pelanggan/profile → {user: {...}} — hydrate authProvider.user
+  // setelah restart app (token tersimpan tapi state in-memory hilang).
+  static const String pelangganProfile = '/v1/pelanggan/profile';
 
   // Orders (legacy / board)
   static const String orders = '/v1/orders';
