@@ -10,6 +10,8 @@ import '../akun/profile_provider.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
+import 'data/home_stats_repository.dart';
+import 'domain/home_stats.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -444,18 +446,36 @@ class _Headline extends StatelessWidget {
   }
 }
 
-class _StatChips extends StatelessWidget {
+class _StatChips extends ConsumerWidget {
   const _StatChips();
 
   @override
-  Widget build(BuildContext context) {
-    return const Row(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(homeStatsProvider);
+    final kategoriList = ref.watch(kategoriListProvider);
+
+    final mitraValue = stats.maybeWhen(
+      data: (s) => s.mitraAktif.toString(),
+      orElse: () => '—',
+    );
+    final kategoriValue = kategoriList.maybeWhen(
+      data: (list) => list.length.toString(),
+      orElse: () => '—',
+    );
+    final terdaftarValue = stats.maybeWhen(
+      data: (s) => s.totalTerdaftar.toString(),
+      orElse: () => '—',
+    );
+
+    return Row(
       children: [
-        Expanded(child: _StatChip(value: '100+', label: 'Zasha aktif')),
-        SizedBox(width: 8),
-        Expanded(child: _StatChip(value: '12', label: 'Kategori')),
-        SizedBox(width: 8),
-        Expanded(child: _StatChip(value: '4.9★', label: 'Rating')),
+        Expanded(child: _StatChip(value: mitraValue, label: 'Zasha aktif')),
+        const SizedBox(width: 8),
+        Expanded(child: _StatChip(value: kategoriValue, label: 'Kategori')),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _StatChip(value: terdaftarValue, label: 'Zasha terdaftar'),
+        ),
       ],
     );
   }
@@ -903,32 +923,46 @@ class _CategoryTile extends StatelessWidget {
 // FEATURED STRIP
 // ============================================================
 
-class _FeaturedStrip extends StatelessWidget {
+class _FeaturedStrip extends ConsumerWidget {
   const _FeaturedStrip();
 
-  static const _items = [
-    _FeaturedItem(
-      emoji: '🍜',
-      title: 'Beli sate madura',
-      budget: 'Rp 45.000',
-      time: '2 mnt lalu',
-      tag: 'Mencari',
-    ),
-    _FeaturedItem(
-      emoji: '🛵',
-      title: 'Antar ke RS Jember',
-      budget: 'Rp 35.000',
-      time: '5 mnt lalu',
-      tag: 'Diambil',
-    ),
-    _FeaturedItem(
-      emoji: '🔧',
-      title: 'Servis kipas angin',
-      budget: 'Rp 80.000',
-      time: '8 mnt lalu',
-      tag: 'Mencari',
-    ),
-  ];
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(homeStatsProvider);
+
+    return stats.when(
+      loading: () => const _FeaturedStripShell(child: _FeaturedSkeleton()),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (s) {
+        if (s.orderanTerbaru.isEmpty) {
+          return const _FeaturedStripShell(child: _FeaturedEmpty());
+        }
+        return _FeaturedStripShell(
+          child: Column(
+            children: [
+              for (int i = 0; i < s.orderanTerbaru.length; i++) ...[
+                _FeaturedRow(order: s.orderanTerbaru[i]),
+                if (i < s.orderanTerbaru.length - 1) ...[
+                  const SizedBox(height: 10),
+                  Divider(
+                    color: Colors.white.withValues(alpha: 0.1),
+                    height: 1,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FeaturedStripShell extends StatelessWidget {
+  final Widget child;
+
+  const _FeaturedStripShell({required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -953,7 +987,7 @@ class _FeaturedStrip extends StatelessWidget {
               border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
             ),
             child: const Text(
-              '🔥 LAGI RAMAI',
+              'Orderan Terbaru',
               style: TextStyle(
                 color: AppColors.gold,
                 fontSize: 10,
@@ -964,7 +998,7 @@ class _FeaturedStrip extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            'Order dalam 1 jam terakhir',
+            'Aktivitas terbaru',
             style: TextStyle(
               color: Colors.white,
               fontSize: 16,
@@ -972,52 +1006,31 @@ class _FeaturedStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          for (int i = 0; i < _items.length; i++) ...[
-            _FeaturedRow(item: _items[i]),
-            if (i < _items.length - 1) ...[
-              const SizedBox(height: 10),
-              Divider(
-                color: Colors.white.withValues(alpha: 0.1),
-                height: 1,
-              ),
-              const SizedBox(height: 10),
-            ],
-          ],
+          child,
         ],
       ),
     );
   }
 }
 
-class _FeaturedItem {
-  final String emoji;
-  final String title;
-  final String budget;
-  final String time;
-  final String tag;
+class _FeaturedRow extends ConsumerWidget {
+  final OrderTerbaru order;
 
-  const _FeaturedItem({
-    required this.emoji,
-    required this.title,
-    required this.budget,
-    required this.time,
-    required this.tag,
-  });
-}
-
-class _FeaturedRow extends StatelessWidget {
-  final _FeaturedItem item;
-
-  const _FeaturedRow({required this.item});
+  const _FeaturedRow({required this.order});
 
   @override
-  Widget build(BuildContext context) {
-    final isDiambil = item.tag == 'Diambil';
+  Widget build(BuildContext context, WidgetRef ref) {
+    final displayTitle = (order.title != null && order.title!.isNotEmpty)
+        ? order.title!
+        : _kategoriLabel(order.kategori);
+    final relativeTime = _formatRelativeTime(order.createdAt);
+    final emoji = _kategoriEmoji(order.kategori);
+
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
-        onTap: () => context.push('/order-detail'),
+        onTap: () => _openPostOrder(context, ref),
         borderRadius: BorderRadius.circular(10),
         splashColor: Colors.white.withValues(alpha: 0.08),
         highlightColor: Colors.white.withValues(alpha: 0.04),
@@ -1033,7 +1046,7 @@ class _FeaturedRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Text(item.emoji, style: const TextStyle(fontSize: 20)),
+                child: Text(emoji, style: const TextStyle(fontSize: 20)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1041,7 +1054,7 @@ class _FeaturedRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
+                      displayTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1052,7 +1065,7 @@ class _FeaturedRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${item.budget} · ${item.time}',
+                      '${_kategoriLabel(order.kategori)} · $relativeTime',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.7),
                         fontSize: 11,
@@ -1061,31 +1074,155 @@ class _FeaturedRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isDiambil
-                      ? AppColors.gold.withValues(alpha: 0.25)
-                      : Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Text(
-                  item.tag,
-                  style: TextStyle(
-                    color: isDiambil ? AppColors.gold : Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
       ),
     );
   }
+
+  void _openPostOrder(BuildContext context, WidgetRef ref) {
+    final list = ref.read(kategoriListProvider).asData?.value ?? const [];
+    final raw = order.kategori.trim();
+    final needle = raw.toLowerCase();
+    final matches = list.where(
+      (k) =>
+          k.slug.toLowerCase() == needle ||
+          k.nama.toLowerCase() == needle,
+    );
+    final slug = matches.isNotEmpty ? matches.first.slug : null;
+    if (slug != null && slug.isNotEmpty) {
+      context.push('/form?kategori=$slug');
+    } else {
+      context.push('/form');
+    }
+  }
 }
+
+class _FeaturedSkeleton extends StatelessWidget {
+  const _FeaturedSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: List.generate(3, (i) {
+        return Padding(
+          padding: EdgeInsets.only(bottom: i < 2 ? 18 : 0),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 12,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      height: 10,
+                      width: 120,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                width: 56,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _FeaturedEmpty extends StatelessWidget {
+  const _FeaturedEmpty();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Text(
+        'Belum ada aktivitas',
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.7),
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+}
+
+String _formatRelativeTime(DateTime when) {
+  final diff = DateTime.now().difference(when);
+  if (diff.inSeconds < 60) return 'baru saja';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+  if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+  if (diff.inDays < 7) return '${diff.inDays} hari lalu';
+  final weeks = (diff.inDays / 7).floor();
+  if (weeks < 5) return '$weeks mgg lalu';
+  final months = (diff.inDays / 30).floor();
+  if (months < 12) return '$months bln lalu';
+  return '${(diff.inDays / 365).floor()} thn lalu';
+}
+
+String _kategoriLabel(String slug) {
+  const map = {
+    'pindahan': 'Pindahan',
+    'tukang_bangunan': 'Tukang Bangunan',
+    'bersih_rumah': 'Bersih Rumah',
+    'jasa_coding': 'Jasa Coding',
+    'jasa_desain': 'Jasa Desain',
+    'jasa_tulis': 'Jasa Tulis',
+    'servis_hp_laptop': 'Servis HP/Laptop',
+    'servis_elektronik': 'Servis Elektronik',
+    'pijat': 'Pijat',
+    'lainnya': 'Lainnya',
+  };
+  return map[slug] ?? (slug.isEmpty ? 'Lainnya' : slug);
+}
+
+String _kategoriEmoji(String slug) {
+  const map = {
+    'pindahan': '📦',
+    'tukang_bangunan': '🔨',
+    'bersih_rumah': '🧹',
+    'jasa_coding': '💻',
+    'jasa_desain': '🎨',
+    'jasa_tulis': '✍️',
+    'servis_hp_laptop': '📱',
+    'servis_elektronik': '🔌',
+    'pijat': '💆',
+    'lainnya': '✨',
+  };
+  return map[slug] ?? '✨';
+}
+
 
 // ============================================================
 // FAB

@@ -19,6 +19,10 @@ class ApiEndpoints {
   // Kategori
   static const String kategoris = '/v1/kategoris';
 
+  // Home stats (pelanggan)
+  // GET /v1/home → { mitra_aktif, total_terdaftar, orderan_terbaru: [...] }
+  static const String home = '/v1/home';
+
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';
 
