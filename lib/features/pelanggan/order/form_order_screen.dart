@@ -1531,7 +1531,8 @@ class _BiddingScreen extends ConsumerStatefulWidget {
   ConsumerState<_BiddingScreen> createState() => _BiddingScreenState();
 }
 
-class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
+class _BiddingScreenState extends ConsumerState<_BiddingScreen>
+    with SingleTickerProviderStateMixin {
   static const _palette = <Color>[
     Color(0xFF1F8A5B),
     Color(0xFFD45D9C),
@@ -1554,14 +1555,21 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
 
   // ── Radar map background ────────────────────────────────────────────
   // Map OSM di belakang radar pulse — visual context "area pencarian"
-  // di sekitar lokasi pelanggan. Zoom out 1 level tiap 20 detik biar
-  // berasa area pencariannya membesar. Min cap di zoom 12 (~5km radius)
-  // supaya gak jadi peta dunia kalau order lama matched.
+  // di sekitar lokasi pelanggan. Zoom out tiap 5 detik dengan animasi
+  // smooth (pinch-zoom feel, 1.8 detik per langkah, 0.5 level/step).
+  // Min cap di zoom 12 (~5km radius) supaya gak jadi peta dunia kalau
+  // order lama matched.
   final MapController _radarMapController = MapController();
   Timer? _zoomOutTimer;
-  static const double _radarStartZoom = 16;
+  AnimationController? _zoomAnimController;
+  Animation<double>? _zoomAnim;
+  double _zoomAnimFrom = _radarStartZoom;
+  double _zoomAnimTo = _radarStartZoom;
+  static const double _radarStartZoom = 17;
   static const double _radarMinZoom = 12;
-  static const Duration _radarZoomInterval = Duration(seconds: 20);
+  static const double _radarZoomStep = 0.5;
+  static const Duration _radarZoomInterval = Duration(seconds: 5);
+  static const Duration _radarZoomAnimDuration = Duration(milliseconds: 1800);
   double _radarZoom = _radarStartZoom;
 
   @override
@@ -1576,18 +1584,45 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
     });
-    // Zoom out tiap 20 detik untuk kesan "area pencarian membesar".
-    // Stop di zoom 12 — lebih dari itu skala terlalu kasar buat user
-    // ngerti konteks lokasi.
-    _zoomOutTimer = Timer.periodic(_radarZoomInterval, (_) {
-      if (!mounted) return;
-      if (_radarZoom <= _radarMinZoom) return;
-      setState(() => _radarZoom -= 1);
-      _radarMapController.move(
-        LatLng(_order.lokasiLat, _order.lokasiLng),
-        _radarZoom,
-      );
-    });
+    // Zoom out tiap 5 detik dengan animasi smooth (pinch feel) untuk kesan
+    // "area pencarian membesar". Stop di zoom 12 — lebih dari itu skala
+    // terlalu kasar buat user ngerti konteks lokasi.
+    _zoomAnimController = AnimationController(
+      vsync: this,
+      duration: _radarZoomAnimDuration,
+    )..addListener(_onZoomAnimTick);
+    _zoomOutTimer = Timer.periodic(_radarZoomInterval, (_) => _triggerZoomStep());
+  }
+
+  void _triggerZoomStep() {
+    if (!mounted) return;
+    final ctrl = _zoomAnimController;
+    if (ctrl == null) return;
+    // Sudah hit cap → stop trigger
+    if (_radarZoom <= _radarMinZoom) return;
+    // Animation lagi jalan → biarin selesai dulu
+    if (ctrl.isAnimating) return;
+    final target = (_radarZoom - _radarZoomStep).clamp(_radarMinZoom, _radarStartZoom);
+    _zoomAnimFrom = _radarZoom;
+    _zoomAnimTo = target;
+    _zoomAnim = Tween<double>(begin: _zoomAnimFrom, end: _zoomAnimTo)
+        .animate(CurvedAnimation(parent: ctrl, curve: Curves.easeInOut));
+    ctrl
+      ..reset()
+      ..forward().whenComplete(() {
+        if (!mounted) return;
+        _radarZoom = _zoomAnimTo;
+      });
+  }
+
+  void _onZoomAnimTick() {
+    if (!mounted) return;
+    final anim = _zoomAnim;
+    if (anim == null) return;
+    _radarMapController.move(
+      LatLng(_order.lokasiLat, _order.lokasiLng),
+      anim.value,
+    );
   }
 
   @override
@@ -1595,6 +1630,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
     _zoomOutTimer?.cancel();
+    _zoomAnimController?.removeListener(_onZoomAnimTick);
+    _zoomAnimController?.dispose();
     _radarMapController.dispose();
     super.dispose();
   }
@@ -3424,7 +3461,7 @@ class _ExpiredScreen extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Belum ada mitra yang cocok dengan tawaranmu.',
+                'Belum ada mitra yang sambar tawaranmu. Coba naikkan harga sedikit — mitra di sekitar mungkin lagi mempertimbangkan.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -3438,7 +3475,7 @@ class _ExpiredScreen extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: onCariLagi,
                   icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Cari Lagi'),
+                  label: const Text('Coba Lagi dengan Harga Baru'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.gold,
                     foregroundColor: AppColors.navyDark,
