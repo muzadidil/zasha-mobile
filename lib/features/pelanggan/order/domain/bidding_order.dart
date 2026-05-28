@@ -23,6 +23,29 @@ class OrderKategori {
   }
 }
 
+/// Lokasi live mitra yang lagi menuju pelanggan. Backend kirim payload ini
+/// hanya pas order.status='sepakat' (mitra sudah ambil + lagi sampling GPS).
+/// Kalau mitra belum kirim posisi, field-nya null di response.
+class MitraLocation {
+  final double lat;
+  final double lng;
+  final DateTime? updatedAt;
+
+  const MitraLocation({
+    required this.lat,
+    required this.lng,
+    this.updatedAt,
+  });
+
+  factory MitraLocation.fromJson(Map<String, dynamic> json) {
+    return MitraLocation(
+      lat: BiddingOrder._toDouble(json['lat']),
+      lng: BiddingOrder._toDouble(json['lng']),
+      updatedAt: BiddingOrder._parseDate(json['updated_at']),
+    );
+  }
+}
+
 class BiddingOrder {
   final String uuid;
   final String status; // pending | sepakat | berjalan | selesai | batal
@@ -45,6 +68,7 @@ class BiddingOrder {
   final String alamat;
   final String? pin;
   final ZashaInfo? zasha;
+  final MitraLocation? mitraLocation;
 
   const BiddingOrder({
     required this.uuid,
@@ -68,6 +92,7 @@ class BiddingOrder {
     required this.alamat,
     this.pin,
     this.zasha,
+    this.mitraLocation,
   });
 
   // ── Status canonical (sumber: backend Order model) ──────────────────────
@@ -123,6 +148,11 @@ class BiddingOrder {
       zasha: json['zasha'] == null
           ? null
           : ZashaInfo.fromJson(json['zasha'] as Map<String, dynamic>),
+      mitraLocation: json['mitra_location'] == null
+          ? null
+          : MitraLocation.fromJson(
+              json['mitra_location'] as Map<String, dynamic>,
+            ),
     );
   }
 

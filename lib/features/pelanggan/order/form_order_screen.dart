@@ -2548,6 +2548,16 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
   bool _thanks = false;
   String? _rateError;
 
+  // ── Tracking map (live posisi mitra) ────────────────────────────────
+  // Map cuma muncul di _buildMatchedView (status sepakat/berjalan). Pas
+  // status berubah ke selesai/batal/expired, build() pindah ke view lain
+  // dan map widget di-dispose otomatis oleh framework.
+  // Auto-fit bounds dilakukan SATU KALI pas mitra_location pertama datang,
+  // supaya view gak loncat-loncat tiap mitra gerak. User-controlled zoom
+  // di-disable (InteractiveFlag.none) buat keep it simple.
+  final MapController _trackingMapController = MapController();
+  bool _trackingFitDone = false;
+
   @override
   void initState() {
     super.initState();
@@ -2557,12 +2567,18 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
     if (!_order.isFinal) {
       _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
     }
+    // Kalau order pertama datang udah ada mitra_location (mis. user balik
+    // ke screen setelah background), fit setelah frame pertama.
+    if (_order.mitraLocation != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
+    }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
     _komentarCtrl.dispose();
+    _trackingMapController.dispose();
     super.dispose();
   }
 
@@ -2572,13 +2588,36 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
       final res =
           await ref.read(biddingRepositoryProvider).getStatus(_order.uuid);
       if (!mounted) return;
+      final hadMitraLoc = _order.mitraLocation != null;
       setState(() => _order = res.order);
+      // First time mitra_location datang → fit bounds setelah frame siap.
+      if (!hadMitraLoc &&
+          res.order.mitraLocation != null &&
+          !_trackingFitDone) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
+      }
       if (res.order.isFinal) {
         _pollTimer?.cancel();
       }
     } catch (_) {
       // Telan error transient — polling lanjut iterasi berikutnya.
     }
+  }
+
+  void _fitTrackingBounds() {
+    if (!mounted) return;
+    final loc = _order.mitraLocation;
+    if (loc == null) return;
+    final p1 = LatLng(_order.lokasiLat, _order.lokasiLng);
+    final p2 = LatLng(loc.lat, loc.lng);
+    final bounds = LatLngBounds(p1, p2);
+    _trackingMapController.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.all(48),
+      ),
+    );
+    _trackingFitDone = true;
   }
 
   Future<void> _submitRating() async {
@@ -2862,6 +2901,10 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
                       ),
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: _buildTrackingMap(),
+                  ),
                   if (order.pin != null && order.pin!.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -2920,6 +2963,172 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  // ── Tracking map (live posisi mitra) ────────────────────────────────────
+  // Tinggi ~40% layar. Dua marker: pelanggan (navy pin di lokasi order),
+  // mitra (gold motor icon, posisi update tiap polling 3s). Auto-fit
+  // bounds satu kali pas mitra_location pertama datang.
+  Widget _buildTrackingMap() {
+    final mediaH = MediaQuery.of(context).size.height;
+    final mapHeight = (mediaH * 0.40).clamp(240.0, 420.0);
+    final mitraLoc = _order.mitraLocation;
+    final pelangganPoint = LatLng(_order.lokasiLat, _order.lokasiLng);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        height: mapHeight,
+        width: double.infinity,
+        child: Stack(
+          children: [
+            FlutterMap(
+              mapController: _trackingMapController,
+              options: MapOptions(
+                initialCenter: pelangganPoint,
+                initialZoom: 15,
+                minZoom: 5,
+                maxZoom: 19,
+                interactionOptions:
+                    const InteractionOptions(flags: InteractiveFlag.none),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'online.zasha.zasha_mobile',
+                  maxNativeZoom: 19,
+                  tileProvider: NetworkTileProvider(),
+                ),
+                MarkerLayer(
+                  markers: [
+                    // Marker pelanggan (lokasi order).
+                    Marker(
+                      point: pelangganPoint,
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.topCenter,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.location_pin,
+                            size: 36,
+                            color: AppColors.navy,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Marker mitra (cuma kalau mitra_location ada).
+                    if (mitraLoc != null)
+                      Marker(
+                        point: LatLng(mitraLoc.lat, mitraLoc.lng),
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.gold,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.25),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          padding: const EdgeInsets.all(6),
+                          child: const Icon(
+                            Icons.two_wheeler,
+                            size: 20,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+
+            // Banner "Menunggu mitra berangkat…" kalau posisi mitra null.
+            if (mitraLoc == null)
+              Positioned(
+                top: 10,
+                left: 10,
+                right: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.navy,
+                        ),
+                      ),
+                      SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'Menunggu mitra berangkat…',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            // Attribution OSM (TOS wajib).
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  '© OpenStreetMap contributors',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.slate800,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
