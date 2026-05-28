@@ -1552,6 +1552,18 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
   bool _timedOut = false;
   bool _cancellingForTimeout = false;
 
+  // ── Radar map background ────────────────────────────────────────────
+  // Map OSM di belakang radar pulse — visual context "area pencarian"
+  // di sekitar lokasi pelanggan. Zoom out 1 level tiap 20 detik biar
+  // berasa area pencariannya membesar. Min cap di zoom 12 (~5km radius)
+  // supaya gak jadi peta dunia kalau order lama matched.
+  final MapController _radarMapController = MapController();
+  Timer? _zoomOutTimer;
+  static const double _radarStartZoom = 16;
+  static const double _radarMinZoom = 12;
+  static const Duration _radarZoomInterval = Duration(seconds: 20);
+  double _radarZoom = _radarStartZoom;
+
   @override
   void initState() {
     super.initState();
@@ -1564,12 +1576,26 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
     });
+    // Zoom out tiap 20 detik untuk kesan "area pencarian membesar".
+    // Stop di zoom 12 — lebih dari itu skala terlalu kasar buat user
+    // ngerti konteks lokasi.
+    _zoomOutTimer = Timer.periodic(_radarZoomInterval, (_) {
+      if (!mounted) return;
+      if (_radarZoom <= _radarMinZoom) return;
+      setState(() => _radarZoom -= 1);
+      _radarMapController.move(
+        LatLng(_order.lokasiLat, _order.lokasiLng),
+        _radarZoom,
+      );
+    });
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
+    _zoomOutTimer?.cancel();
+    _radarMapController.dispose();
     super.dispose();
   }
 
@@ -1776,12 +1802,12 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
         children: [
           _buildHeader(visibleOffers.length),
           Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: visibleOffers.isEmpty
-                  ? _buildSearching()
-                  : _buildOffers(visibleOffers),
-            ),
+            child: visibleOffers.isEmpty
+                ? _buildSearchingWithMap()
+                : SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: _buildOffers(visibleOffers),
+                  ),
           ),
           _buildBottomBar(),
         ],
@@ -1855,32 +1881,151 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen> {
     );
   }
 
-  Widget _buildSearching() {
+  // Searching state dgn map OSM sebagai background. Stack:
+  //   - bottom: FlutterMap (read-only) + attribution OSM
+  //   - middle: pin static lokasi pelanggan
+  //   - top: chip countdown + radar pulse (semi-transparan) + status text
+  Widget _buildSearchingWithMap() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Map background — full radar area.
+        FlutterMap(
+          mapController: _radarMapController,
+          options: MapOptions(
+            initialCenter: LatLng(_order.lokasiLat, _order.lokasiLng),
+            initialZoom: _radarStartZoom,
+            minZoom: _radarMinZoom,
+            maxZoom: 19,
+            interactionOptions:
+                const InteractionOptions(flags: InteractiveFlag.none),
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'online.zasha.zasha_mobile',
+              maxNativeZoom: 19,
+              tileProvider: NetworkTileProvider(),
+            ),
+          ],
+        ),
+
+        // Pin static = lokasi pelanggan (selalu di tengah map).
+        IgnorePointer(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 48),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.location_pin,
+                    size: 36,
+                    color: AppColors.danger,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Soft white tint biar text & radar pulse di atas map lebih
+        // kebaca tanpa ngubah map color. Subtle, gak terlalu putih.
+        IgnorePointer(
+          child: Container(color: Colors.white.withValues(alpha: 0.15)),
+        ),
+
+        // Radar pulse + status text overlay.
+        IgnorePointer(child: _buildSearchingOverlay()),
+
+        // Attribution OSM (TOS wajib).
+        Positioned(
+          left: 8,
+          bottom: 8,
+          child: Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: const Text(
+              '© OpenStreetMap contributors',
+              style: TextStyle(
+                fontSize: 10,
+                color: AppColors.slate800,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Konten radar (pulse + status text). Layout-nya SAMA persis dgn versi
+  // lama _buildSearching() — cuma pulse di-bungkus Opacity supaya map di
+  // belakang kelihatan, dan text dikasih kontainer putih semi-transparan
+  // biar readable di atas map.
+  Widget _buildSearchingOverlay() {
     final hasTimeout = _order.timeoutAt != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (hasTimeout) _buildCountdownChip(),
           if (hasTimeout) const SizedBox(height: 18),
-          const _RadarPulse(),
+          // Opacity wrapper — radar pulse jadi semi-transparan biar map
+          // kelihatan. Inner widget _RadarPulse SAMA SEKALI gak diubah.
+          const Opacity(opacity: 0.7, child: _RadarPulse()),
           const SizedBox(height: 20),
-          const Text(
-            'Menyebar ke mitra terdekat…',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1A2240),
+          Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Text(
+              'Menyebar ke mitra terdekat…',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1A2240),
+              ),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Mitra sedang melihat tawaranmu sebesar ${_formatRp(_currentBid)}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF4B5680),
-              height: 1.5,
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              'Mitra sedang melihat tawaranmu sebesar ${_formatRp(_currentBid)}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF4B5680),
+                height: 1.5,
+              ),
             ),
           ),
         ],
