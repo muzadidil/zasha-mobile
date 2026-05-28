@@ -9,6 +9,7 @@ import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
 import '../akun/data/alamat_repository.dart';
+import '../notifikasi/data/notification_repository.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
@@ -403,9 +404,15 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-class _BellButton extends StatelessWidget {
+class _BellButton extends ConsumerWidget {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Badge cuma muncul kalau API sukses balikin count > 0. Loading / error /
+    // 0 → badge HIDDEN (no fake indicator).
+    final unread = ref.watch(unreadCountProvider).maybeWhen(
+          data: (n) => n,
+          orElse: () => 0,
+        );
     return Material(
       color: Colors.white.withValues(alpha: 0.1),
       borderRadius: BorderRadius.circular(12),
@@ -424,10 +431,45 @@ class _BellButton extends StatelessWidget {
                 color: Colors.white,
                 size: 22,
               ),
-              // Dot indicator dihapus sampai ada API unread count.
-              // Sebelumnya hardcoded selalu nyala = misleading user.
+              if (unread > 0)
+                Positioned(
+                  top: 6,
+                  right: 4,
+                  child: _UnreadBadge(count: unread),
+                ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Badge merah-gold di pojok kanan-atas ikon bell. Tampilin angka real
+/// sampai 9, lewat itu jadi "9+".
+class _UnreadBadge extends StatelessWidget {
+  final int count;
+  const _UnreadBadge({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = count > 9 ? '9+' : '$count';
+    return Container(
+      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: AppColors.gold,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.navy, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: AppColors.navyDark,
+          fontSize: 9,
+          fontWeight: FontWeight.w900,
+          height: 1,
         ),
       ),
     );

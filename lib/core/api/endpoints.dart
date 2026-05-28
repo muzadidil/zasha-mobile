@@ -26,6 +26,15 @@ class ApiEndpoints {
   // GET /v1/home → { mitra_aktif, total_terdaftar, orderan_terbaru: [...] }
   static const String home = '/v1/home';
 
+  // Notifikasi pelanggan (Layer 1 backend). Pagination 20/page.
+  static const String pelangganNotifications = '/v1/pelanggan/notifications';
+  static String pelangganNotificationMarkRead(int id) =>
+      '/v1/pelanggan/notifications/$id/read';
+  static const String pelangganNotificationsReadAll =
+      '/v1/pelanggan/notifications/read-all';
+  static const String pelangganNotificationsUnreadCount =
+      '/v1/pelanggan/notifications/unread-count';
+
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';
 

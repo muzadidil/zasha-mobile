@@ -1,126 +1,188 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
+import 'data/notification_repository.dart';
+import 'domain/notification.dart';
 
-enum _NotifType { orderTaken, status, sistem, promo }
+/// Tag visual untuk styling tile — di-derive dari `NotifItem.type` (string
+/// backend). Bukan domain — cuma UI hint.
+enum _NotifVisual { orderTaken, status, sistem, promo }
 
-class _NotifItem {
-  final _NotifType type;
-  final String title;
-  final String body;
-  final String time;
-  final bool unread;
-  final String? route;
-
-  const _NotifItem({
-    required this.type,
-    required this.title,
-    required this.body,
-    required this.time,
-    this.unread = false,
-    this.route,
-  });
+_NotifVisual _visualFromType(String type) {
+  switch (type.toLowerCase()) {
+    case 'order_taken':
+    case 'order_matched':
+    case 'bidding_taken':
+      return _NotifVisual.orderTaken;
+    case 'order_done':
+    case 'order_selesai':
+    case 'status':
+    case 'status_changed':
+      return _NotifVisual.status;
+    case 'promo':
+      return _NotifVisual.promo;
+    case 'sistem':
+    case 'system':
+    default:
+      return _NotifVisual.sistem;
+  }
 }
 
-class NotifikasiScreen extends StatefulWidget {
+String _formatRelativeTime(DateTime t) {
+  final diff = DateTime.now().difference(t);
+  if (diff.inMinutes < 1) return 'Baru saja';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+  if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+  if (diff.inDays < 7) return '${diff.inDays} hari lalu';
+  return '${(diff.inDays / 7).floor()} minggu lalu';
+}
+
+class NotifikasiScreen extends ConsumerStatefulWidget {
   const NotifikasiScreen({super.key});
 
   @override
-  State<NotifikasiScreen> createState() => _NotifikasiScreenState();
+  ConsumerState<NotifikasiScreen> createState() => _NotifikasiScreenState();
 }
 
-class _NotifikasiScreenState extends State<NotifikasiScreen> {
-  // Backend belum punya endpoint /v1/pelanggan/notifications. Untuk
-  // sementara list selalu kosong → _EmptyNotif tampil. Jangan hardcode
-  // contoh notif (sebelumnya 4 dummy "Pak Joko / Mas Anto" yang nyasar
-  // ke /order-detail mock screen).
-  List<_NotifItem> _items = const [];
+class _NotifikasiScreenState extends ConsumerState<NotifikasiScreen> {
+  bool _markingAll = false;
 
-  @override
-  void initState() {
-    super.initState();
+  Future<void> _onTapItem(NotifItem item) async {
+    if (item.read) return;
+    try {
+      await ref.read(notificationsRepositoryProvider).markRead(item.id);
+      if (!mounted) return;
+      ref.invalidate(notificationsListProvider);
+      ref.invalidate(unreadCountProvider);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
-  int get _unreadCount => _items.where((n) => n.unread).length;
+  Future<void> _markAllRead() async {
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
+    try {
+      await ref.read(notificationsRepositoryProvider).markAllRead();
+      if (!mounted) return;
+      ref.invalidate(notificationsListProvider);
+      ref.invalidate(unreadCountProvider);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
+    }
+  }
 
-  void _markAllRead() {
-    setState(() {
-      _items = [
-        for (final n in _items)
-          _NotifItem(
-            type: n.type,
-            title: n.title,
-            body: n.body,
-            time: n.time,
-            unread: false,
-            route: n.route,
-          ),
-      ];
-    });
+  Future<void> _onRefresh() async {
+    ref.invalidate(notificationsListProvider);
+    ref.invalidate(unreadCountProvider);
+    // Tunggu fetch baru selesai supaya RefreshIndicator gak nutup prematurely.
+    await ref.read(notificationsListProvider.future);
   }
 
   @override
   Widget build(BuildContext context) {
+    final asyncList = ref.watch(notificationsListProvider);
+    final asyncUnread = ref.watch(unreadCountProvider);
+
+    final unread = asyncUnread.maybeWhen(data: (n) => n, orElse: () => 0);
+    final subtitle = unread > 0
+        ? '$unread notifikasi belum dibaca'
+        : 'Semua sudah dibaca';
+
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
         children: [
           ScreenHeader(
             title: 'Notifikasi',
-            subtitle: _unreadCount > 0
-                ? '$_unreadCount notifikasi belum dibaca'
-                : 'Semua sudah dibaca',
-            trailing: _unreadCount > 0
+            subtitle: subtitle,
+            trailing: unread > 0
                 ? Material(
                     color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                     child: InkWell(
-                      onTap: _markAllRead,
+                      onTap: _markingAll ? null : _markAllRead,
                       borderRadius: BorderRadius.circular(10),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 8),
-                        child: Text(
-                          'Tandai dibaca',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                        child: _markingAll
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Tandai dibaca',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                       ),
                     ),
                   )
                 : null,
           ),
           Expanded(
-            child: _items.isEmpty
-                ? const _EmptyNotif()
-                : ListView.separated(
+            child: RefreshIndicator(
+              onRefresh: _onRefresh,
+              child: asyncList.when(
+                loading: () => const _NotifListSkeleton(),
+                error: (e, _) => _NotifListError(
+                  message: e is ApiException
+                      ? e.message
+                      : 'Gagal memuat notifikasi.',
+                  onRetry: () => ref.invalidate(notificationsListProvider),
+                ),
+                data: (items) {
+                  if (items.isEmpty) {
+                    // RefreshIndicator butuh scrollable supaya bisa di-swipe
+                    // walaupun lagi empty.
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 80),
+                        _EmptyNotif(),
+                      ],
+                    );
+                  }
+                  return ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    itemCount: _items.length,
+                    itemCount: items.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, i) => _NotifTile(
-                      item: _items[i],
-                      onTap: () {
-                        setState(() {
-                          _items[i] = _NotifItem(
-                            type: _items[i].type,
-                            title: _items[i].title,
-                            body: _items[i].body,
-                            time: _items[i].time,
-                            unread: false,
-                            route: _items[i].route,
-                          );
-                        });
-                        if (_items[i].route != null) {
-                          context.go(_items[i].route!);
-                        }
-                      },
+                      item: items[i],
+                      onTap: () => _onTapItem(items[i]),
                     ),
-                  ),
+                  );
+                },
+              ),
+            ),
           ),
           const BottomNav(activeIndex: 2),
         ],
@@ -130,32 +192,32 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
 }
 
 class _NotifTile extends StatelessWidget {
-  final _NotifItem item;
+  final NotifItem item;
   final VoidCallback onTap;
 
   const _NotifTile({required this.item, required this.onTap});
 
   ({IconData icon, Color bg, Color fg}) get _iconStyle {
-    switch (item.type) {
-      case _NotifType.orderTaken:
+    switch (_visualFromType(item.type)) {
+      case _NotifVisual.orderTaken:
         return (
           icon: Icons.handshake_rounded,
           bg: AppColors.info.withValues(alpha: 0.15),
           fg: AppColors.info,
         );
-      case _NotifType.status:
+      case _NotifVisual.status:
         return (
           icon: Icons.check_circle_rounded,
           bg: AppColors.success.withValues(alpha: 0.15),
           fg: AppColors.success,
         );
-      case _NotifType.sistem:
+      case _NotifVisual.sistem:
         return (
           icon: Icons.info_outline_rounded,
           bg: AppColors.navy.withValues(alpha: 0.1),
           fg: AppColors.navy,
         );
-      case _NotifType.promo:
+      case _NotifVisual.promo:
         return (
           icon: Icons.local_offer_rounded,
           bg: AppColors.gold.withValues(alpha: 0.2),
@@ -167,8 +229,13 @@ class _NotifTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = _iconStyle;
+    final unread = !item.read;
+    final title = item.title?.trim().isNotEmpty == true
+        ? item.title!
+        : '(Tanpa judul)';
+    final body = item.body?.trim().isNotEmpty == true ? item.body! : null;
     return Material(
-      color: item.unread
+      color: unread
           ? AppColors.gold.withValues(alpha: 0.06)
           : Colors.white,
       borderRadius: BorderRadius.circular(14),
@@ -180,7 +247,7 @@ class _NotifTile extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: item.unread
+              color: unread
                   ? AppColors.gold.withValues(alpha: 0.3)
                   : AppColors.slate200,
             ),
@@ -207,7 +274,7 @@ class _NotifTile extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            item.title,
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -217,7 +284,7 @@ class _NotifTile extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (item.unread)
+                        if (unread)
                           Container(
                             width: 8,
                             height: 8,
@@ -229,20 +296,22 @@ class _NotifTile extends StatelessWidget {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.slate600,
-                        height: 1.4,
+                    if (body != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        body,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.slate600,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 6),
                     Text(
-                      item.time,
+                      _formatRelativeTime(item.createdAt),
                       style: const TextStyle(
                         fontSize: 10,
                         color: AppColors.slate400,
@@ -256,6 +325,83 @@ class _NotifTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _NotifListSkeleton extends StatelessWidget {
+  const _NotifListSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      itemCount: 5,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, _) => Container(
+        height: 76,
+        decoration: BoxDecoration(
+          color: AppColors.slate50,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.slate200),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotifListError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _NotifListError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.danger.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(14),
+            border:
+                Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.error_outline,
+                  color: AppColors.danger, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.slate800,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: onRetry,
+                child: const Text(
+                  'Coba lagi',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
