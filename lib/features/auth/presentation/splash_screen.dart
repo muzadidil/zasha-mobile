@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +20,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late Animation<double> _logoScale;
   late Animation<double> _textFade;
   late Animation<Offset> _textSlide;
-  Timer? _navTimer;
+  bool _navTriggered = false;
 
   @override
   void initState() {
@@ -52,12 +51,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       curve: Curves.easeOut,
     ));
 
+    _logoController.addStatusListener((status) {
+      if (status == AnimationStatus.completed && !_navTriggered) {
+        _navTriggered = true;
+        _resolveNextRoute();
+      }
+    });
+
     _logoController.forward();
     Future.delayed(const Duration(milliseconds: 250), () {
       if (mounted) _textController.forward();
     });
-
-    _navTimer = Timer(const Duration(seconds: 2), _resolveNextRoute);
   }
 
   /// Setelah 2 detik animasi splash:
@@ -97,7 +101,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   void dispose() {
-    _navTimer?.cancel();
     _logoController.dispose();
     _textController.dispose();
     super.dispose();
