@@ -7,13 +7,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
-import '../akun/profile_provider.dart';
+import '../akun/data/alamat_repository.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
@@ -78,17 +80,33 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   final String _metodeBayar = 'cash';
   bool _submitting = false;
 
+  // ── Map header display state ────────────────────────────────────────
+  // Cuma untuk visual context — TIDAK mengubah _resolveLatLng() yang
+  // dipanggil di submit path. Map track koord yang sama yang bakal
+  // dikirim ke backend (default Gresik kalau saved, GPS kalau gps).
+  final MapController _mapController = MapController();
+  double? _displayLat;
+  double? _displayLng;
+  bool _resolvingDisplay = false;
+  // Counter buat invalidate response stale kalau user toggle cepet.
+  int _displayTicket = 0;
+
   int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
 
-  // Default koordinat Gresik (alun-alun) — fallback saat mode alamat 'saved'
-  // atau geolocator gagal. TODO: ambil dari SavedAlamat kalau sudah simpan lat/lng.
+  // Fallback koordinat Gresik — DIPAKAI HANYA untuk mode 'gps' saat
+  // permission denied / timeout. Untuk mode 'saved', tidak ada fallback —
+  // wajib pakai koord dari alamat tersimpan (lihat _savedAlamatCoord).
   static const double _defaultLat = -7.1556;
   static const double _defaultLng = 112.6531;
 
   int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
 
-  SavedAlamat? get _savedAlamat {
-    final list = ref.read(profileProvider).alamatList;
+  /// Alamat default pelanggan dari API (bukan in-memory legacy). Null kalau
+  /// pelanggan belum punya alamat tersimpan atau provider belum loaded.
+  /// Pakai `ref.watch` supaya UI rebuild kalau user nambah/hapus alamat
+  /// dari layar Profil → balik ke form.
+  AlamatPelanggan? get _savedAlamatDefault {
+    final list = ref.watch(alamatsProvider).value?.alamats ?? const [];
     if (list.isEmpty) return null;
     return list.firstWhere(
       (a) => a.isDefault,
@@ -96,9 +114,28 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  String get _savedAlamatLabel => _savedAlamat?.label ?? 'Belum ada';
+  /// Koord dari alamat default. Null kalau:
+  /// - belum ada alamat tersimpan, ATAU
+  /// - ada alamat tapi lokasi_lat/lng-nya null (alamat lama sebelum map
+  ///   picker — pelanggan harus edit ulang via Profil).
+  ({double lat, double lng})? get _savedAlamatCoord {
+    final a = _savedAlamatDefault;
+    if (a == null) return null;
+    final lat = a.lokasiLat;
+    final lng = a.lokasiLng;
+    if (lat == null || lng == null) return null;
+    return (lat: lat, lng: lng);
+  }
+
+  /// True kalau mode 'saved' tapi gak ada coord valid → submit harus
+  /// di-block. Untuk mode 'gps' selalu true (GPS path punya fallback
+  /// sendiri).
+  bool get _savedAlamatMissingCoord =>
+      _alamatMode == 'saved' && _savedAlamatCoord == null;
+
+  String get _savedAlamatLabel => _savedAlamatDefault?.label ?? 'Belum ada';
   String get _savedAlamatDetail =>
-      _savedAlamat?.detail ?? 'Tambahkan alamat dulu di menu Akun';
+      _savedAlamatDefault?.alamat ?? 'Tambahkan alamat dulu di menu Profil';
 
   @override
   void initState() {
@@ -106,6 +143,50 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     _tabelRows.add(_TabelRow());
     // _selectedCategory akan di-set saat data dari kategoriListProvider tiba.
     // Lihat _ensureSelectedCategory() yang dipanggil dari build().
+    // Trigger resolve koord awal untuk map header — pakai postFrame supaya
+    // setState gak diluar build pass.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshDisplayCoord();
+    });
+  }
+
+  /// Resolve koord untuk visual map header. Pakai _resolveLatLng() yang
+  /// SAMA dengan submit path — single source of truth. Ticket counter
+  /// invalidate response yang udah stale (mis. user toggle cepet dari
+  /// GPS → saved sebelum GPS selesai).
+  Future<void> _refreshDisplayCoord() async {
+    final ticket = ++_displayTicket;
+    setState(() => _resolvingDisplay = true);
+    try {
+      final c = await _resolveLatLng();
+      if (!mounted || ticket != _displayTicket) return;
+      if (c == null) {
+        // mode 'saved' tapi gak ada alamat tersimpan valid → map empty
+        // state. Submit di-block lewat _isFormValid.
+        setState(() {
+          _displayLat = null;
+          _displayLng = null;
+          _resolvingDisplay = false;
+        });
+        return;
+      }
+      setState(() {
+        _displayLat = c.lat;
+        _displayLng = c.lng;
+        _resolvingDisplay = false;
+      });
+      _mapController.move(LatLng(c.lat, c.lng), 16);
+    } catch (_) {
+      if (!mounted || ticket != _displayTicket) return;
+      setState(() => _resolvingDisplay = false);
+    }
+  }
+
+  /// Wrapper buat toggle alamat — pertahankan setState mode + trigger
+  /// refresh map. Toggle behavior asli (switch mode) gak berubah.
+  void _onAlamatModeChanged(String mode) {
+    setState(() => _alamatMode = mode);
+    _refreshDisplayCoord();
   }
 
   // Resolve kategori awal dari list API. Cocokkan dengan initialKategoriId
@@ -143,11 +224,18 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     for (final r in _tabelRows) {
       r.dispose();
     }
+    _mapController.dispose();
     super.dispose();
   }
 
-  bool get _isFormValid =>
-      _selectedCategory != null && _budget >= _budgetMin;
+  bool get _isFormValid {
+    if (_selectedCategory == null) return false;
+    if (_budget < _budgetMin) return false;
+    // Saat mode 'saved', alamat tersimpan WAJIB punya lat/lng. Tidak ada
+    // fallback Gresik — backend harus dapat koord beneran.
+    if (_savedAlamatMissingCoord) return false;
+    return true;
+  }
 
   String get _alamatLabel => _alamatMode == 'gps'
       ? 'Lokasi saat ini (GPS)'
@@ -190,9 +278,16 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     }
   }
 
-  Future<({double lat, double lng})> _resolveLatLng() async {
+  /// Single source of truth untuk koord submit + display.
+  ///
+  /// - mode 'saved' → koord dari alamat default pelanggan. Null kalau
+  ///   belum ada alamat tersimpan / lat/lng-nya null (TIDAK fallback ke
+  ///   Gresik — submit harus di-block lewat `_isFormValid`).
+  /// - mode 'gps'   → posisi GPS sekarang. Fallback ke Gresik default
+  ///   kalau permission denied / timeout (perilaku lama dipertahankan).
+  Future<({double lat, double lng})?> _resolveLatLng() async {
     if (_alamatMode != 'gps') {
-      return (lat: _defaultLat, lng: _defaultLng);
+      return _savedAlamatCoord;
     }
     try {
       var perm = await Geolocator.checkPermission();
@@ -234,6 +329,24 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
     try {
       final coord = await _resolveLatLng();
+      if (coord == null) {
+        // Defensive — _isFormValid harusnya udah block submit, tapi kalau
+        // race (mis. alamat dihapus dari layar lain) tetap di-handle.
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Tambahkan alamat di Profil dulu'),
+            backgroundColor: AppColors.danger,
+            action: SnackBarAction(
+              label: 'Ke Profil',
+              textColor: Colors.white,
+              onPressed: () => context.push('/akun/alamat'),
+            ),
+          ),
+        );
+        return;
+      }
       final order = await ref.read(biddingRepositoryProvider).createOrder(
             kategoriId: _selectedCategory!.id,
             deskripsi: _descController.text.trim().isEmpty
@@ -312,21 +425,20 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildHeader(),
-                    Transform.translate(
-                      offset: const Offset(0, -28),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Column(
-                          children: [
-                            _buildKategoriCard(cat, list),
-                            const SizedBox(height: 14),
-                            _buildAlamatCard(),
-                            const SizedBox(height: 14),
-                            _buildBudgetCard(),
-                            const SizedBox(height: 14),
-                            _buildDeskripsiCard(),
-                          ],
-                        ),
+                    _buildMapHeader(),
+                    Padding(
+                      padding:
+                          const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: Column(
+                        children: [
+                          _buildKategoriCard(cat, list),
+                          const SizedBox(height: 14),
+                          _buildAlamatCard(),
+                          const SizedBox(height: 14),
+                          _buildBudgetCard(),
+                          const SizedBox(height: 14),
+                          _buildDeskripsiCard(),
+                        ],
                       ),
                     ),
                   ],
@@ -397,6 +509,154 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
+  // ── Map header ──────────────────────────────────────────────────────────
+  // Visual context aja — read-only (gak bisa pan/zoom). Pin statis di tengah
+  // mark koord yang bakal di-submit. Track _alamatMode lewat _displayLat/Lng
+  // yang di-refresh saat toggle berubah. OSM tile (no Google Maps SDK key).
+  Widget _buildMapHeader() {
+    final h = MediaQuery.of(context).size.height * 0.37;
+    final hasCoord = _displayLat != null && _displayLng != null;
+    return SizedBox(
+      height: h,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          if (hasCoord)
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: LatLng(_displayLat!, _displayLng!),
+                initialZoom: 16,
+                minZoom: 4,
+                maxZoom: 19,
+                interactionOptions:
+                    const InteractionOptions(flags: InteractiveFlag.none),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'online.zasha.zasha_mobile',
+                  maxNativeZoom: 19,
+                  tileProvider: NetworkTileProvider(),
+                ),
+              ],
+            )
+          else
+            Container(color: AppColors.slate200),
+
+          // Static pin di tengah — offset 48px supaya ujung pin yang mark
+          // posisi (sama pola dgn map_picker_screen).
+          if (hasCoord)
+            IgnorePointer(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 48),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.location_pin,
+                        size: 44,
+                        color: AppColors.danger,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Loading overlay saat _resolveLatLng() lagi jalan (mis. GPS
+          // first-time fetch). Cuma muncul kalau belum punya coord sama
+          // sekali — biar gak nge-flicker tiap toggle.
+          if (_resolvingDisplay && !hasCoord)
+            Container(
+              color: AppColors.slate200,
+              alignment: Alignment.center,
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: AppColors.navy),
+                  SizedBox(height: 10),
+                  Text(
+                    'Mendeteksi lokasi…',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.slate600,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // Empty state — lokasi belum siap & gak lagi loading.
+          if (!hasCoord && !_resolvingDisplay)
+            Container(
+              color: AppColors.slate200,
+              alignment: Alignment.center,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.map_outlined,
+                        size: 36, color: AppColors.slate600),
+                    SizedBox(height: 8),
+                    Text(
+                      'Pilih alamat di Profil dulu ↓',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.slate800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Attribution OSM (TOS wajib).
+          Positioned(
+            left: 8,
+            bottom: 8,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                '© OpenStreetMap contributors',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.slate800,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── Card: Kategori ──────────────────────────────────────────────────────
   Widget _buildKategoriCard(Kategori cat, List<Kategori> all) {
     return _card(
@@ -456,6 +716,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   // ── Card: Alamat ────────────────────────────────────────────────────────
   Widget _buildAlamatCard() {
+    final showWarning = _savedAlamatMissingCoord;
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -478,7 +739,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   icon: Icons.location_on_outlined,
                   title: 'Alamat tersimpan',
                   subtitle: _savedAlamatLabel,
-                  onTap: () => setState(() => _alamatMode = 'saved'),
+                  onTap: () => _onAlamatModeChanged('saved'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -488,10 +749,65 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   icon: Icons.gps_fixed,
                   title: 'Lokasi saat ini',
                   subtitle: 'GPS aktif',
-                  onTap: () => setState(() => _alamatMode = 'gps'),
+                  onTap: () => _onAlamatModeChanged('gps'),
                 ),
               ),
             ],
+          ),
+          if (showWarning) ...[
+            const SizedBox(height: 10),
+            _buildAlamatWarning(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Inline warning saat saved-mode tapi gak ada alamat tersimpan dgn
+  /// koord valid. Submit auto-disabled lewat _isFormValid; warning ini
+  /// kasih CTA ke layar Profil supaya user tau cara fix-nya.
+  Widget _buildAlamatWarning() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.danger.withValues(alpha: 0.08),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.3)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline,
+              color: AppColors.danger, size: 18),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Tambahkan alamat dulu di Profil — pilih lokasi di peta.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.danger,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => context.push('/akun/alamat'),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.danger,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Ke Profil',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
           ),
         ],
       ),
