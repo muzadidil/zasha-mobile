@@ -32,41 +32,15 @@ class NotifikasiScreen extends StatefulWidget {
 }
 
 class _NotifikasiScreenState extends State<NotifikasiScreen> {
-  late List<_NotifItem> _items;
+  // Backend belum punya endpoint /v1/pelanggan/notifications. Untuk
+  // sementara list selalu kosong → _EmptyNotif tampil. Jangan hardcode
+  // contoh notif (sebelumnya 4 dummy "Pak Joko / Mas Anto" yang nyasar
+  // ke /order-detail mock screen).
+  List<_NotifItem> _items = const [];
 
   @override
   void initState() {
     super.initState();
-    _items = const [
-      _NotifItem(
-        type: _NotifType.orderTaken,
-        title: 'Pak Joko ambil ordermu',
-        body: 'Servis AC bocor · 1.2 km dari kamu',
-        time: 'Baru saja',
-        unread: true,
-        route: '/order-detail',
-      ),
-      _NotifItem(
-        type: _NotifType.status,
-        title: 'Order selesai',
-        body: 'Beri rating untuk Mas Anto biar Zasha lain tahu',
-        time: '2 jam lalu',
-        unread: true,
-        route: '/order-detail',
-      ),
-      _NotifItem(
-        type: _NotifType.promo,
-        title: 'Promo akhir pekan',
-        body: 'Posting jastip dapat prioritas Zasha 2x lebih cepat',
-        time: 'Kemarin',
-      ),
-      _NotifItem(
-        type: _NotifType.sistem,
-        title: 'Selamat datang di Zasha 🎉',
-        body: 'Coba posting order pertamamu — Zasha terdekat siap bantu',
-        time: '1 hari lalu',
-      ),
-    ];
   }
 
   int get _unreadCount => _items.where((n) => n.unread).length;

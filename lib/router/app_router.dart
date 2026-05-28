@@ -17,8 +17,6 @@ import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/form_order_screen.dart';
-import '../features/pelanggan/order/order_detail_screen.dart';
-import '../features/pelanggan/order/submitting_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -46,14 +44,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => FormOrderScreen(
           initialKategoriId: state.uri.queryParameters['kategori'],
         ),
-      ),
-      GoRoute(
-        path: '/submitting',
-        builder: (context, state) => const SubmittingScreen(),
-      ),
-      GoRoute(
-        path: '/order-detail',
-        builder: (context, state) => const OrderDetailScreen(),
       ),
       GoRoute(
         path: '/category-picker',

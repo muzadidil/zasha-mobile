@@ -293,49 +293,10 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
           Navigator.of(sheetCtx).pop();
           context.push('/lapor/abuse');
         },
-        onHapus: card.status == OrderCardStatus.selesai ||
-                card.status == OrderCardStatus.dibatalkan
-            ? () async {
-                Navigator.of(sheetCtx).pop();
-                await _confirmHapus(card);
-              }
-            : null,
-      ),
-    );
-  }
-
-  Future<void> _confirmHapus(OrderCardData order) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Hapus dari riwayat?'),
-        content: Text(
-          'Order "${order.judul}" akan dihapus dari riwayatmu. Data order tetap ada di sistem.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dCtx).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(dCtx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    // Phase 1: backend endpoint hapus riwayat belum ada — biarkan dummy
-    // snackbar sesuai instruksi.
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Order ${order.id} dihapus dari riwayat'),
-        behavior: SnackBarBehavior.floating,
+        // onHapus disable total: backend endpoint hapus riwayat belum ada,
+        // dulu cuma snackbar dummy. _ActionSheet bakal hide tombol kalau
+        // callback null.
+        onHapus: null,
       ),
     );
   }

@@ -7,6 +7,7 @@ import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
+import '../akun/data/alamat_repository.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
@@ -341,18 +342,8 @@ class _BellButton extends StatelessWidget {
                 color: Colors.white,
                 size: 22,
               ),
-              Positioned(
-                right: 10,
-                top: 10,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: AppColors.gold,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
+              // Dot indicator dihapus sampai ada API unread count.
+              // Sebelumnya hardcoded selalu nyala = misleading user.
             ],
           ),
         ),
@@ -361,11 +352,26 @@ class _BellButton extends StatelessWidget {
   }
 }
 
-class _LocationPill extends StatelessWidget {
+class _LocationPill extends ConsumerWidget {
   const _LocationPill();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Pill location ambil label dari alamat default user. Kalau belum ada
+    // alamat tersimpan (atau lagi loading/error), tampil "Set lokasi" yang
+    // tap-nya tetap ke /akun/alamat supaya user bisa tambah.
+    final asyncAlamats = ref.watch(alamatsProvider);
+    final label = asyncAlamats.maybeWhen(
+      data: (res) {
+        if (res.alamats.isEmpty) return 'Set lokasi';
+        final defaults = res.alamats.where((a) => a.isDefault);
+        final pick = defaults.isNotEmpty ? defaults.first : res.alamats.first;
+        final l = pick.label.trim();
+        return l.isEmpty ? 'Set lokasi' : l;
+      },
+      orElse: () => 'Set lokasi',
+    );
+
     return Material(
       color: Colors.white.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(100),
@@ -384,7 +390,7 @@ class _LocationPill extends StatelessWidget {
               const Icon(Icons.place, color: AppColors.gold, size: 16),
               const SizedBox(width: 6),
               Text(
-                'Krajan, Karangsono',
+                label,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.85),
                   fontSize: 13,
