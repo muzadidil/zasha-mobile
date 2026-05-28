@@ -21,8 +21,6 @@ import '../features/pelanggan/order/form_order_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
 import '../features/pelanggan/order/submitting_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
-// TEMP — diganti trigger di tahap 2.
-import '../features/pelanggan/tutorial/onboarding_tutorial.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -111,13 +109,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/bantuan/cs',
         builder: (context, state) => const KontakCsScreen(),
-      ),
-      // TEMP — diganti trigger di tahap 2.
-      GoRoute(
-        path: '/tutorial',
-        builder: (context, state) => OnboardingTutorial(
-          onFinish: () => context.go('/home'),
-        ),
       ),
       // Laporan
       GoRoute(
