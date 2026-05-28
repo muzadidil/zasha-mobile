@@ -65,7 +65,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   /// Setelah 2 detik animasi splash:
-  /// - no token → /onboarding
+  /// - no token → /login (login screen punya link ke /register)
   /// - token ada → fetch /v1/pelanggan/profile untuk hydrate authProvider
   ///   - sukses → /home (user terisi, dashboard gak tampil "Pelanggan")
   ///   - 401 (token invalid/expired) → logout + /login
@@ -77,7 +77,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final token = await AuthStorage.getToken();
     if (!mounted) return;
     if (token == null || token.isEmpty) {
-      context.go('/onboarding');
+      context.go('/login');
       return;
     }
     try {
