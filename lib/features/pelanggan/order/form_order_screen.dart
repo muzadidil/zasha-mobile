@@ -19,6 +19,7 @@ import '../akun/data/alamat_repository.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
+import 'data/route_repository.dart';
 import 'domain/bidding_order.dart';
 import 'domain/order_offer.dart';
 
@@ -2558,6 +2559,20 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
   final MapController _trackingMapController = MapController();
   bool _trackingFitDone = false;
 
+  // ── Garis rute OSRM ─────────────────────────────────────────────────
+  // Polyline biru ngikutin jalan dari mitra → pelanggan. Recalc di-throttle
+  // (>=100m pergerakan ATAU >=20s) supaya gak spam OSRM public demo.
+  // Kalau OSRM gagal/timeout, _routePoints null → fallback garis lurus
+  // tipis (lihat _buildTrackingMap).
+  List<LatLng>? _routePoints;
+  LatLng? _lastRouteFrom;
+  DateTime? _lastRouteAt;
+  bool _routeFetching = false;
+  bool _routeFitDone = false;
+  static const double _routeRecalcMinMeters = 100;
+  static const Duration _routeRecalcMinInterval = Duration(seconds: 20);
+  static const Distance _distance = Distance();
+
   @override
   void initState() {
     super.initState();
@@ -2568,9 +2583,11 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
       _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
     }
     // Kalau order pertama datang udah ada mitra_location (mis. user balik
-    // ke screen setelah background), fit setelah frame pertama.
+    // ke screen setelah background), fit setelah frame pertama + trigger
+    // route fetch.
     if (_order.mitraLocation != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
+      _maybeUpdateRoute();
     }
   }
 
@@ -2596,12 +2613,73 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
           !_trackingFitDone) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
       }
+      // Trigger throttled route recalc kalau mitra_location ada.
+      if (res.order.mitraLocation != null) {
+        _maybeUpdateRoute();
+      }
       if (res.order.isFinal) {
         _pollTimer?.cancel();
       }
     } catch (_) {
       // Telan error transient — polling lanjut iterasi berikutnya.
     }
+  }
+
+  /// Recalc rute kalau:
+  /// - belum pernah dihitung, ATAU
+  /// - mitra pindah >= 100m dari posisi route terakhir, ATAU
+  /// - sudah >= 20 detik sejak recalc terakhir.
+  /// HEMAT OSRM call (public demo punya rate-limit implisit).
+  Future<void> _maybeUpdateRoute() async {
+    if (_routeFetching) return;
+    final loc = _order.mitraLocation;
+    if (loc == null) return;
+    final mitraNow = LatLng(loc.lat, loc.lng);
+    final pelangganPoint = LatLng(_order.lokasiLat, _order.lokasiLng);
+
+    final lastFrom = _lastRouteFrom;
+    final lastAt = _lastRouteAt;
+    if (lastFrom != null && lastAt != null) {
+      final moved = _distance.as(LengthUnit.Meter, lastFrom, mitraNow);
+      final elapsed = DateTime.now().difference(lastAt);
+      if (moved < _routeRecalcMinMeters &&
+          elapsed < _routeRecalcMinInterval) {
+        return;
+      }
+    }
+
+    _routeFetching = true;
+    final points = await ref
+        .read(routeRepositoryProvider)
+        .getRoute(mitraNow, pelangganPoint);
+    if (!mounted) {
+      _routeFetching = false;
+      return;
+    }
+    setState(() {
+      _routePoints = points;
+      _lastRouteFrom = mitraNow;
+      _lastRouteAt = DateTime.now();
+      _routeFetching = false;
+    });
+    // First time route datang → refit bounds biar seluruh polyline keliatan.
+    if (points != null && !_routeFitDone) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitRouteBounds());
+    }
+  }
+
+  void _fitRouteBounds() {
+    if (!mounted) return;
+    final points = _routePoints;
+    if (points == null || points.isEmpty) return;
+    final bounds = LatLngBounds.fromPoints(points);
+    _trackingMapController.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.all(48),
+      ),
+    );
+    _routeFitDone = true;
   }
 
   void _fitTrackingBounds() {
@@ -3002,6 +3080,34 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
                   maxNativeZoom: 19,
                   tileProvider: NetworkTileProvider(),
                 ),
+                // Garis rute OSRM. Kalau ada → polyline biru ngikutin jalan.
+                // Kalau OSRM gagal/null tapi mitra ada → fallback garis lurus
+                // tipis (low opacity) biar ada hint arah.
+                if (_routePoints != null && _routePoints!.length >= 2)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: _routePoints!,
+                        strokeWidth: 5,
+                        color: const Color(0xFF2A6FDB),
+                        borderStrokeWidth: 1,
+                        borderColor: Colors.white,
+                      ),
+                    ],
+                  )
+                else if (mitraLoc != null)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: [
+                          LatLng(mitraLoc.lat, mitraLoc.lng),
+                          pelangganPoint,
+                        ],
+                        strokeWidth: 2,
+                        color: const Color(0xFF2A6FDB).withValues(alpha: 0.45),
+                      ),
+                    ],
+                  ),
                 MarkerLayer(
                   markers: [
                     // Marker pelanggan (lokasi order).
