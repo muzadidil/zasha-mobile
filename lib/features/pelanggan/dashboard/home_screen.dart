@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,13 +20,6 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authProvider).user;
-    final profile = ref.watch(profileProvider);
-    final nama = profile.namaOverride ?? user?.nama ?? 'Pelanggan';
-    final avatarUrl = user?.avatarUrl;
-    final avatarLocalPath = profile.avatarPath;
-    final avatarLocalBytes = profile.avatarBytes;
-
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Stack(
@@ -35,12 +29,7 @@ class HomeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _HeroHeader(
-                  nama: nama,
-                  avatarUrl: avatarUrl,
-                  avatarLocalPath: avatarLocalPath,
-                  avatarLocalBytes: avatarLocalBytes,
-                ),
+                const _HeroHeader(),
                 Transform.translate(
                   offset: const Offset(0, -40),
                   child: const Padding(
@@ -85,21 +74,61 @@ class HomeScreen extends ConsumerWidget {
 // HERO HEADER
 // ============================================================
 
-class _HeroHeader extends StatelessWidget {
-  final String nama;
-  final String? avatarUrl;
-  final String? avatarLocalPath;
-  final Uint8List? avatarLocalBytes;
+/// Self-healing hero header.
+///
+/// Watches authProvider + profileProvider langsung. Kalau `state.user == null`
+/// (mis. splash hydrate fail silent → user masuk home tanpa data), header:
+/// 1. Tampil skeleton placeholder (gray circle + gray bar) untuk avatar+nama.
+/// 2. Trigger `hydrateFromServer()` SEKALI di post-frame.
+/// 3. Pas sukses → `state.user` ke-set → rebuild → render normal.
+/// 4. Pas gagal → flag `_hydrateAttempted=true` → fallback ke "Pelanggan"
+///    (perilaku sebelumnya). Tidak looping.
+///
+/// State retry adalah local untuk widget ini saja (max 1x per header mount).
+/// Tidak nyentuh AuthNotifier internal — cuma panggil method publik yang ada.
+class _HeroHeader extends ConsumerStatefulWidget {
+  const _HeroHeader();
 
-  const _HeroHeader({
-    required this.nama,
-    this.avatarUrl,
-    this.avatarLocalPath,
-    this.avatarLocalBytes,
-  });
+  @override
+  ConsumerState<_HeroHeader> createState() => _HeroHeaderState();
+}
+
+class _HeroHeaderState extends ConsumerState<_HeroHeader> {
+  bool _hydrateAttempted = false;
+  bool _hydrateInFlight = false;
+
+  void _triggerHydrateOnce() {
+    if (_hydrateInFlight || _hydrateAttempted) return;
+    _hydrateInFlight = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await ref.read(authProvider.notifier).hydrateFromServer();
+      } catch (_) {
+        // Telan — fallback render handles UI state.
+      }
+      if (!mounted) return;
+      setState(() {
+        _hydrateAttempted = true;
+        _hydrateInFlight = false;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(authProvider).user;
+    final profile = ref.watch(profileProvider);
+
+    // Skeleton hanya kalau user belum ter-hydrate & belum pernah dicoba.
+    // Kalau sudah dicoba dan tetap null → fallback ke "Pelanggan".
+    final isLoading = user == null && !_hydrateAttempted;
+    if (isLoading) {
+      _triggerHydrateOnce();
+    }
+
+    final nama = profile.namaOverride ?? user?.nama ?? 'Pelanggan';
+
     return Container(
       padding: const EdgeInsets.only(top: 52, left: 20, right: 20, bottom: 76),
       decoration: const BoxDecoration(
@@ -159,9 +188,10 @@ class _HeroHeader extends StatelessWidget {
             children: [
               _HeroTopRow(
                 nama: nama,
-                avatarUrl: avatarUrl,
-                avatarLocalPath: avatarLocalPath,
-                avatarLocalBytes: avatarLocalBytes,
+                avatarUrl: user?.avatarUrl,
+                avatarLocalPath: profile.avatarPath,
+                avatarLocalBytes: profile.avatarBytes,
+                isLoading: isLoading,
               ),
               const SizedBox(height: 16),
               const _LocationPill(),
@@ -182,12 +212,16 @@ class _HeroTopRow extends StatelessWidget {
   final String? avatarUrl;
   final String? avatarLocalPath;
   final Uint8List? avatarLocalBytes;
+  // Loading = hydrate /profile lagi jalan. Avatar+nama ganti placeholder
+  // gray. Bell + tap area tetap fungsional supaya user gak ke-block.
+  final bool isLoading;
 
   const _HeroTopRow({
     required this.nama,
     this.avatarUrl,
     this.avatarLocalPath,
     this.avatarLocalBytes,
+    this.isLoading = false,
   });
 
   @override
@@ -197,12 +231,14 @@ class _HeroTopRow extends StatelessWidget {
         GestureDetector(
           onTap: () => context.go('/akun'),
           behavior: HitTestBehavior.opaque,
-          child: _Avatar(
-            nama: nama,
-            url: avatarUrl,
-            localPath: avatarLocalPath,
-            localBytes: avatarLocalBytes,
-          ),
+          child: isLoading
+              ? const _AvatarSkeleton()
+              : _Avatar(
+                  nama: nama,
+                  url: avatarUrl,
+                  localPath: avatarLocalPath,
+                  localBytes: avatarLocalBytes,
+                ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -220,22 +256,55 @@ class _HeroTopRow extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                Text(
-                  '$nama 👋',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                if (isLoading)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    width: 140,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  )
+                else
+                  Text(
+                    '$nama 👋',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
         ),
         _BellButton(),
       ],
+    );
+  }
+}
+
+/// Placeholder bulat gray buat avatar selama hydrate. Sama ukuran +
+/// posisi sama _Avatar (44x44) biar layout gak loncat pas swap.
+class _AvatarSkeleton extends StatelessWidget {
+  const _AvatarSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withValues(alpha: 0.12),
+        border: Border.all(
+          color: AppColors.gold.withValues(alpha: 0.3),
+          width: 2,
+        ),
+      ),
     );
   }
 }
@@ -271,13 +340,26 @@ class _Avatar extends StatelessWidget {
       );
     }
     if (url != null && url!.isNotEmpty) {
-      return Image.network(
-        url!,
+      // CachedNetworkImage punya in-memory + disk cache (lewat
+      // flutter_cache_manager) + retry pas error transient — jauh lebih
+      // tahan flaky network dibanding Image.network bawaan, terutama
+      // di Flutter web yang sering re-fetch tiap rebuild.
+      return CachedNetworkImage(
+        imageUrl: url!,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _initialFallback(initial),
+        placeholder: (_, _) => _placeholderCircle(),
+        errorWidget: (_, _, _) => _initialFallback(initial),
       );
     }
     return _initialFallback(initial);
+  }
+
+  Widget _placeholderCircle() {
+    // Ring abu halus selama avatar di-download. Subtle, gak ngebut
+    // (animated spinner di-skip biar gak distracting di header).
+    return Container(
+      color: Colors.white.withValues(alpha: 0.08),
+    );
   }
 
   @override
