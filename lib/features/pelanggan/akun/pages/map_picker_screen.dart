@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../../core/errors/api_exception.dart';
+import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../theme/colors.dart';
 import '../data/places_repository.dart';
 
@@ -214,7 +215,7 @@ class _MapPickerScreenState extends ConsumerState<MapPickerScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _searching = false);
-      _showSnack('Gagal memuat detail lokasi: $e');
+      _showSnack(userFriendlyError(e));
     }
   }
 

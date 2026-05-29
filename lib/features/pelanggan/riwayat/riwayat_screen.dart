@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
@@ -218,9 +219,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
       setState(() => _loadingMore = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Gagal memuat halaman: ${e.toString().replaceFirst("Exception: ", "")}',
-          ),
+          content: Text(userFriendlyError(e)),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -278,7 +277,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
                   : _buildList(_orders!),
               error: (e, _) => _orders == null
                   ? _ErrorRiwayat(
-                      message: e.toString(),
+                      message: userFriendlyError(e),
                       onRetry: () => ref.invalidate(pelangganOrdersProvider),
                     )
                   : _buildList(_orders!),

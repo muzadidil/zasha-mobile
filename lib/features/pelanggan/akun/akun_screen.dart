@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../theme/colors.dart';
@@ -288,7 +289,7 @@ class AkunScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Gagal ambil foto: ${e.toString().split("\n").first}'),
+          content: Text(userFriendlyError(e)),
           behavior: SnackBarBehavior.floating,
         ),
       );

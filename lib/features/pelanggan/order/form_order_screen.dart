@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/alamat_repository.dart';
 import '../dashboard/categories.dart';
@@ -417,7 +418,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Terjadi kesalahan: $e'),
+          content: Text(userFriendlyError(e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -1788,7 +1789,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       if (!mounted) return;
       setState(() => _raisingHarga = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Gagal menaikkan harga: $e'),
+        content: Text(userFriendlyError(e)),
         backgroundColor: AppColors.danger,
       ));
     }
@@ -1821,7 +1822,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       if (!mounted) return;
       setState(() => _accepting = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Gagal menerima tawaran: $e'),
+        content: Text(userFriendlyError(e)),
         backgroundColor: AppColors.danger,
       ));
     }
@@ -2781,7 +2782,7 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
       if (!mounted) return;
       setState(() {
         _submittingRating = false;
-        _rateError = 'Gagal mengirim rating: $e';
+        _rateError = userFriendlyError(e);
       });
     }
   }

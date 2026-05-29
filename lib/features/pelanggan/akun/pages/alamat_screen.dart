@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/errors/api_exception.dart';
+import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
 import '../data/alamat_repository.dart';
@@ -40,7 +41,7 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
             child: asyncList.when(
               loading: () => const _LoadingAlamat(),
               error: (e, _) => _ErrorAlamat(
-                message: e.toString(),
+                message: userFriendlyError(e),
                 onRetry: () => ref.invalidate(alamatsProvider),
               ),
               data: (result) => _buildList(result),
@@ -148,7 +149,7 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
       _showSnack(e.message, isError: true);
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Gagal menambah alamat: $e', isError: true);
+      _showSnack(userFriendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _creating = false);
     }
@@ -180,7 +181,7 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
       _showSnack(e.message, isError: true);
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Gagal memperbarui alamat: $e', isError: true);
+      _showSnack(userFriendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _busyIds.remove(existing.id));
     }
@@ -200,7 +201,7 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
       _showSnack(e.message, isError: true);
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Gagal set default: $e', isError: true);
+      _showSnack(userFriendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _busyIds.remove(item.id));
     }
@@ -243,7 +244,7 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
       _showSnack(e.message, isError: true);
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Gagal menghapus alamat: $e', isError: true);
+      _showSnack(userFriendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _busyIds.remove(item.id));
     }
