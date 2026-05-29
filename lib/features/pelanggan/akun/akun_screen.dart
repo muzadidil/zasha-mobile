@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -372,15 +373,28 @@ class _ProfileHeader extends StatelessWidget {
       );
     }
     if (avatarUrl != null && avatarUrl!.isNotEmpty) {
-      return Image.network(
-        avatarUrl!,
+      // CachedNetworkImage: in-memory + disk cache (flutter_cache_manager),
+      // tahan flaky network di Flutter web. Sama pattern dengan header
+      // home (commit 3fc0e49).
+      return CachedNetworkImage(
+        imageUrl: avatarUrl!,
         width: 56,
         height: 56,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _initialText(),
+        placeholder: (_, _) => _placeholderTint(),
+        errorWidget: (_, _, _) => _initialText(),
       );
     }
     return _initialText();
+  }
+
+  Widget _placeholderTint() {
+    // Subtle navy soft selama avatar di-download. Match style header home.
+    return Container(
+      width: 56,
+      height: 56,
+      color: AppColors.navy.withValues(alpha: 0.06),
+    );
   }
 
   Widget _initialText() {
@@ -509,38 +523,6 @@ class _ProfileHeader extends StatelessWidget {
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.8),
                             fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.gold.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(100),
-                            border: Border.all(
-                              color: AppColors.gold.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.verified_rounded,
-                                color: AppColors.gold,
-                                size: 12,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'PELANGGAN VERIFIED',
-                                style: TextStyle(
-                                  color: AppColors.gold,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ],

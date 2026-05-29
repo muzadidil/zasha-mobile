@@ -9,7 +9,6 @@ class KontakCsScreen extends StatelessWidget {
 
   static const _waNumber = '0822-3245-8226';
   static const _email = 'cs@zasha.online';
-  static const _telepon = '(0341) 555-0123';
   static const _jamOps = 'Senin–Sabtu, 08.00–20.00 WIB';
 
   @override
@@ -86,16 +85,6 @@ class KontakCsScreen extends StatelessWidget {
                   onTap: () => _openEmail(context),
                   onLongPress: () => _copy(context, _email),
                 ),
-                const SizedBox(height: 10),
-                _ContactCard(
-                  icon: Icons.call_rounded,
-                  label: 'Telepon',
-                  value: _telepon,
-                  bg: AppColors.navy,
-                  cta: 'Telepon',
-                  onTap: () => _openDialer(context),
-                  onLongPress: () => _copy(context, _telepon),
-                ),
                 const SizedBox(height: 20),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -165,17 +154,6 @@ class KontakCsScreen extends StatelessWidget {
       uri,
       fallback: 'Tidak ada aplikasi email. Email disalin: $_email',
       copyOnFail: _email,
-    );
-  }
-
-  Future<void> _openDialer(BuildContext context) async {
-    final digits = _telepon.replaceAll(RegExp(r'[^\d+]'), '');
-    final uri = Uri(scheme: 'tel', path: digits);
-    await _launchOrFallback(
-      context,
-      uri,
-      fallback: 'Tidak bisa membuka dialer. Nomor disalin: $_telepon',
-      copyOnFail: _telepon,
     );
   }
 
