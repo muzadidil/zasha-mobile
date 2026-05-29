@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/errors/api_exception.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/auth_models.dart';
@@ -8,25 +9,51 @@ class AuthState {
   final bool isLoading;
   final UserData? user;
   final String? error;
+  // Errors per-field (key = nama field backend, mis. 'hp', 'nama', 'password'
+  // → list pesan). Diisi pas 422 dari Laravel validator. Layar register/
+  // login bisa nampilin error inline di samping field-nya.
+  final Map<String, List<String>>? fieldErrors;
 
   const AuthState({
     this.isLoading = false,
     this.user,
     this.error,
+    this.fieldErrors,
   });
 
   AuthState copyWith({
     bool? isLoading,
     UserData? user,
     String? error,
+    Map<String, List<String>>? fieldErrors,
     bool clearError = false,
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
       user: user ?? this.user,
       error: clearError ? null : (error ?? this.error),
+      fieldErrors: clearError ? null : (fieldErrors ?? this.fieldErrors),
     );
   }
+}
+
+// Parse errors map dari ApiException.data (Laravel 422 shape:
+// { field: [msg1, msg2], ... }). Defensive cast karena value bisa
+// dynamic dari Dio.
+Map<String, List<String>>? _parseFieldErrors(dynamic data) {
+  if (data is! Map) return null;
+  final out = <String, List<String>>{};
+  for (final entry in data.entries) {
+    final key = entry.key?.toString();
+    final value = entry.value;
+    if (key == null) continue;
+    if (value is List) {
+      out[key] = value.map((e) => e.toString()).toList();
+    } else if (value is String) {
+      out[key] = [value];
+    }
+  }
+  return out.isEmpty ? null : out;
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
@@ -47,9 +74,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false, user: response.user);
       return true;
     } catch (e) {
+      // Pesan bersih dari ApiException.message ("Nomor HP atau password
+      // salah") — bukan toString-nya yang tampil "ApiException(401): ...".
       state = state.copyWith(
         isLoading: false,
-        error: e.toString().replaceAll('Exception: ', ''),
+        error: e is ApiException
+            ? e.message
+            : 'Terjadi kesalahan, coba lagi.',
+        fieldErrors: e is ApiException ? _parseFieldErrors(e.data) : null,
       );
       return false;
     }
@@ -77,7 +109,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString().replaceAll('Exception: ', ''),
+        error: e is ApiException
+            ? e.message
+            : 'Terjadi kesalahan, coba lagi.',
+        fieldErrors: e is ApiException ? _parseFieldErrors(e.data) : null,
       );
       return false;
     }

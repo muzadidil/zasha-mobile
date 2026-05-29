@@ -28,9 +28,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
+  /// Normalize input HP ke format `08...` yang diterima backend.
+  /// - `+62812...` → `0812...`
+  /// - `62812...`  → `0812...`
+  /// - `0812...`   → tetap
+  /// Spasi/dash dibuang. Helper local — gak nyentuh shared utility.
+  static String _normalizeHp(String raw) {
+    final clean = raw.replaceAll(RegExp(r'[\s\-]'), '').trim();
+    if (clean.startsWith('+62')) return '0${clean.substring(3)}';
+    if (clean.startsWith('62')) return '0${clean.substring(2)}';
+    return clean;
+  }
+
   Future<void> _register() async {
     final nama = _namaController.text.trim();
-    final hp = _hpController.text.trim();
+    final hp = _normalizeHp(_hpController.text);
     final password = _passwordController.text;
     final confirm = _confirmController.text;
 
@@ -80,6 +92,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    // Field errors dari Laravel validator (422) — selain SnackBar yang
+    // sering ke-skip, error juga tampil inline di bawah field.
+    final fe = auth.fieldErrors;
+    final namaErr = fe?['nama']?.first;
+    final hpErr = fe?['hp']?.first;
+    final passwordErr = fe?['password']?.first;
 
     return Scaffold(
       backgroundColor: AppColors.slate50,
@@ -114,9 +132,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 child: TextField(
                   controller: _namaController,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Nama kamu',
-                    prefixIcon: Icon(Icons.person_outline),
+                    prefixIcon: const Icon(Icons.person_outline),
+                    errorText: namaErr,
                   ),
                 ),
               ),
@@ -127,11 +146,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   controller: _hpController,
                   keyboardType: TextInputType.phone,
                   inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9]')),
+                    // Terima digit + '+' di awal supaya user bisa ngetik
+                    // "+62812..." — normalize ke "0812..." pas submit.
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
                   ],
-                  decoration: const InputDecoration(
-                    hintText: '08xxxxxxxxxx',
-                    prefixIcon: Icon(Icons.phone_outlined),
+                  decoration: InputDecoration(
+                    hintText: '08xxx atau +62 8xxx',
+                    prefixIcon: const Icon(Icons.phone_outlined),
+                    errorText: hpErr,
                   ),
                 ),
               ),
@@ -153,6 +175,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       onPressed: () =>
                           setState(() => _showPassword = !_showPassword),
                     ),
+                    errorText: passwordErr,
                   ),
                 ),
               ),

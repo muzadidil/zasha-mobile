@@ -24,22 +24,32 @@ class AuthRepository {
 
       return AuthResponse.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) {
-        throw ApiException('Nomor HP atau password salah');
+      final code = e.response?.statusCode;
+      if (code == 401) {
+        throw ApiException(
+          'Nomor HP atau password salah',
+          statusCode: 401,
+        );
       }
-      if (e.response?.statusCode == 422) {
+      if (code == 422) {
         final errors = e.response?.data['errors'] as Map<String, dynamic>?;
         final firstError = errors?.values.first as List?;
         throw ApiException(
           (firstError?.first as String?) ?? 'Validasi gagal',
+          statusCode: 422,
+          data: errors,
         );
       }
-      if (e.response?.statusCode == 403) {
+      if (code == 403) {
         throw ApiException(
           (e.response?.data['message'] as String?) ?? 'Akun belum diverifikasi',
+          statusCode: 403,
         );
       }
-      throw ApiException('Koneksi gagal. Cek internet kamu.');
+      throw ApiException(
+        'Koneksi gagal. Cek internet kamu.',
+        statusCode: code,
+      );
     }
   }
 
@@ -62,14 +72,20 @@ class AuthRepository {
 
       return AuthResponse.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
-      if (e.response?.statusCode == 422) {
+      final code = e.response?.statusCode;
+      if (code == 422) {
         final errors = e.response?.data['errors'] as Map<String, dynamic>?;
         final firstError = errors?.values.first as List?;
         throw ApiException(
           (firstError?.first as String?) ?? 'Validasi gagal',
+          statusCode: 422,
+          data: errors,
         );
       }
-      throw ApiException('Koneksi gagal. Cek internet kamu.');
+      throw ApiException(
+        'Koneksi gagal. Cek internet kamu.',
+        statusCode: code,
+      );
     }
   }
 
