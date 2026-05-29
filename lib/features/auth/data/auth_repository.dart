@@ -47,7 +47,7 @@ class AuthRepository {
         );
       }
       throw ApiException(
-        'Koneksi gagal. Cek internet kamu.',
+        ApiClient.humanDioMessage(e),
         statusCode: code,
       );
     }
@@ -83,7 +83,7 @@ class AuthRepository {
         );
       }
       throw ApiException(
-        'Koneksi gagal. Cek internet kamu.',
+        ApiClient.humanDioMessage(e),
         statusCode: code,
       );
     }
