@@ -3,13 +3,181 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/bottom_nav.dart';
-import '../../../shared/widgets/order_card.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
+import '../dashboard/domain/kategori.dart';
 import '../order/data/bidding_repository.dart';
 import '../order/domain/bidding_order.dart';
 
 enum _RiwayatFilter { semua, mencari, aktif, selesai }
+
+/// 7-status canonical untuk badge warna + filter mapping. Sumber:
+/// BiddingOrder.status* constants.
+enum _StatusKind { mencari, nego, sepakat, berjalan, selesai, batal, expired }
+
+_StatusKind _kindOf(String raw) {
+  switch (raw) {
+    case BiddingOrder.statusMencari:
+    case BiddingOrder.statusPending:
+      return _StatusKind.mencari;
+    case BiddingOrder.statusNego:
+      return _StatusKind.nego;
+    case BiddingOrder.statusSepakat:
+      return _StatusKind.sepakat;
+    case BiddingOrder.statusBerjalan:
+      return _StatusKind.berjalan;
+    case BiddingOrder.statusSelesai:
+      return _StatusKind.selesai;
+    case BiddingOrder.statusBatal:
+      return _StatusKind.batal;
+    case BiddingOrder.statusExpired:
+      return _StatusKind.expired;
+    default:
+      return _StatusKind.mencari;
+  }
+}
+
+({Color bg, Color fg, String label}) _badgeStyle(_StatusKind k) {
+  switch (k) {
+    case _StatusKind.mencari:
+      return (
+        bg: AppColors.info.withValues(alpha: 0.12),
+        fg: AppColors.info,
+        label: 'Mencari',
+      );
+    case _StatusKind.nego:
+      return (
+        bg: const Color(0xFFFFF3CD),
+        fg: const Color(0xFF92561C),
+        label: 'Negosiasi',
+      );
+    case _StatusKind.sepakat:
+      return (
+        bg: AppColors.gold.withValues(alpha: 0.20),
+        fg: AppColors.goldDark,
+        label: 'Sepakat',
+      );
+    case _StatusKind.berjalan:
+      return (
+        bg: const Color(0xFFFFEDD5),
+        fg: const Color(0xFFC2410C),
+        label: 'Berjalan',
+      );
+    case _StatusKind.selesai:
+      return (
+        bg: AppColors.success.withValues(alpha: 0.15),
+        fg: AppColors.success,
+        label: 'Selesai',
+      );
+    case _StatusKind.batal:
+      return (
+        bg: AppColors.danger.withValues(alpha: 0.12),
+        fg: AppColors.danger,
+        label: 'Batal',
+      );
+    case _StatusKind.expired:
+      return (
+        bg: AppColors.slate200.withValues(alpha: 0.6),
+        fg: AppColors.slate600,
+        label: 'Expired',
+      );
+  }
+}
+
+bool _statusMatchesFilter(_RiwayatFilter f, _StatusKind k) {
+  switch (f) {
+    case _RiwayatFilter.semua:
+      return true;
+    case _RiwayatFilter.mencari:
+      return k == _StatusKind.mencari || k == _StatusKind.nego;
+    case _RiwayatFilter.aktif:
+      return k == _StatusKind.sepakat || k == _StatusKind.berjalan;
+    case _RiwayatFilter.selesai:
+      return k == _StatusKind.selesai ||
+          k == _StatusKind.batal ||
+          k == _StatusKind.expired;
+  }
+}
+
+// ─── Date helpers ─────────────────────────────────────────────────────────
+
+const _monthsIndo = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+const _dayNamesIndo = [
+  'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu',
+];
+
+String _dayHeaderLabel(DateTime date) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final orderDay = DateTime(date.year, date.month, date.day);
+  final diff = today.difference(orderDay).inDays;
+  if (diff == 0) return 'Hari ini';
+  if (diff == 1) return 'Kemarin';
+  final month = _monthsIndo[date.month - 1];
+  if (diff < 7) {
+    final dayName = _dayNamesIndo[date.weekday - 1];
+    return '$dayName · ${date.day} $month';
+  }
+  if (date.year == now.year) return '${date.day} $month';
+  return '${date.day} $month ${date.year}';
+}
+
+String _formatRelative(DateTime? dt) {
+  if (dt == null) return '-';
+  final diff = DateTime.now().difference(dt);
+  if (diff.isNegative || diff.inSeconds < 60) return 'Baru saja';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+  if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+  if (diff.inDays == 1) return 'Kemarin';
+  if (diff.inDays < 7) return '${diff.inDays} hari lalu';
+  final dd = dt.day.toString().padLeft(2, '0');
+  final mm = dt.month.toString().padLeft(2, '0');
+  return '$dd/$mm';
+}
+
+String _formatRp(int v) {
+  final s = v.toString();
+  final buf = StringBuffer();
+  for (int i = 0; i < s.length; i++) {
+    final fromEnd = s.length - i;
+    buf.write(s[i]);
+    if (fromEnd > 1 && (fromEnd - 1) % 3 == 0) buf.write('.');
+  }
+  return 'Rp $buf';
+}
+
+String _shortId(String uuid) {
+  final clean = uuid.replaceAll('-', '');
+  if (clean.length < 8) return clean.toUpperCase();
+  return clean.substring(0, 8).toUpperCase();
+}
+
+
+// ─── Flat row union (header / tile / footer) ──────────────────────────────
+
+sealed class _Row {
+  const _Row();
+}
+
+class _HeaderRow extends _Row {
+  final DateTime day;
+  const _HeaderRow(this.day);
+}
+
+class _TileRow extends _Row {
+  final BiddingOrder order;
+  const _TileRow(this.order);
+}
+
+class _LoadMoreRow extends _Row {
+  const _LoadMoreRow();
+}
+
+// ─── Screen ───────────────────────────────────────────────────────────────
 
 class RiwayatScreen extends ConsumerStatefulWidget {
   const RiwayatScreen({super.key});
@@ -21,93 +189,78 @@ class RiwayatScreen extends ConsumerStatefulWidget {
 class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
   _RiwayatFilter _filter = _RiwayatFilter.semua;
 
-  // ── BiddingOrder → OrderCardData mapping ──────────────────────────────
-  // Phase 1: cuma list. UUID dipakai sebagai source-of-truth; OrderCard
-  // tampilin "shortcode" 8 char pertama biar readable.
-  OrderCardData _toCardData(BiddingOrder o) {
-    return OrderCardData(
-      id: _shortId(o.uuid),
-      emoji: _emojiOf(o),
-      judul: _judulOf(o),
-      budget: o.hargaSepakat ?? o.hargaAjuan,
-      waktu: _formatRelative(o.createdAt),
-      status: _mapStatus(o.status),
-      zashaNama: o.zasha?.nama,
-    );
-  }
+  /// List akumulasi (page 1 + page lain hasil load-more). Null = belum sync
+  /// dari first fetch (UI tampil loading dari provider).
+  List<BiddingOrder>? _orders;
+  int _currentPage = 1;
+  int _lastPage = 1;
+  bool _loadingMore = false;
 
-  static String _shortId(String uuid) {
-    final clean = uuid.replaceAll('-', '');
-    if (clean.length < 8) return clean.toUpperCase();
-    return clean.substring(0, 8).toUpperCase();
-  }
-
-  static String _emojiOf(BiddingOrder o) {
-    final icon = o.kategori.icon;
-    if (icon != null && icon.trim().isNotEmpty) return icon;
-    return '📦';
-  }
-
-  static String _judulOf(BiddingOrder o) {
-    final t = o.title?.trim();
-    if (t != null && t.isNotEmpty) return t;
-    final d = o.deskripsi?.trim();
-    if (d != null && d.isNotEmpty) {
-      return d.length <= 60 ? d : '${d.substring(0, 60)}…';
-    }
-    return o.kategori.nama;
-  }
-
-  static OrderCardStatus _mapStatus(String status) {
-    switch (status) {
-      case BiddingOrder.statusMencari:
-      case BiddingOrder.statusNego:
-      case BiddingOrder.statusPending:
-        return OrderCardStatus.mencari;
-      case BiddingOrder.statusSepakat:
-      case BiddingOrder.statusBerjalan:
-        return OrderCardStatus.diambil;
-      case BiddingOrder.statusSelesai:
-        return OrderCardStatus.selesai;
-      case BiddingOrder.statusBatal:
-      case BiddingOrder.statusExpired:
-        return OrderCardStatus.dibatalkan;
-      default:
-        return OrderCardStatus.mencari;
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    if (_currentPage >= _lastPage) return;
+    setState(() => _loadingMore = true);
+    try {
+      final next = _currentPage + 1;
+      final page = await ref
+          .read(biddingRepositoryProvider)
+          .getPelangganOrders(page: next);
+      if (!mounted) return;
+      setState(() {
+        _orders = [...?_orders, ...page.orders];
+        _currentPage = page.currentPage;
+        _lastPage = page.lastPage;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal memuat halaman: ${e.toString().replaceFirst("Exception: ", "")}',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
-  static String _formatRelative(DateTime? dt) {
-    if (dt == null) return '-';
-    final diff = DateTime.now().difference(dt);
-    if (diff.isNegative || diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-    if (diff.inDays == 1) return 'Kemarin';
-    if (diff.inDays < 7) return '${diff.inDays} hari lalu';
-    final dd = dt.day.toString().padLeft(2, '0');
-    final mm = dt.month.toString().padLeft(2, '0');
-    return '$dd/$mm';
+  Future<void> _onRefresh() async {
+    // Reset accumulator. ref.listen di build akan sync ulang dari page 1
+    // setelah invalidate selesai.
+    setState(() {
+      _orders = null;
+      _currentPage = 1;
+      _lastPage = 1;
+    });
+    ref.invalidate(pelangganOrdersProvider);
+    await ref.read(pelangganOrdersProvider.future);
   }
 
-  bool _matchesFilter(OrderCardStatus s) {
-    switch (_filter) {
-      case _RiwayatFilter.semua:
-        return true;
-      case _RiwayatFilter.mencari:
-        return s == OrderCardStatus.mencari;
-      case _RiwayatFilter.aktif:
-        return s == OrderCardStatus.diambil;
-      case _RiwayatFilter.selesai:
-        return s == OrderCardStatus.selesai ||
-            s == OrderCardStatus.dibatalkan;
-    }
-  }
-
-  // ── Build ─────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    // Sync page 1 → local accumulator. ref.listen menjamin update saat
+    // provider resolve / refresh.
+    ref.listen<AsyncValue<PelangganOrdersPage>>(
+      pelangganOrdersProvider,
+      (_, next) {
+        next.whenData((page) {
+          // Hanya sync kalau accumulator masih kosong ATAU current page = 1
+          // (mis. setelah refresh). Subsequent load-more append manual.
+          if (_orders == null || page.currentPage == 1) {
+            setState(() {
+              _orders = page.orders;
+              _currentPage = page.currentPage;
+              _lastPage = page.lastPage;
+            });
+          }
+        });
+      },
+    );
+
     final asyncPage = ref.watch(pelangganOrdersProvider);
+
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       body: Column(
@@ -116,17 +269,19 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
             title: 'Riwayat Order',
             subtitle: 'Order kamu, dari yang baru sampai lama',
           ),
-          // Filter pills — count diisi 0 saat loading/error supaya tidak
-          // misleading. Saat data ada, count beneran dari payload.
-          _buildFilterRow(asyncPage),
+          _buildFilterRow(_orders),
           Expanded(
             child: asyncPage.when(
-              loading: () => const _LoadingRiwayat(),
-              error: (e, _) => _ErrorRiwayat(
-                message: e.toString(),
-                onRetry: () => ref.invalidate(pelangganOrdersProvider),
-              ),
-              data: (page) => _buildList(page.orders),
+              loading: () => _orders == null
+                  ? const _LoadingRiwayat()
+                  : _buildList(_orders!),
+              error: (e, _) => _orders == null
+                  ? _ErrorRiwayat(
+                      message: e.toString(),
+                      onRetry: () => ref.invalidate(pelangganOrdersProvider),
+                    )
+                  : _buildList(_orders!),
+              data: (_) => _buildList(_orders ?? const []),
             ),
           ),
           const BottomNav(activeIndex: 1),
@@ -135,11 +290,14 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     );
   }
 
-  Widget _buildFilterRow(AsyncValue<PelangganOrdersPage> async) {
-    final orders = async.value?.orders ?? const <BiddingOrder>[];
-    int count(_RiwayatFilter f) {
-      if (f == _RiwayatFilter.semua) return orders.length;
-      return orders.where((o) => _filterMatches(f, _mapStatus(o.status))).length;
+  // ── Filter pills ──────────────────────────────────────────────────────
+  Widget _buildFilterRow(List<BiddingOrder>? orders) {
+    final list = orders ?? const <BiddingOrder>[];
+    int countFor(_RiwayatFilter f) {
+      if (f == _RiwayatFilter.semua) return list.length;
+      return list
+          .where((o) => _statusMatchesFilter(f, _kindOf(o.status)))
+          .length;
     }
 
     return Padding(
@@ -152,7 +310,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
               _FilterPill(
                 label: _filterLabel(f),
                 active: _filter == f,
-                count: count(f),
+                count: countFor(f),
                 onTap: () => setState(() => _filter = f),
               ),
               const SizedBox(width: 8),
@@ -163,63 +321,77 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     );
   }
 
-  static bool _filterMatches(_RiwayatFilter f, OrderCardStatus s) {
-    switch (f) {
-      case _RiwayatFilter.semua:
-        return true;
-      case _RiwayatFilter.mencari:
-        return s == OrderCardStatus.mencari;
-      case _RiwayatFilter.aktif:
-        return s == OrderCardStatus.diambil;
-      case _RiwayatFilter.selesai:
-        return s == OrderCardStatus.selesai ||
-            s == OrderCardStatus.dibatalkan;
-    }
-  }
-
+  // ── List builder (group by day + flat rows) ───────────────────────────
   Widget _buildList(List<BiddingOrder> orders) {
-    final filtered = orders
-        .map((o) => (api: o, card: _toCardData(o)))
-        .where((p) => _matchesFilter(p.card.status))
-        .toList(growable: false);
-
+    final rows = _buildRows(orders);
     return RefreshIndicator(
       color: AppColors.navy,
-      onRefresh: () => ref.refresh(pelangganOrdersProvider.future),
-      child: filtered.isEmpty
+      onRefresh: _onRefresh,
+      child: rows.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              children: const [
-                SizedBox(height: 80),
-                _EmptyRiwayat(),
-              ],
+              children: const [SizedBox(height: 80), _EmptyRiwayat()],
             )
-          : ListView.separated(
+          : ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemCount: rows.length,
               itemBuilder: (_, i) {
-                final pair = filtered[i];
-                final canOrderLagi =
-                    pair.card.status == OrderCardStatus.selesai ||
-                        pair.card.status == OrderCardStatus.dibatalkan;
-                return OrderCard(
-                  data: pair.card,
-                  onTap: () => _onTapCard(pair.api),
-                  onLongPress: () => _openActionSheet(pair.api, pair.card),
-                  onOrderLagi:
-                      canOrderLagi ? () => _orderLagi(pair.card) : null,
-                );
+                final row = rows[i];
+                switch (row) {
+                  case _HeaderRow(:final day):
+                    return _DayHeader(label: _dayHeaderLabel(day));
+                  case _TileRow(:final order):
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _RiwayatTile(
+                        order: order,
+                        onTap: () => _onTapCard(order),
+                        onLongPress: () => _openActionSheet(order),
+                        onOrderLagi: () => _orderLagi(order),
+                      ),
+                    );
+                  case _LoadMoreRow():
+                    return _LoadMoreButton(
+                      busy: _loadingMore,
+                      onTap: _loadMore,
+                    );
+                }
               },
             ),
     );
   }
 
+  List<_Row> _buildRows(List<BiddingOrder> orders) {
+    // Group by local day. Group internal sudah desc (urutan dari API), antar
+    // group sort desc by day.
+    final byDay = <DateTime, List<BiddingOrder>>{};
+    for (final o in orders) {
+      final dt = o.createdAt ?? DateTime.now();
+      final key = DateTime(dt.year, dt.month, dt.day);
+      byDay.putIfAbsent(key, () => []).add(o);
+    }
+    final dayKeys = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    final rows = <_Row>[];
+    for (final key in dayKeys) {
+      final filtered = byDay[key]!
+          .where((o) => _statusMatchesFilter(_filter, _kindOf(o.status)))
+          .toList();
+      if (filtered.isEmpty) continue;
+      rows.add(_HeaderRow(key));
+      for (final o in filtered) {
+        rows.add(_TileRow(o));
+      }
+    }
+    if (_currentPage < _lastPage && rows.isNotEmpty) {
+      rows.add(const _LoadMoreRow());
+    }
+    return rows;
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────
 
-  // Phase 1: layar /order-detail masih mock — jangan navigate ke sana.
-  // Tampilkan snackbar info sederhana sampai detail beneran siap.
   void _onTapCard(BiddingOrder o) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -232,19 +404,18 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     );
   }
 
-  // Tetep dipertahankan (per instruksi): tombol "Order Lagi" cuma push form
-  // polos + snackbar. Backend pre-fill belum ada.
-  void _orderLagi(OrderCardData order) {
+  void _orderLagi(BiddingOrder o) {
+    final mitra = o.zasha?.nama ?? 'Zasha';
+    final judul = _titleOf(o);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.refresh_rounded,
-                color: AppColors.gold, size: 18),
+            const Icon(Icons.refresh_rounded, color: AppColors.gold, size: 18),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Order lagi ke ${order.zashaNama ?? "Zasha"}: ${order.judul}',
+                'Order lagi ke $mitra: $judul',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -260,26 +431,30 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     });
   }
 
-  Future<void> _openActionSheet(BiddingOrder o, OrderCardData card) async {
+  Future<void> _openActionSheet(BiddingOrder o) async {
+    final kind = _kindOf(o.status);
+    final canOrderLagi = kind == _StatusKind.selesai ||
+        kind == _StatusKind.batal ||
+        kind == _StatusKind.expired;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => _ActionSheet(
-        order: card,
+        judul: _titleOf(o),
+        iconKategori: iconForKategori(nama: o.kategori.nama),
+        idShort: _shortId(o.uuid),
         onLihatDetail: () {
           Navigator.of(sheetCtx).pop();
           _onTapCard(o);
         },
-        onOrderLagi: card.status == OrderCardStatus.selesai ||
-                card.status == OrderCardStatus.dibatalkan
+        onOrderLagi: canOrderLagi
             ? () {
                 Navigator.of(sheetCtx).pop();
-                _orderLagi(card);
+                _orderLagi(o);
               }
             : null,
         onSalinId: () async {
           Navigator.of(sheetCtx).pop();
-          // Salin UUID asli (bukan shortcode) biar bisa di-trace ke backend.
           await Clipboard.setData(ClipboardData(text: o.uuid));
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -293,9 +468,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
           Navigator.of(sheetCtx).pop();
           context.push('/lapor/abuse');
         },
-        // onHapus disable total: backend endpoint hapus riwayat belum ada,
-        // dulu cuma snackbar dummy. _ActionSheet bakal hide tombol kalau
-        // callback null.
+        // onHapus disable total: endpoint hapus belum ada.
         onHapus: null,
       ),
     );
@@ -313,9 +486,391 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
         return 'Selesai';
     }
   }
+
+  static String _titleOf(BiddingOrder o) {
+    final t = o.title?.trim();
+    if (t != null && t.isNotEmpty) return t;
+    final d = o.deskripsi?.trim();
+    if (d != null && d.isNotEmpty) {
+      return d.length <= 60 ? d : '${d.substring(0, 60)}…';
+    }
+    return o.kategori.nama;
+  }
 }
 
-// ── Loading state ─────────────────────────────────────────────────────
+// ─── Day header ───────────────────────────────────────────────────────────
+
+class _DayHeader extends StatelessWidget {
+  final String label;
+  const _DayHeader({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 6, left: 2),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 14,
+            decoration: BoxDecoration(
+              color: AppColors.gold,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.slate600,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Rich tile ────────────────────────────────────────────────────────────
+
+class _RiwayatTile extends StatelessWidget {
+  final BiddingOrder order;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onOrderLagi;
+
+  const _RiwayatTile({
+    required this.order,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onOrderLagi,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = _kindOf(order.status);
+    final badge = _badgeStyle(kind);
+    final title = _titleOf(order);
+    final iconKategori = iconForKategori(nama: order.kategori.nama);
+    final mitraNama = order.zasha?.nama;
+    final isAccepted = kind == _StatusKind.sepakat ||
+        kind == _StatusKind.berjalan ||
+        kind == _StatusKind.selesai;
+    final useSepakat = isAccepted && order.hargaSepakat != null;
+    final hargaValue = useSepakat ? order.hargaSepakat! : order.hargaAjuan;
+    final hargaLabel = useSepakat ? 'Deal' : 'Tawaran';
+
+    final canOrderLagi = kind == _StatusKind.selesai ||
+        kind == _StatusKind.batal ||
+        kind == _StatusKind.expired;
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.navy.withValues(alpha: 0.05),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.navy.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(iconKategori,
+                        size: 22, color: AppColors.navy),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.slate800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: _KategoriChip(label: order.kategori.nama),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                '· ${_formatRelative(order.createdAt)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.slate400,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: badge.bg,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                    child: Text(
+                      badge.label,
+                      style: TextStyle(
+                        color: badge.fg,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppColors.navy.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.payments_outlined,
+                          size: 14,
+                          color: AppColors.navy,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _formatRp(hargaValue),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          hargaLabel,
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy.withValues(alpha: 0.6),
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (mitraNama != null && mitraNama.trim().isNotEmpty)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.person_outline,
+                            size: 14,
+                            color: AppColors.slate600,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              mitraNama,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.slate600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  if (canOrderLagi)
+                    _OrderLagiPill(onTap: onOrderLagi)
+                  else
+                    const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.slate400,
+                      size: 20,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _titleOf(BiddingOrder o) {
+    final t = o.title?.trim();
+    if (t != null && t.isNotEmpty) return t;
+    final d = o.deskripsi?.trim();
+    if (d != null && d.isNotEmpty) {
+      return d.length <= 60 ? d : '${d.substring(0, 60)}…';
+    }
+    return o.kategori.nama;
+  }
+}
+
+class _KategoriChip extends StatelessWidget {
+  final String label;
+  const _KategoriChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.navy.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navy,
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderLagiPill extends StatelessWidget {
+  final VoidCallback onTap;
+  const _OrderLagiPill({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.gold.withValues(alpha: 0.15),
+      borderRadius: BorderRadius.circular(100),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(100),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(100),
+            border:
+                Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.refresh_rounded,
+                  size: 14, color: AppColors.goldDark),
+              SizedBox(width: 4),
+              Text(
+                'Order Lagi',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.goldDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Load more button ─────────────────────────────────────────────────────
+
+class _LoadMoreButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback onTap;
+
+  const _LoadMoreButton({required this.busy, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 24),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: busy ? null : onTap,
+          icon: busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.navy,
+                  ),
+                )
+              : const Icon(Icons.expand_more, size: 18),
+          label: Text(busy ? 'Memuat…' : 'Tampilkan lebih banyak'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.navy,
+            side: const BorderSide(color: AppColors.slate200),
+            backgroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── States ──────────────────────────────────────────────────────────────
+
 class _LoadingRiwayat extends StatelessWidget {
   const _LoadingRiwayat();
 
@@ -329,10 +884,7 @@ class _LoadingRiwayat extends StatelessWidget {
           SizedBox(height: 14),
           Text(
             'Memuat riwayat…',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.slate600,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.slate600),
           ),
         ],
       ),
@@ -340,7 +892,6 @@ class _LoadingRiwayat extends StatelessWidget {
   }
 }
 
-// ── Error state ───────────────────────────────────────────────────────
 class _ErrorRiwayat extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
@@ -355,11 +906,8 @@ class _ErrorRiwayat extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_rounded,
-              color: AppColors.danger,
-              size: 48,
-            ),
+            const Icon(Icons.cloud_off_rounded,
+                color: AppColors.danger, size: 48),
             const SizedBox(height: 14),
             const Text(
               'Gagal memuat riwayat',
@@ -501,10 +1049,7 @@ class _EmptyRiwayat extends StatelessWidget {
             const Text(
               'Coba posting order pertamamu dari halaman Home.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.slate600,
-              ),
+              style: TextStyle(fontSize: 12, color: AppColors.slate600),
             ),
             const SizedBox(height: 18),
             ElevatedButton.icon(
@@ -528,8 +1073,12 @@ class _EmptyRiwayat extends StatelessWidget {
   }
 }
 
+// ─── Action sheet (UI minor: hapus tetap hidden) ─────────────────────────
+
 class _ActionSheet extends StatelessWidget {
-  final OrderCardData order;
+  final String judul;
+  final IconData iconKategori;
+  final String idShort;
   final VoidCallback onLihatDetail;
   final VoidCallback? onOrderLagi;
   final VoidCallback onSalinId;
@@ -537,7 +1086,9 @@ class _ActionSheet extends StatelessWidget {
   final VoidCallback? onHapus;
 
   const _ActionSheet({
-    required this.order,
+    required this.judul,
+    required this.iconKategori,
+    required this.idShort,
     required this.onLihatDetail,
     required this.onOrderLagi,
     required this.onSalinId,
@@ -575,12 +1126,12 @@ class _ActionSheet extends StatelessWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.bgWash,
+                      color: AppColors.navy.withValues(alpha: 0.06),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     alignment: Alignment.center,
-                    child: Text(order.emoji,
-                        style: const TextStyle(fontSize: 22)),
+                    child: Icon(iconKategori,
+                        size: 20, color: AppColors.navy),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -588,7 +1139,7 @@ class _ActionSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          order.judul,
+                          judul,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -598,7 +1149,7 @@ class _ActionSheet extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'ID ${order.id}',
+                          'ID $idShort',
                           style: const TextStyle(
                             fontSize: 11,
                             color: AppColors.slate400,
@@ -622,7 +1173,7 @@ class _ActionSheet extends StatelessWidget {
               _ActionRow(
                 icon: Icons.refresh_rounded,
                 label: 'Order Lagi',
-                hint: 'Tag Zasha sama (eksklusif 5 menit)',
+                hint: 'Posting ulang form polos',
                 color: AppColors.goldDark,
                 onTap: onOrderLagi!,
               ),

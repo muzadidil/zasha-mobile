@@ -37,3 +37,33 @@ const Map<String, IconData> kSlugToIcon = {
   'pijat':              Icons.spa_rounded,
   'lainnya':            Icons.more_horiz_rounded,
 };
+
+/// Derive slug dari nama kategori. Backend convention: lowercase + replace
+/// spasi / slash / ampersand jadi `_`, collapse repeated `_`, trim edges.
+/// Contoh: "Servis HP/Laptop" → "servis_hp_laptop" (match backend slug).
+///
+/// Helper publik supaya layar yang hanya punya `nama` (mis. riwayat order,
+/// dimana `kategori` embedded di BiddingOrder tidak include slug) bisa
+/// lookup IconData lewat `iconForKategori`.
+String slugifyKategori(String nama) {
+  return nama
+      .toLowerCase()
+      .replaceAll(RegExp(r'[/\s&]+'), '_')
+      .replaceAll(RegExp(r'_+'), '_')
+      .replaceAll(RegExp(r'^_|_$'), '');
+}
+
+/// Lookup `IconData` Material untuk kategori. Pakai slug kalau ada, kalau
+/// gak fallback ke slugify(nama). Fallback terakhir `Icons.category_rounded`.
+/// Konsisten dengan `Kategori.icon` getter (`kSlugToIcon[slug]`).
+IconData iconForKategori({String? slug, String? nama}) {
+  if (slug != null && slug.isNotEmpty) {
+    final hit = kSlugToIcon[slug];
+    if (hit != null) return hit;
+  }
+  if (nama != null && nama.isNotEmpty) {
+    final hit = kSlugToIcon[slugifyKategori(nama)];
+    if (hit != null) return hit;
+  }
+  return Icons.category_rounded;
+}
