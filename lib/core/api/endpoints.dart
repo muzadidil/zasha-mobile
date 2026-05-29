@@ -38,6 +38,11 @@ class ApiEndpoints {
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';
 
+  // Laporan pelanggan (abuse/bug). POST body:
+  // { kategori: 'abuse'|'bug', title, deskripsi, severity? (bug only) }
+  // Rate-limited di backend.
+  static const String pelangganLaporan = '/v1/pelanggan/laporan';
+
   // Alamat tersimpan pelanggan (max 5/pelanggan, atomic default toggle).
   static const String pelangganAlamats = '/v1/pelanggan/alamats';
   static String pelangganAlamatById(int id) => '/v1/pelanggan/alamats/$id';
