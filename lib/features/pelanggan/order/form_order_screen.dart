@@ -5,6 +5,7 @@
 // Logic backend (payload + Riverpod) dipertahankan. Layout di-redesign.
 
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -1854,12 +1855,18 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       nama: api.zasha.nama,
       rating: api.zasha.ratingAvg,
       trips: api.zasha.totalOrder,
+      // Slot legacy — tidak di-render lagi di _OfferCard. Tetap diisi
+      // sentinel supaya _MatchedScreen + _buildMitraRow tidak break.
       kendaraan: 'Mitra Zasha',
       plat: '—',
       warna: _palette[idx],
       eta: 0,
       jarak: 0,
       deltaHarga: api.hargaTawar - widget.initialOrder.hargaAjuan,
+      // Real data dari backend (nullable):
+      avatarUrl: api.zasha.avatarUrl,
+      jarakKm: api.zasha.jarakKm,
+      kotaSnippet: api.zasha.kotaSnippet,
     );
   }
 
@@ -1887,6 +1894,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
               eta: 0,
               jarak: 0,
               deltaHarga: 0,
+              // Forward kalau backend extend order.zasha payload — fallback null kalau belum.
+              avatarUrl: _order.zasha?.avatarUrl,
+              jarakKm: _order.zasha?.jarakKm,
+              kotaSnippet: _order.zasha?.kotaSnippet,
             );
       return _MatchedScreen(
         order: _order,
@@ -2306,12 +2317,20 @@ class _Offer {
   final String nama;
   final double rating;
   final int trips;
+  // Legacy slots — tidak di-render lagi di _OfferCard (sisa template inDrive
+  // ride-hailing yg gak relevan untuk multi-kategori jasa). Masih di-pakai
+  // _MatchedScreen / _buildMitraRow — biarkan default value supaya call site
+  // existing tidak break.
   final String kendaraan;
   final String plat;
-  final Color warna;
+  final Color warna;     // tetap dipakai sebagai fallback gradient avatar
   final int eta;
   final double jarak;
   final int deltaHarga;
+  // Real data dari backend offer (nullable — gak semua mitra punya):
+  final String? avatarUrl;
+  final double? jarakKm;
+  final String? kotaSnippet;
 
   const _Offer({
     required this.id,
@@ -2324,6 +2343,9 @@ class _Offer {
     required this.eta,
     required this.jarak,
     required this.deltaHarga,
+    this.avatarUrl,
+    this.jarakKm,
+    this.kotaSnippet,
   });
 
   int hargaWithBid(int bid) => bid + deltaHarga;
@@ -2367,28 +2389,7 @@ class _OfferCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [offer.warna, offer.warna.withValues(alpha: 0.85)],
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    offer.nama[0].toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-              ),
+              _OfferAvatar(offer: offer),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -2430,46 +2431,15 @@ class _OfferCard extends StatelessWidget {
                             color: Color(0xFFD9A400),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            offer.kendaraan,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF4B5680),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.access_time,
-                            size: 12, color: Color(0xFF8892B0)),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${offer.eta} mnt',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF8892B0),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Icon(Icons.route,
-                            size: 12, color: Color(0xFF8892B0)),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${offer.jarak.toStringAsFixed(1).replaceAll(".", ",")} km',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF8892B0),
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (offer.jarakKm != null || offer.kotaSnippet != null) ...[
+                      const SizedBox(height: 4),
+                      _OfferLocationRow(
+                        jarakKm: offer.jarakKm,
+                        kotaSnippet: offer.kotaSnippet,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -2563,6 +2533,104 @@ class _OfferCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ── Offer avatar (foto mitra, fallback inisial gradient) ────────────────
+class _OfferAvatar extends StatelessWidget {
+  final _Offer offer;
+  const _OfferAvatar({required this.offer});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = offer.avatarUrl;
+    final fallback = _Initial(nama: offer.nama, warna: offer.warna);
+    if (url == null) return fallback;
+    return ClipOval(
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: CachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.cover,
+          placeholder: (_, _) => fallback,
+          errorWidget: (_, _, _) => fallback,
+        ),
+      ),
+    );
+  }
+}
+
+class _Initial extends StatelessWidget {
+  final String nama;
+  final Color warna;
+  const _Initial({required this.nama, required this.warna});
+
+  @override
+  Widget build(BuildContext context) {
+    final ch = nama.isEmpty ? '?' : nama[0].toUpperCase();
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [warna, warna.withValues(alpha: 0.85)],
+        ),
+      ),
+      child: Center(
+        child: Text(
+          ch,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 18,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Offer location row (jarak + kota, conditional) ──────────────────────
+class _OfferLocationRow extends StatelessWidget {
+  final double? jarakKm;
+  final String? kotaSnippet;
+  const _OfferLocationRow({required this.jarakKm, required this.kotaSnippet});
+
+  @override
+  Widget build(BuildContext context) {
+    const dim = TextStyle(fontSize: 11, color: Color(0xFF8892B0));
+    const iconColor = Color(0xFF8892B0);
+    final hasJarak = jarakKm != null;
+    final hasKota = kotaSnippet != null && kotaSnippet!.isNotEmpty;
+    return Row(
+      children: [
+        if (hasJarak) ...[
+          const Icon(Icons.place_outlined, size: 12, color: iconColor),
+          const SizedBox(width: 3),
+          Text(
+            '${jarakKm!.toStringAsFixed(1).replaceAll('.', ',')} km',
+            style: dim,
+          ),
+        ],
+        if (hasJarak && hasKota) const SizedBox(width: 10),
+        if (hasKota) ...[
+          const Icon(Icons.location_city_outlined, size: 12, color: iconColor),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              'Dari $kotaSnippet',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: dim,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
