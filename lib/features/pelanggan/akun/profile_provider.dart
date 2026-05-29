@@ -62,14 +62,6 @@ class ProfileState {
 class ProfileNotifier extends StateNotifier<ProfileState> {
   ProfileNotifier() : super(const ProfileState());
 
-  void setNama(String? nama) {
-    state = state.copyWith(namaOverride: nama);
-  }
-
-  void setEmail(String? email) {
-    state = state.copyWith(emailOverride: email);
-  }
-
   // Mobile (Android/iOS): pakai file path. Lebih efisien (lazy load dari disk).
   void setAvatarPath(String path) {
     state = state.copyWith(

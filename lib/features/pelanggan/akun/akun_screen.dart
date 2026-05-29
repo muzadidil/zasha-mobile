@@ -67,7 +67,6 @@ class AkunScreen extends ConsumerWidget {
                               _MenuItem(
                                 icon: Icons.chat_outlined,
                                 label: 'Verifikasi WhatsApp',
-                                badge: _MenuBadge.verified('Terverifikasi'),
                                 onTap: () =>
                                     context.push('/akun/verifikasi-wa'),
                               ),
@@ -620,36 +619,16 @@ class _JadiZashaBanner extends StatelessWidget {
 // SECTION GROUP + MENU ITEM
 // ============================================================
 
-class _MenuBadge {
-  final String label;
-  final Color bg;
-  final Color fg;
-
-  const _MenuBadge({
-    required this.label,
-    required this.bg,
-    required this.fg,
-  });
-
-  factory _MenuBadge.verified(String label) => _MenuBadge(
-        label: label,
-        bg: AppColors.success.withValues(alpha: 0.15),
-        fg: AppColors.success,
-      );
-}
-
 class _MenuItem {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final _MenuBadge? badge;
   final bool danger;
 
   const _MenuItem({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.badge,
     this.danger = false,
   });
 }
@@ -745,25 +724,6 @@ class _MenuRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (item.badge != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: item.badge!.bg,
-                    borderRadius: BorderRadius.circular(100),
-                  ),
-                  child: Text(
-                    item.badge!.label,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: item.badge!.fg,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
               const Icon(
                 Icons.chevron_right,
                 color: AppColors.slate400,
