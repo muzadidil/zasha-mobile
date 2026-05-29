@@ -16,7 +16,9 @@ import '../features/pelanggan/dashboard/category_picker_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
+import '../features/pelanggan/order/domain/bidding_order.dart';
 import '../features/pelanggan/order/form_order_screen.dart';
+import '../features/pelanggan/order/order_detail_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -52,6 +54,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/riwayat',
         builder: (context, state) => const RiwayatScreen(),
+      ),
+      GoRoute(
+        path: '/orders/detail',
+        builder: (context, state) {
+          // BiddingOrder di-pass via state.extra dari riwayat. Object cukup
+          // berat (nested ZashaInfo, MitraLocation, rincian) → unrealistic
+          // di-encode lewat path/query. Kalau extra null (deep-link tanpa
+          // context), fallback ke RiwayatScreen — user bisa pilih ulang.
+          final order = state.extra;
+          if (order is! BiddingOrder) return const RiwayatScreen();
+          return OrderDetailScreen(order: order);
+        },
       ),
       GoRoute(
         path: '/notifikasi',

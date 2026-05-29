@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
@@ -393,15 +394,9 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
   // ── Actions ───────────────────────────────────────────────────────────
 
   void _onTapCard(BiddingOrder o) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Detail order ${_shortId(o.uuid)} — fitur detail segera hadir.',
-        ),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1800),
-      ),
-    );
+    // Pass order via state.extra (GoRoute route '/orders/detail').
+    // Object cukup berat untuk encode ke path/query — extra cara paling pas.
+    context.push('/orders/detail', extra: o);
   }
 
   void _orderLagi(BiddingOrder o) {
@@ -436,6 +431,11 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     final canOrderLagi = kind == _StatusKind.selesai ||
         kind == _StatusKind.batal ||
         kind == _StatusKind.expired;
+    // Backend BiddingService::batal allow status mencari/nego/sepakat.
+    // Berjalan (PIN udah konfirmasi) — gak bisa batal, cuma selesai.
+    final canCancel = kind == _StatusKind.mencari ||
+        kind == _StatusKind.nego ||
+        kind == _StatusKind.sepakat;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -468,10 +468,74 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
           Navigator.of(sheetCtx).pop();
           context.push('/lapor/abuse');
         },
-        // onHapus disable total: endpoint hapus belum ada.
+        onBatal: canCancel
+            ? () {
+                Navigator.of(sheetCtx).pop();
+                _confirmCancel(o);
+              }
+            : null,
+        // onHapus disable total: endpoint hapus belum ada. Beda fitur dgn
+        // onBatal — batal = ubah status order ke 'batal'; hapus = soft-delete
+        // dari riwayat (belum di-implement backend).
         onHapus: null,
       ),
     );
+  }
+
+  Future<void> _confirmCancel(BiddingOrder o) async {
+    final judul = _titleOf(o);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Batalkan order?'),
+        content: Text(
+          'Yakin batalkan order ini? "$judul" akan jadi status batal.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Tidak'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Ya, batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (!mounted) return;
+    try {
+      await ref.read(biddingRepositoryProvider).cancelOrder(
+            o.uuid,
+            'Dibatalkan dari Riwayat',
+          );
+      if (!mounted) return;
+      // Reset accumulator supaya ref.listen sync ulang dari page 1 (status
+      // order yg baru di-batal akan ikut ke-update dari fetch terbaru).
+      setState(() {
+        _orders = null;
+        _currentPage = 1;
+        _lastPage = 1;
+      });
+      ref.invalidate(pelangganOrdersProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Order dibatalkan'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
   }
 
   String _filterLabel(_RiwayatFilter f) {
@@ -1083,6 +1147,7 @@ class _ActionSheet extends StatelessWidget {
   final VoidCallback? onOrderLagi;
   final VoidCallback onSalinId;
   final VoidCallback onLapor;
+  final VoidCallback? onBatal;
   final VoidCallback? onHapus;
 
   const _ActionSheet({
@@ -1093,6 +1158,7 @@ class _ActionSheet extends StatelessWidget {
     required this.onOrderLagi,
     required this.onSalinId,
     required this.onLapor,
+    required this.onBatal,
     required this.onHapus,
   });
 
@@ -1188,14 +1254,23 @@ class _ActionSheet extends StatelessWidget {
               color: AppColors.danger,
               onTap: onLapor,
             ),
-            if (onHapus != null) ...[
+            if (onBatal != null || onHapus != null) ...[
               const Divider(height: 16),
-              _ActionRow(
-                icon: Icons.delete_outline_rounded,
-                label: 'Hapus dari Riwayat',
-                color: AppColors.danger,
-                onTap: onHapus!,
-              ),
+              if (onBatal != null)
+                _ActionRow(
+                  icon: Icons.cancel_outlined,
+                  label: 'Batalkan Order',
+                  hint: 'Order belum diambil mitra — bisa dibatalkan',
+                  color: AppColors.danger,
+                  onTap: onBatal!,
+                ),
+              if (onHapus != null)
+                _ActionRow(
+                  icon: Icons.delete_outline_rounded,
+                  label: 'Hapus dari Riwayat',
+                  color: AppColors.danger,
+                  onTap: onHapus!,
+                ),
             ],
           ],
         ),
