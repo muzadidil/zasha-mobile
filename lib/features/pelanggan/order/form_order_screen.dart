@@ -378,12 +378,40 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      // 422 = business rule blocker (active order, unrated, harga di bawah
+      // minimum, blacklist). Pakai modal AlertDialog supaya message
+      // backend ke-display utuh (sering panjang) + CTA ke /riwayat buat
+      // case "selesaikan order dulu" / "beri rating dulu". Non-422
+      // (network/server) tetap pakai SnackBar — error transient.
+      if (e.statusCode == 422) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Tidak bisa post order'),
+            content: Text(e.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  context.go('/riwayat');
+                },
+                child: const Text('Lihat Riwayat'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);

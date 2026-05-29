@@ -174,6 +174,7 @@ class BiddingRepository {
     }
     final code = res.statusCode;
     if (code == 422) {
+      // Laravel validator: { errors: { field: [msg] } } — ambil first message.
       final errors = res.data is Map ? res.data['errors'] : null;
       if (errors is Map && errors.isNotEmpty) {
         final firstList = errors.values.first;
@@ -184,6 +185,17 @@ class BiddingRepository {
             data: res.data,
           );
         }
+      }
+      // Domain exception (BiddingException/OrderException) — backend kirim
+      // { message: "..." } TANPA errors map. Pakai message verbatim biar pesan
+      // spesifik ("Selesaikan dulu order yang masih jalan: ...") nyampe ke
+      // layar, bukan ke-overwrite "Validasi gagal." generic.
+      if (res.data is Map && res.data['message'] is String) {
+        return ApiException(
+          res.data['message'] as String,
+          statusCode: code,
+          data: res.data,
+        );
       }
       return ApiException('Validasi gagal.', statusCode: code, data: res.data);
     }
