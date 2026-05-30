@@ -1,0 +1,54 @@
+/// Konfigurasi aplikasi (compile-time constants).
+///
+/// **Pusher key adalah PUBLIC** (didesain disebar ke client). Secret backend
+/// only di .env (`PUSHER_APP_SECRET`), gak di-expose. Security model: channel
+/// auth di backend (`/api/broadcasting/auth` + Sanctum bearer), bukan
+/// secrecy key. Aman di-hardcode di sini.
+///
+/// Cara override saat build/dev (mis. point ke Pusher project lain):
+///   flutter run --dart-define=PUSHER_KEY=xxx --dart-define=PUSHER_CLUSTER=ap1
+///
+/// `String.fromEnvironment` dengan defaultValue → kalau --dart-define tidak
+/// di-pass, dipakai nilai default di bawah. Berlaku untuk Web + Mobile.
+class AppConfig {
+  /// Pusher app key produksi (zasha.online). Public — disebar ke client.
+  static const String pusherKey = String.fromEnvironment(
+    'PUSHER_KEY',
+    defaultValue: '5e88e4467f454ead8ec9',
+  );
+
+  /// Pusher cluster (ap1 = Singapore, default produksi).
+  static const String pusherCluster = String.fromEnvironment(
+    'PUSHER_CLUSTER',
+    defaultValue: 'ap1',
+  );
+
+  /// Force TLS — semua koneksi Pusher pakai wss:// (port 443). Wajib true
+  /// untuk environment production HTTPS (browser block mixed-content kalau
+  /// page HTTPS subscribe ke ws:// non-TLS).
+  static const bool pusherUseTLS = true;
+
+  /// Base URL API backend. Sumber tunggal — dipakai di ApiEndpoints + Pusher
+  /// onAuthorizer (POST /broadcasting/auth).
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://zasha.online/api',
+  );
+
+  /// True kalau key di-config dengan nilai non-placeholder. Service pakai
+  /// ini buat short-circuit init kalau dev intentionally pass empty key.
+  static bool get pusherConfigured => pusherKey.isNotEmpty;
+
+  /// Polling interval untuk bidding/matched screen.
+  ///
+  /// Saat Pusher available → 15s (cuma reconciliation untuk missed event).
+  /// Saat Pusher NOT configured (compile-time signal kalau --dart-define
+  /// PUSHER_KEY="" di-pass) → 5s, biar bidding 60s window dapet ~12 poll
+  /// cycle bukan cuma 4 — match perilaku lama 3s polling tanpa Pusher.
+  ///
+  /// Reactive degradation (runtime auth fail / disconnect mid-session) di-
+  /// handle separately via PusherService.realtimeAvailable di consumer.
+  static Duration get pollingFallbackInterval => pusherConfigured
+      ? const Duration(seconds: 15)
+      : const Duration(seconds: 5);
+}

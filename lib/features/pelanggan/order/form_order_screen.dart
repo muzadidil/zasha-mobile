@@ -14,8 +14,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
+import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/alamat_repository.dart';
 import '../dashboard/categories.dart';
@@ -1580,6 +1582,17 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   OrderOffer? _matchedApiOffer;
   Timer? _pollTimer;
   Timer? _countdownTimer;
+
+  // Pusher realtime — subscribe channel `private-order.{uuid}`.
+  // Listener handle TawaranMasuk (refresh offers) + OrderSepakat (auto matched
+  // kalau accept dari device lain). Polling tetap jalan sebagai fallback
+  // interval extended (15s default, 5s kalau Pusher gak available).
+  StreamSubscription<OrderRealtimeEvent>? _rtSub;
+
+  // In-flight guard untuk _poll — Pusher event burst bisa trigger 5+ _poll
+  // bersamaan, plus polling timer juga firing. Tanpa guard, response yang
+  // mendarat last "menang" setState, bisa overwrite state newer dgn older.
+  bool _polling = false;
   bool _accepting = false;
   bool _timedOut = false;
   bool _cancellingForTimeout = false;
@@ -1610,9 +1623,16 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   void initState() {
     super.initState();
     _poll();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    // Polling interval adaptif (lihat AppConfig.pollingFallbackInterval):
+    //   - Pusher configured → 15s (reconciliation only)
+    //   - Pusher NOT configured → 5s (perilaku lama, biar 60s bidding window
+    //     tetep nge-cover semua offer)
+    _pollTimer = Timer.periodic(
+      AppConfig.pollingFallbackInterval,
+      (_) => _poll(),
+    );
+    _initRealtime();
     // Ticker terpisah 1 detik buat refresh label countdown + cek expiry.
-    // Polling status order tetap 3 detik biar gak boros request.
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {}); // rebuild buat update label MM:SS
@@ -1667,7 +1687,54 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     _zoomAnimController?.removeListener(_onZoomAnimTick);
     _zoomAnimController?.dispose();
     _radarMapController.dispose();
+    _rtSub?.cancel();
+    // Decrement Pusher channel ref-count. _MatchedScreen mungkin masih
+    // subscribe channel sama — service handle ref-counting, channel asli baru
+    // di-unsubscribe saat ref-count = 0.
+    PusherService.instance.unsubscribeOrder(_order.uuid);
     super.dispose();
+  }
+
+  Future<void> _initRealtime() async {
+    final stream = await PusherService.instance.subscribeOrder(_order.uuid);
+    if (!mounted) {
+      // Race: dispose ran during await. Compensate ref-count.
+      await PusherService.instance.unsubscribeOrder(_order.uuid);
+      return;
+    }
+    _rtSub = stream.listen(_onRealtimeEvent);
+    // Reconciliation poll: event apapun yang fire BETWEEN order creation +
+    // channel-ready window di-loss oleh Pusher (no event replay). _poll
+    // setelah subscribe ready bikin offer awal kelihatan dalam <1s instead
+    // of nunggu 15s pollTimer.
+    _poll();
+  }
+
+  void _onRealtimeEvent(OrderRealtimeEvent event) {
+    if (!mounted) return;
+    // Setelah matched, _BiddingScreen state masih hidup (widget masih
+    // di-mount, build cuma return _MatchedScreen sbg child). Event tetep
+    // di-deliver ke handler ini, tapi kita ignore — _MatchedScreen punya
+    // handler-nya sendiri (ref-counted via PusherService).
+    if (_matched) return;
+    switch (event) {
+      case TawaranMasukEvent():
+        // Offer baru masuk — fastest path: refetch /status biar offer list +
+        // status sinkron. Polling fallback tetap jalan tapi event ini bikin
+        // UX instan.
+        _poll();
+      case OrderSepakatEvent():
+        // Status flip ke sepakat (mis. accept dari device lain) — refetch
+        // supaya _order.zasha + harga_sepakat ke-update sebelum render
+        // matched view.
+        _poll();
+      case OrderStatusChangedEvent(status: final s):
+        // Status change apa pun → refetch. Gak risk salah render.
+        if (s.isNotEmpty) _poll();
+      case OrderBerjalanEvent() || MitraLocationUpdatedEvent():
+        // Tidak relevan di bidding screen (status pre-sepakat) — diabaikan.
+        break;
+    }
   }
 
   // ── Countdown helpers ───────────────────────────────────────────────────
@@ -1708,15 +1775,32 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     _cancellingForTimeout = true;
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
+    var cancelOk = true;
     try {
       await ref
           .read(biddingRepositoryProvider)
           .cancelOrder(_order.uuid, 'Waktu habis - tidak ada mitra');
     } catch (_) {
-      // Telan — mis. order sudah sepakat duluan di backend. User tetap dapat
-      // state "Waktu habis" sesuai requirement.
+      // 422 lazim → order sudah sepakat duluan (race antara countdown 60s
+      // dan OrderSepakat Pusher event yang lagi in-flight). Tandai supaya
+      // kita re-check status sebelum render expired screen.
+      cancelOk = false;
     }
     if (!mounted) return;
+    if (!cancelOk) {
+      // Refetch — kalau ternyata sepakat di backend, render matched view
+      // bukan expired. _poll() udah handle setState(_matched=true) di line
+      // 1768-ish kalau order.isSepakat.
+      await _poll();
+      if (!mounted) return;
+      // Setelah refetch, kalau _matched udah true biarkan, jangan flip
+      // _timedOut. Kalau status balik = batal/expired/selesai, anggap timed
+      // out beneran.
+      if (_matched) {
+        setState(() => _cancellingForTimeout = false);
+        return;
+      }
+    }
     setState(() {
       _timedOut = true;
       _cancellingForTimeout = false;
@@ -1725,6 +1809,11 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
 
   Future<void> _poll() async {
     if (!mounted) return;
+    // In-flight dedup: Pusher burst + 15s timer bisa trigger banyak _poll
+    // bersamaan; tanpa guard, response yang landing terakhir overwrite
+    // state newer dgn older.
+    if (_polling) return;
+    _polling = true;
     try {
       final res = await ref
           .read(biddingRepositoryProvider)
@@ -1748,6 +1837,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       }
     } catch (_) {
       // Telan error transient supaya polling lanjut di iterasi berikutnya.
+    } finally {
+      _polling = false;
     }
   }
 
@@ -2660,6 +2751,15 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
   late BiddingOrder _order = widget.order;
   Timer? _pollTimer;
 
+  // Pusher realtime — sama channel dgn _BiddingScreen (ref-counted di service).
+  // Listener handle OrderStatusChanged + OrderBerjalan (status flip) +
+  // MitraLocationUpdated (GPS marker tanpa fetch /status).
+  StreamSubscription<OrderRealtimeEvent>? _rtSub;
+
+  // In-flight dedup (sama alasannya dgn _BiddingScreen — Pusher burst event
+  // + 15s timer bisa trigger overlapping _poll → stale overwrite).
+  bool _polling = false;
+
   // Rating state
   int _bintang = 0;
   final TextEditingController _komentarCtrl = TextEditingController();
@@ -2694,12 +2794,18 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
   @override
   void initState() {
     super.initState();
-    // Polling lanjut sampai status pindah ke 'selesai' / 'batal' / 'expired'.
-    // Pas mitra konfirmasi PIN, backend set order.status = 'selesai' → kita
-    // auto pindah ke layar rating tanpa user perlu tekan apa-apa.
+    // Polling fallback adaptif:
+    //   - Pusher configured → 15s (reconciliation)
+    //   - Pusher NOT configured → 5s (perilaku lama; tracking marker GPS
+    //     gak punya event push sama sekali jadi polling jadi satu-satunya
+    //     sumber → harus rapat)
     if (!_order.isFinal) {
-      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+      _pollTimer = Timer.periodic(
+        AppConfig.pollingFallbackInterval,
+        (_) => _poll(),
+      );
     }
+    _initRealtime();
     // Kalau order pertama datang udah ada mitra_location (mis. user balik
     // ke screen setelah background), fit setelah frame pertama + trigger
     // route fetch.
@@ -2710,15 +2816,78 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant _MatchedScreen old) {
+    super.didUpdateWidget(old);
+    // _BiddingScreen state masih hidup setelah matched → rebuild bisa pass
+    // order baru ke _MatchedScreen. Tanpa ini, kita stuck di snapshot
+    // widget.order yang lama. Lihat finding race-correctness #5.
+    if (widget.order.uuid != old.order.uuid ||
+        widget.order.status != old.order.status ||
+        widget.order.hargaSepakat != old.order.hargaSepakat) {
+      _order = widget.order;
+    }
+  }
+
+  @override
   void dispose() {
     _pollTimer?.cancel();
     _komentarCtrl.dispose();
     _trackingMapController.dispose();
+    _rtSub?.cancel();
+    PusherService.instance.unsubscribeOrder(_order.uuid);
     super.dispose();
+  }
+
+  Future<void> _initRealtime() async {
+    final stream = await PusherService.instance.subscribeOrder(_order.uuid);
+    if (!mounted) {
+      // Race: dispose ran during await. Compensate ref-count.
+      await PusherService.instance.unsubscribeOrder(_order.uuid);
+      return;
+    }
+    _rtSub = stream.listen(_onRealtimeEvent);
+    // Reconciliation poll setelah subscribe ready, sama alasannya dgn
+    // _BiddingScreen — event yang fire selama subscribe await bisa lost.
+    if (!_order.isFinal) _poll();
+  }
+
+  void _onRealtimeEvent(OrderRealtimeEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case MitraLocationUpdatedEvent(
+          lat: final lat,
+          lng: final lng,
+          updatedAt: final ts
+        ):
+        // Update marker tanpa hit /status — hemat request paling banyak (event
+        // ini fire tiap mitra GPS ping, bisa per beberapa detik).
+        final hadMitraLoc = _order.mitraLocation != null;
+        setState(() {
+          _order = _order.copyWith(
+            mitraLocation: MitraLocation(lat: lat, lng: lng, updatedAt: ts),
+          );
+        });
+        if (!hadMitraLoc && !_trackingFitDone) {
+          WidgetsBinding.instance
+              .addPostFrameCallback((_) => _fitTrackingBounds());
+        }
+        _maybeUpdateRoute();
+      case OrderStatusChangedEvent() ||
+            OrderBerjalanEvent() ||
+            OrderSepakatEvent():
+        // Status flip — refetch /status biar zasha, harga_sepakat, pin, dll
+        // sinkron sebelum render view berikutnya.
+        _poll();
+      case TawaranMasukEvent():
+        // Tidak relevan di matched screen (sudah pasca-sepakat) — ignore.
+        break;
+    }
   }
 
   Future<void> _poll() async {
     if (!mounted) return;
+    if (_polling) return;
+    _polling = true;
     try {
       final res =
           await ref.read(biddingRepositoryProvider).getStatus(_order.uuid);
@@ -2740,6 +2909,8 @@ class _MatchedScreenState extends ConsumerState<_MatchedScreen> {
       }
     } catch (_) {
       // Telan error transient — polling lanjut iterasi berikutnya.
+    } finally {
+      _polling = false;
     }
   }
 

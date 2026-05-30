@@ -31,6 +31,13 @@
 
   <title>zasha_mobile</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    Pusher JS — dibutuhkan oleh pusher_channels_flutter di Flutter Web.
+    Mobile (Android/iOS) tidak baca tag ini (pakai native Pusher SDK).
+    Versi 8.x kompatibel dgn pusher_channels_flutter ^2.2.x.
+  -->
+  <script src="https://js.pusher.com/8.4.0/pusher.min.js"></script>
 </head>
 <body>
   <!--

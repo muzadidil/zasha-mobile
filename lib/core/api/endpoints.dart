@@ -1,6 +1,11 @@
 class ApiEndpoints {
   static const String baseUrl = 'https://zasha.online/api';
 
+  // Pusher channel auth (private channel subscribe). Bukan v1 — endpoint
+  // infrastruktur, URL stabil lintas versi. Backend route: routes/api.php
+  // dgn middleware auth:sanctum_zasha,sanctum_pelanggan.
+  static const String broadcastingAuth = '/broadcasting/auth';
+
   // Auth (pelanggan)
   static const String login = '/v1/auth/pelanggan/login';
   static const String register = '/v1/auth/pelanggan/register';

@@ -156,6 +156,51 @@ class BiddingOrder {
     );
   }
 
+  /// Partial patch — dipakai consumer Pusher event untuk update field tanpa
+  /// re-fetch dari server (mis. MitraLocationUpdated → cuma mitraLocation,
+  /// OrderStatusChanged → cuma status + matchedAt + zasha).
+  ///
+  /// LIMITATION: nullable field pakai `?? this.field` jadi gak bisa null-out
+  /// existing value lewat copyWith. Tidak relevan untuk Pusher flow saat ini
+  /// (semua event monotonik: status maju, mitraLocation makin akurat). Kalau
+  /// nanti perlu clear-to-null, refetch /status aja (full reload).
+  BiddingOrder copyWith({
+    String? status,
+    int? hargaSepakat,
+    DateTime? matchedAt,
+    DateTime? pinConfirmedAt,
+    DateTime? batalAt,
+    String? batalReason,
+    String? pin,
+    ZashaInfo? zasha,
+    MitraLocation? mitraLocation,
+  }) {
+    return BiddingOrder(
+      uuid: uuid,
+      status: status ?? this.status,
+      kategori: kategori,
+      title: title,
+      deskripsi: deskripsi,
+      rincian: rincian,
+      hargaAjuan: hargaAjuan,
+      hargaSepakat: hargaSepakat ?? this.hargaSepakat,
+      komisi: komisi,
+      metodeBayar: metodeBayar,
+      timeoutAt: timeoutAt,
+      matchedAt: matchedAt ?? this.matchedAt,
+      pinConfirmedAt: pinConfirmedAt ?? this.pinConfirmedAt,
+      batalAt: batalAt ?? this.batalAt,
+      batalReason: batalReason ?? this.batalReason,
+      createdAt: createdAt,
+      lokasiLat: lokasiLat,
+      lokasiLng: lokasiLng,
+      alamat: alamat,
+      pin: pin ?? this.pin,
+      zasha: zasha ?? this.zasha,
+      mitraLocation: mitraLocation ?? this.mitraLocation,
+    );
+  }
+
   static double _toDouble(dynamic v) {
     if (v == null) return 0;
     if (v is num) return v.toDouble();
