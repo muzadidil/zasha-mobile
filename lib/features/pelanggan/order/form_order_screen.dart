@@ -1931,12 +1931,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         _currentBid = updated.hargaAjuan;
         _raisingHarga = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-          'Harga dinaikkan jadi ${_formatRp(updated.hargaAjuan)}',
-        ),
-        duration: const Duration(seconds: 2),
-      ));
     } on ApiException catch (e) {
       if (!mounted) {
         _raisingHarga = false;
