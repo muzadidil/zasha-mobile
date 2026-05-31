@@ -1918,8 +1918,14 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     try {
       final updated = await ref
           .read(biddingRepositoryProvider)
-          .raiseHarga(_order.uuid, target);
-      if (!mounted) return;
+          .raiseHarga(_order.uuid, target)
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) {
+        // Widget sudah dispose saat response datang — reset flag supaya
+        // tidak nyangkut kalau widget di-rebuild.
+        _raisingHarga = false;
+        return;
+      }
       setState(() {
         _order = updated;
         _currentBid = updated.hargaAjuan;
@@ -1932,14 +1938,20 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         duration: const Duration(seconds: 2),
       ));
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        _raisingHarga = false;
+        return;
+      }
       setState(() => _raisingHarga = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(e.message),
         backgroundColor: AppColors.danger,
       ));
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        _raisingHarga = false;
+        return;
+      }
       setState(() => _raisingHarga = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(userFriendlyError(e)),
