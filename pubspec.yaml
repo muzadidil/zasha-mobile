@@ -62,6 +62,7 @@ dependencies:
   firebase_core: ^2.27.0
   firebase_messaging: ^14.7.20
   vibration: ^3.1.8
+  flutter_local_notifications: ^18.0.1
 
 dev_dependencies:
   flutter_test:

@@ -14,6 +14,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Core library desugaring — required oleh flutter_local_notifications
+        // (pakai java.time di internal-nya, sementara minSdk app = 24).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -44,4 +47,10 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Pair dgn isCoreLibraryDesugaringEnabled di compileOptions di atas.
+    // Versi 2.0.4+ wajib untuk plugin flutter_local_notifications terbaru.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }

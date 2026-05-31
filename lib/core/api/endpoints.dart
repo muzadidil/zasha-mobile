@@ -43,6 +43,11 @@ class ApiEndpoints {
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';
 
+  // FCM device token (push notification). Pakai bearer Sanctum yg sama.
+  //  - PUT  /fcm-token { token: "..." } → register/update per device
+  //  - DELETE /fcm-token              → unregister pas logout
+  static const String pelangganFcmToken = '/v1/pelanggan/fcm-token';
+
   // Laporan pelanggan (abuse/bug). POST body:
   // { kategori: 'abuse'|'bug', title, deskripsi, severity? (bug only) }
   // Rate-limited di backend.
