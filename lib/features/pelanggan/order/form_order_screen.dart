@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:vibration/vibration.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
@@ -1601,6 +1602,12 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   // double-tap.
   bool _raisingHarga = false;
 
+  // Throttle untuk getar+SnackBar TawaranMasuk. Backend bisa burst-fire
+  // beberapa event TawaranMasuk dalam <1 detik (multi mitra respond hampir
+  // bareng). Tanpa throttle: HP getar belasan kali = annoying. Cooldown
+  // 1.5s = pulse pertama jelas, sisanya silent (UI tetap update via _poll).
+  DateTime? _lastTawaranNotifAt;
+
   // ── Radar map background ────────────────────────────────────────────
   // Map OSM di belakang radar pulse — visual context "area pencarian"
   // di sekitar lokasi pelanggan. Zoom out tiap 5 detik dengan animasi
@@ -1723,6 +1730,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         // Offer baru masuk — fastest path: refetch /status biar offer list +
         // status sinkron. Polling fallback tetap jalan tapi event ini bikin
         // UX instan.
+        _notifyTawaranMasuk();
         _poll();
       case OrderSepakatEvent():
         // Status flip ke sepakat (mis. accept dari device lain) — refetch
@@ -1736,6 +1744,58 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         // Tidak relevan di bidding screen (status pre-sepakat) — diabaikan.
         break;
     }
+  }
+
+  /// Getar + SnackBar "Ada tawaran masuk!" — biar user yang HP-nya di
+  /// saku/meja sadar ada offer baru tanpa harus melototin layar (kayak
+  /// inDrive). HANYA pas app kebuka — kasus app-tertutup ditangani FCM
+  /// terpisah (belum ada).
+  ///
+  /// Throttle 1.5s via [_lastTawaranNotifAt]: burst event jangan bikin HP
+  /// getar belasan kali. Polling/refetch tetep jalan (logika tawaran tidak
+  /// disentuh) — yang di-throttle cuma side-effect getar+SnackBar.
+  Future<void> _notifyTawaranMasuk() async {
+    final now = DateTime.now();
+    final last = _lastTawaranNotifAt;
+    final cooledDown = last == null ||
+        now.difference(last) > const Duration(milliseconds: 1500);
+    _lastTawaranNotifAt = now;
+    if (!cooledDown) return;
+    // Pola 2 pulse strong (250ms, gap 120ms, 250ms) — total ~620ms. Bukan
+    // tik kecil ala HapticFeedback; ngeh walau HP di saku.
+    // Try/catch: device tanpa vibrator atau platform unsupported (web).
+    try {
+      await Vibration.vibrate(pattern: [0, 250, 120, 250]);
+    } catch (_) {
+      // silent
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Row(
+            children: [
+              Icon(Icons.notifications_active,
+                  color: Colors.white, size: 18),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Ada tawaran masuk!',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: AppColors.navy,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
   }
 
   // ── Countdown helpers ───────────────────────────────────────────────────
