@@ -75,8 +75,10 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   Kategori? _selectedCategory;
   final _descController = TextEditingController();
 
-  // Mode catatan: false = teks bebas, true = tabel keterangan + nominal
-  bool _useTabel = false;
+  // Mode catatan: false = teks bebas, true = tabel keterangan + nominal.
+  // Default TABEL — kebanyakan order punya rincian item/biaya. User yang
+  // cuma butuh teks bebas tinggal toggle ke "Catatan".
+  bool _useTabel = true;
   final List<_TabelRow> _tabelRows = <_TabelRow>[];
 
   int _budget = _budgetFloor;
@@ -1093,9 +1095,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.bgWash,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
       ),
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(3),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1118,10 +1120,10 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           boxShadow: active
               ? [
                   BoxShadow(
@@ -1135,8 +1137,8 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
             color: active
                 ? const Color(0xFF1A2240)
                 : const Color(0xFF8892B0),
