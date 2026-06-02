@@ -89,7 +89,7 @@ class AkunScreen extends ConsumerWidget {
                               ),
                               _MenuItem(
                                 icon: Icons.star_outline_rounded,
-                                label: 'Rating Saya Beri',
+                                label: 'Rating Saya',
                                 onTap: () => context.push('/akun/rating'),
                               ),
                             ],
