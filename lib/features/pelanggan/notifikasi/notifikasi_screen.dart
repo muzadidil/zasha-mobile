@@ -438,11 +438,13 @@ class _EmptyNotif extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Update order dan info Zasha akan muncul di sini.',
+              'Notif bakal muncul di sini saat ada tawaran mitra, '
+              'order kamu deal, atau ada info penting dari Zasha.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 color: AppColors.slate600,
+                height: 1.5,
               ),
             ),
           ],
