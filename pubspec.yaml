@@ -27,8 +27,13 @@ dependencies:
   shared_preferences: ^2.2.2
   flutter_secure_storage: ^9.0.0
 
-  # Real-time
-  pusher_channels_flutter: ^2.2.1
+  # Real-time — switched dari pusher_channels_flutter ke dart_pusher_channels.
+  # Alasan: pusher_channels_flutter tidak support custom host (cluster-only,
+  # hardcoded ke ws-{cluster}.pusher.com). dart_pusher_channels pakai
+  # `PusherChannelsOptions.fromHost(scheme/host/port/key)` jadi bisa konek
+  # ke Laravel Reverb sendiri (wss://ws.zasha.online:443). Protokol Pusher
+  # sama persis — nama channel & event TIDAK berubah.
+  dart_pusher_channels: ^1.3.1
 
   # Maps + GPS
   google_maps_flutter: ^2.6.0
@@ -56,6 +61,8 @@ dependencies:
   # Firebase
   firebase_core: ^2.27.0
   firebase_messaging: ^14.7.20
+  vibration: ^3.1.8
+  flutter_local_notifications: ^18.0.1
 
 dev_dependencies:
   flutter_test:

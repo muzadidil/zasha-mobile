@@ -18,6 +18,7 @@ import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/domain/bidding_order.dart';
 import '../features/pelanggan/order/form_order_screen.dart';
+import '../features/pelanggan/order/matched_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
@@ -65,6 +66,22 @@ final routerProvider = Provider<GoRouter>((ref) {
           final order = state.extra;
           if (order is! BiddingOrder) return const RiwayatScreen();
           return OrderDetailScreen(order: order);
+        },
+      ),
+      GoRoute(
+        path: '/orders/matched',
+        builder: (context, state) {
+          // MatchedScreen di-buka ulang dari riwayat untuk status pasca-match
+          // (sepakat/berjalan/selesai). Layar yang sama dengan yang muncul
+          // di flow post→bidding setelah accept offer — PIN, tracking,
+          // rating UI. Pakai onClose = pop (back ke riwayat), bukan
+          // popUntil(isFirst) seperti post flow.
+          final order = state.extra;
+          if (order is! BiddingOrder) return const RiwayatScreen();
+          return MatchedScreen(
+            order: order,
+            onClose: () => context.pop(),
+          );
         },
       ),
       GoRoute(

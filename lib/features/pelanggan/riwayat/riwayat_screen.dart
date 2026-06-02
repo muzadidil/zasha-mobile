@@ -393,9 +393,19 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
   // ── Actions ───────────────────────────────────────────────────────────
 
   void _onTapCard(BiddingOrder o) {
-    // Pass order via state.extra (GoRoute route '/orders/detail').
-    // Object cukup berat untuk encode ke path/query — extra cara paling pas.
-    context.push('/orders/detail', extra: o);
+    // Routing per status:
+    //   sepakat / berjalan / selesai → /orders/matched (MatchedScreen — PIN,
+    //     tracking, rating). Same screen sebagai post flow pasca-match.
+    //   mencari / nego / batal / expired → /orders/detail (read-only +
+    //     opsi batal/order-lagi sesuai status).
+    // BiddingOrder di-pass via state.extra — object berat, gak realistic
+    // di-encode lewat path/query.
+    final kind = _kindOf(o.status);
+    final isActive = kind == _StatusKind.sepakat ||
+        kind == _StatusKind.berjalan ||
+        kind == _StatusKind.selesai;
+    final route = isActive ? '/orders/matched' : '/orders/detail';
+    context.push(route, extra: o);
   }
 
   void _orderLagi(BiddingOrder o) {

@@ -1,50 +1,70 @@
 /// Konfigurasi aplikasi (compile-time constants).
 ///
-/// **Pusher key adalah PUBLIC** (didesain disebar ke client). Secret backend
-/// only di .env (`PUSHER_APP_SECRET`), gak di-expose. Security model: channel
-/// auth di backend (`/api/broadcasting/auth` + Sanctum bearer), bukan
-/// secrecy key. Aman di-hardcode di sini.
+/// **Pusher/Reverb app key adalah PUBLIC** (didesain disebar ke client). Secret
+/// backend only di .env (`PUSHER_APP_SECRET` di Laravel), gak di-expose.
+/// Security model: channel auth di backend (`/broadcasting/auth` + Sanctum
+/// bearer), bukan secrecy key. Aman di-hardcode di sini.
 ///
-/// Cara override saat build/dev (mis. point ke Pusher project lain):
-///   flutter run --dart-define=PUSHER_KEY=xxx --dart-define=PUSHER_CLUSTER=ap1
+/// Konek ke **Laravel Reverb self-hosted** di `wss://ws.zasha.online:443`,
+/// bukan Pusher cloud. Reverb pakai protokol Pusher persis — nama channel &
+/// event identik di backend. SDK Flutter pakai `dart_pusher_channels` karena
+/// support custom host (pusher_channels_flutter tidak).
 ///
-/// `String.fromEnvironment` dengan defaultValue → kalau --dart-define tidak
-/// di-pass, dipakai nilai default di bawah. Berlaku untuk Web + Mobile.
+/// Cara override saat build/dev (mis. point ke server staging):
+///   flutter run --dart-define=PUSHER_KEY=xxx \
+///               --dart-define=PUSHER_HOST=ws.staging.zasha.online \
+///               --dart-define=PUSHER_PORT=443 \
+///               --dart-define=PUSHER_SCHEME=wss
+///
+/// `String.fromEnvironment` / `int.fromEnvironment` dengan defaultValue →
+/// kalau --dart-define tidak di-pass, dipakai nilai default. Berlaku Web + Mobile.
 class AppConfig {
-  /// Pusher app key produksi (zasha.online). Public — disebar ke client.
+  /// Reverb app key produksi (zasha.online). Public — disebar ke client.
   static const String pusherKey = String.fromEnvironment(
     'PUSHER_KEY',
-    defaultValue: '5e88e4467f454ead8ec9',
+    defaultValue: '5vfrcvbzdhhvqeyjuudl',
   );
 
-  /// Pusher cluster (ap1 = Singapore, default produksi).
-  static const String pusherCluster = String.fromEnvironment(
-    'PUSHER_CLUSTER',
-    defaultValue: 'ap1',
+  /// Host WebSocket Reverb. Tanpa scheme, tanpa port — itu dipisah.
+  static const String pusherHost = String.fromEnvironment(
+    'PUSHER_HOST',
+    defaultValue: 'ws.zasha.online',
   );
 
-  /// Force TLS — semua koneksi Pusher pakai wss:// (port 443). Wajib true
-  /// untuk environment production HTTPS (browser block mixed-content kalau
-  /// page HTTPS subscribe ke ws:// non-TLS).
-  static const bool pusherUseTLS = true;
+  /// Port WebSocket. 443 = TLS port standar (sama dengan https).
+  static const int pusherPort = int.fromEnvironment(
+    'PUSHER_PORT',
+    defaultValue: 443,
+  );
+
+  /// Scheme protokol. `wss` = WebSocket Secure (TLS). Untuk dev lokal tanpa
+  /// TLS, override jadi `ws`. Browser di page HTTPS block mixed-content
+  /// kalau pakai `ws`.
+  static const String pusherScheme = String.fromEnvironment(
+    'PUSHER_SCHEME',
+    defaultValue: 'wss',
+  );
 
   /// Base URL API backend. Sumber tunggal — dipakai di ApiEndpoints + Pusher
-  /// onAuthorizer (POST /broadcasting/auth).
+  /// auth delegate (POST /broadcasting/auth).
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://zasha.online/api',
   );
 
-  /// True kalau key di-config dengan nilai non-placeholder. Service pakai
-  /// ini buat short-circuit init kalau dev intentionally pass empty key.
-  static bool get pusherConfigured => pusherKey.isNotEmpty;
+  /// True kalau key + host di-config. Service pakai ini buat short-circuit
+  /// init kalau dev intentionally pass empty key/host. Widen dari pengecekan
+  /// key-only (legacy Pusher cloud) karena Reverb butuh host eksplisit.
+  static bool get pusherConfigured =>
+      pusherKey.isNotEmpty && pusherHost.isNotEmpty;
 
   /// Polling interval untuk bidding/matched screen.
   ///
-  /// Saat Pusher available → 15s (cuma reconciliation untuk missed event).
-  /// Saat Pusher NOT configured (compile-time signal kalau --dart-define
-  /// PUSHER_KEY="" di-pass) → 5s, biar bidding 60s window dapet ~12 poll
-  /// cycle bukan cuma 4 — match perilaku lama 3s polling tanpa Pusher.
+  /// Saat realtime configured → 15s (cuma reconciliation untuk missed event).
+  /// Saat realtime NOT configured (compile-time signal kalau --dart-define
+  /// PUSHER_KEY="" atau PUSHER_HOST="" di-pass) → 5s, biar bidding 60s window
+  /// dapet ~12 poll cycle bukan cuma 4 — match perilaku lama 3s polling
+  /// tanpa Pusher.
   ///
   /// Reactive degradation (runtime auth fail / disconnect mid-session) di-
   /// handle separately via PusherService.realtimeAvailable di consumer.

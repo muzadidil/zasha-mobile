@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/errors/api_exception.dart';
+import '../../core/notif/fcm_service.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/auth_models.dart';
@@ -72,6 +74,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
       await AuthStorage.saveUserRole('pelanggan');
 
       state = state.copyWith(isLoading: false, user: response.user);
+      // Sync FCM token ke backend SETELAH bearer Sanctum tersimpan (Dio
+      // interceptor baca dari AuthStorage). Fire-and-forget — UI gak nunggu.
+      unawaited(FcmService.instance.syncTokenToBackend());
       return true;
     } catch (e) {
       // Pesan bersih dari ApiException.message ("Nomor HP atau password
@@ -105,6 +110,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       await AuthStorage.saveUserRole('pelanggan');
 
       state = state.copyWith(isLoading: false, user: response.user);
+      // Sync FCM token — sama alasan dgn login (lihat komen di sana).
+      unawaited(FcmService.instance.syncTokenToBackend());
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -119,6 +126,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    // Hapus FCM token di backend DULU — bearer Sanctum masih valid di
+    // AuthStorage, Dio interceptor masih nempelin. Kalau urutan dibalik
+    // (clear dulu), DELETE return 401 dan token nyangkut di DB → notif
+    // bisa jatuh ke device user yang udah logout.
+    await FcmService.instance.deleteServerToken();
     await _repo.logout();
     await AuthStorage.clear();
     state = const AuthState();

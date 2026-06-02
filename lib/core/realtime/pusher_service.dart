@@ -1,42 +1,53 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:dart_pusher_channels/dart_pusher_channels.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:pusher_channels_flutter/pusher_channels_flutter.dart';
 import '../api/api_client.dart';
 import '../api/endpoints.dart';
 import '../config/app_config.dart';
 import '../storage/auth_storage.dart';
 
-/// Singleton service untuk subscribe Pusher events dari backend Zasha.
+/// Singleton service untuk subscribe realtime events dari backend Zasha.
+///
+/// **Backend:** Laravel Reverb self-hosted di `wss://ws.zasha.online:443`
+/// (protokol Pusher kompatibel — nama channel & event identik dengan Pusher
+/// SaaS). SDK: `dart_pusher_channels` 1.3.1 (pusher_channels_flutter di-drop
+/// karena tidak support custom host).
 ///
 /// Lifecycle:
-///   - `init()` dipanggil lazy oleh `subscribeOrder()` — connect ke Pusher
-///     sekali, lalu re-used selama app hidup.
+///   - `init()` dipanggil lazy oleh `subscribeOrder()` — bikin client +
+///     connect sekali, re-used selama app hidup.
 ///   - `subscribeOrder(uuid)` ref-counted: multiple caller di uuid yang sama
-///     hanya subscribe 1 kali ke Pusher, stream-nya broadcast ke semua
-///     listener.
-///   - `unsubscribeOrder(uuid)` decrement ref. Saat 0, unsubscribe dari
-///     Pusher + close StreamController.
+///     hanya subscribe 1 kali ke server, stream-nya broadcast ke semua listener.
+///   - `unsubscribeOrder(uuid)` decrement ref. Saat 0, unsubscribe dari server
+///     + cancel per-event StreamSubscription + close StreamController.
 ///   - `dispose()` full shutdown (jarang dipanggil — biasanya cukup unsub).
 ///
-/// Auth: POST /api/broadcasting/auth dgn header `Authorization: Bearer
-/// <sanctum_pelanggan token>`. Backend handle multi-guard
-/// (sanctum_zasha,sanctum_pelanggan).
+/// Auth private channel: POST `/broadcasting/auth` dengan Bearer Sanctum
+/// token (auto-inject via Dio interceptor). Kita pakai custom authorizer
+/// (implement `EndpointAuthorizableChannelAuthorizationDelegate`) BUKAN
+/// built-in `HttpTokenAuthorizationDelegate.forPrivateChannel` — karena
+/// built-in cuma terima headers statis di init, padahal Sanctum token bisa
+/// rotate antar subscribe. Custom delegate baca token segar tiap auth call.
 ///
-/// Web compat: pakai `pusher_channels_flutter` ^2.2.1 yg di Flutter Web
-/// auto-load `pusher-js` lewat platform interface. Tambahkan script tag di
-/// `web/index.html`:
-///   <script src="https://js.pusher.com/8.4.0/pusher.min.js"></script>
+/// Reconnect: SDK auto-reconnect saat socket drop (controller.dart:313-325).
+/// Kita listen `client.onConnectionEstablished` lalu panggil
+/// `subscribeIfNotUnsubscribed()` di semua channel cache (canonical pattern
+/// dari SDK example) supaya channel re-auth + re-subscribe otomatis.
 ///
-/// Polling tetap jalan sebagai fallback (interval extended di consumer) —
-/// kalau Pusher disconnect/auth gagal, polling jadi satu-satunya sumber.
+/// Polling tetap jalan sebagai fallback (interval di AppConfig
+/// pollingFallbackInterval) — kalau realtime disconnect/auth gagal, polling
+/// jadi satu-satunya sumber. JANGAN dimatikan.
 class PusherService {
   PusherService._();
   static final PusherService instance = PusherService._();
 
-  final PusherChannelsFlutter _pusher = PusherChannelsFlutter.getInstance();
-  Completer<bool>? _initCompleter; // pending/succeeded init
+  PusherChannelsClient? _client;
+  StreamSubscription<PusherChannelsClientLifeCycleState>? _lifecycleSub;
+  StreamSubscription<void>? _reconnectSub;
+
+  Completer<bool>? _initCompleter;
   bool _initSucceeded = false;
   bool _isConnected = false;
 
@@ -55,31 +66,31 @@ class PusherService {
 
   bool get isConnected => _isConnected;
 
-  /// True kalau init sukses DAN paling tidak satu subscribe sudah berhasil.
-  /// Consumer pakai ini buat shorten polling interval atau show "Mode hemat"
-  /// indikator saat realtime path mati. Default false.
+  /// True kalau init sukses DAN socket established. Consumer pakai ini buat
+  /// shorten polling interval atau show "Mode hemat" indikator saat realtime
+  /// path mati. Default false.
   bool get realtimeAvailable => _initSucceeded && _isConnected;
 
   /// Public init handle — explicit eager init (mis. dipanggil di main()
   /// setelah login sukses). Idempotent dengan lazy init di subscribeOrder.
-  /// Return true kalau Pusher siap dipakai.
+  /// Return true kalau client siap dipakai.
   Future<bool> init() => _ensureInit();
 
   /// Init sekali per app lifetime. Idempotent — call concurrent aman, semua
-  /// awaiter dapet Future yang sama. Return `false` kalau key belum di-config
-  /// atau init gagal. Saat gagal (catch path), reset completer supaya retry
-  /// di subscribeOrder berikutnya bisa coba init ulang — penting karena
-  /// failure mode utama adalah transient (cold-start race dgn API call lain).
+  /// awaiter dapet Future yang sama. Return `false` kalau key/host belum
+  /// di-config atau init gagal. Saat gagal (catch path), reset completer
+  /// supaya retry di subscribeOrder berikutnya bisa coba init ulang —
+  /// penting karena failure mode utama adalah transient (cold-start race
+  /// dengan API call lain).
   Future<bool> _ensureInit() async {
     if (_initCompleter != null) return _initCompleter!.future;
     final completer = Completer<bool>();
     _initCompleter = completer;
 
     if (!AppConfig.pusherConfigured) {
-      // Belum di-set up — non-transient, cache forever (sampai hot restart).
       if (kDebugMode) {
         debugPrint(
-          '[PusherService] PUSHER_KEY belum di-set. Skip init. '
+          '[PusherService] PUSHER_KEY / PUSHER_HOST belum di-set. Skip init. '
           'Lihat lib/core/config/app_config.dart.',
         );
       }
@@ -88,17 +99,46 @@ class PusherService {
     }
 
     try {
-      await _pusher.init(
-        apiKey: AppConfig.pusherKey,
-        cluster: AppConfig.pusherCluster,
-        useTLS: AppConfig.pusherUseTLS,
-        onConnectionStateChange: _onConnectionStateChange,
-        onError: _onError,
-        onSubscriptionError: _onSubscriptionError,
-        onEvent: _onEvent,
-        onAuthorizer: _authorizer,
+      final options = PusherChannelsOptions.fromHost(
+        scheme: AppConfig.pusherScheme,
+        host: AppConfig.pusherHost,
+        port: AppConfig.pusherPort,
+        key: AppConfig.pusherKey,
       );
-      await _pusher.connect();
+
+      final client = PusherChannelsClient.websocket(
+        options: options,
+        connectionErrorHandler: (exception, trace, refresh) {
+          if (kDebugMode) {
+            debugPrint('[PusherService] connection error: $exception');
+          }
+          // SDK auto-reconnects on socket drop via controller._shouldReconnectOnDone.
+          // JANGAN panggil refresh() di sini — itu force-cycle dan bisa loop kalau
+          // backend lagi 5xx. Biarin SDK manage exponential backoff sendiri.
+        },
+      );
+      _client = client;
+
+      // Listen lifecycle untuk update _isConnected.
+      _lifecycleSub = client.lifecycleStream.listen(_onLifecycleState);
+
+      // Auto re-subscribe semua channel cache saat socket re-established.
+      // Pola canonical dari SDK example: subscribeIfNotUnsubscribed() akan
+      // re-trigger auth POST + send pusher:subscribe lagi (private_channel.dart
+      // override subscribe()).
+      _reconnectSub = client.onConnectionEstablished.listen((_) {
+        for (final entry in _channels.values) {
+          try {
+            entry.channel.subscribeIfNotUnsubscribed();
+          } catch (e) {
+            if (kDebugMode) {
+              debugPrint('[PusherService] re-subscribe failed: $e');
+            }
+          }
+        }
+      });
+
+      await client.connect();
       _initSucceeded = true;
       completer.complete(true);
       return true;
@@ -106,9 +146,14 @@ class PusherService {
       if (kDebugMode) {
         debugPrint('[PusherService] init gagal: $e\n$st');
       }
-      // Transient failure (network blip, Pusher 503) — reset completer
-      // supaya next subscribeOrder bisa retry init. Tanpa reset, satu fail
-      // = permanent silent degradation untuk seumur app process.
+      // Transient failure (network blip, server 503) — reset supaya next
+      // subscribeOrder bisa retry init. Tanpa reset, satu fail = permanent
+      // silent degradation seumur app process.
+      await _lifecycleSub?.cancel();
+      _lifecycleSub = null;
+      await _reconnectSub?.cancel();
+      _reconnectSub = null;
+      _client = null;
       _initCompleter = null;
       completer.complete(false);
       return false;
@@ -126,58 +171,107 @@ class PusherService {
   /// langsung close, consumer pasti fallback ke polling.
   Future<Stream<OrderRealtimeEvent>> subscribeOrder(String uuid) async {
     final ok = await _ensureInit();
-    if (!ok) {
-      // Empty stream — listener langsung dapet onDone.
+    if (!ok || _client == null) {
       return const Stream<OrderRealtimeEvent>.empty();
     }
 
     final channelName = _channelName(uuid);
     var entry = _channels[channelName];
-    if (entry == null) {
-      // ATOMIC: register entry + refCount=1 SEBELUM await _pusher.subscribe.
-      // Tanpa ini ada race: caller B yang masuk selama caller A await akan
-      // baca entry (refCount=0), increment ke 1, return stream — kalau A
-      // subsequently fail, A close controller-nya, B dapet dead stream.
+    if (entry != null) {
+      entry.refCount++;
+      return entry.controller.stream;
+    }
+
+    // ATOMIC: register entry SEBELUM `ch.subscribe()` supaya caller B yang
+    // masuk selama auth POST async tidak dapet dead stream.
+    final controller =
+        StreamController<OrderRealtimeEvent>.broadcast();
+    final eventSubs = <StreamSubscription<ChannelReadEvent>>[];
+
+    try {
+      final ch = _client!.privateChannel(
+        channelName,
+        authorizationDelegate: _ZashaPrivateAuthDelegate(),
+      );
+
+      // Bind 5 event SEBELUM subscribe — supaya kalau frame pertama datang
+      // immediately after pusher:subscription_succeeded, listener-nya udah
+      // siap. bind() return Stream<ChannelReadEvent>; sub-nya nyalain stream.
+      eventSubs.addAll([
+        ch.bind('TawaranMasuk').listen((e) => _safeEmit(
+              controller,
+              () => TawaranMasukEvent.fromJson(_payload(e)),
+              'TawaranMasuk',
+            )),
+        ch.bind('OrderStatusChanged').listen((e) => _safeEmit(
+              controller,
+              () => OrderStatusChangedEvent.fromJson(_payload(e)),
+              'OrderStatusChanged',
+            )),
+        ch.bind('OrderSepakat').listen((e) => _safeEmit(
+              controller,
+              () => OrderSepakatEvent.fromJson(_payload(e)),
+              'OrderSepakat',
+            )),
+        ch.bind('OrderBerjalan').listen((e) => _safeEmit(
+              controller,
+              () => OrderBerjalanEvent.fromJson(_payload(e)),
+              'OrderBerjalan',
+            )),
+        ch.bind('MitraLocationUpdated').listen((e) => _safeEmit(
+              controller,
+              () => MitraLocationUpdatedEvent.fromJson(_payload(e)),
+              'MitraLocationUpdated',
+            )),
+      ]);
+
       entry = _OrderChannelEntry(
-        controller: StreamController<OrderRealtimeEvent>.broadcast(),
+        controller: controller,
+        channel: ch,
+        eventSubs: eventSubs,
         refCount: 1,
       );
       _channels[channelName] = entry;
-      try {
-        await _pusher.subscribe(channelName: channelName);
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('[PusherService] subscribe $channelName gagal: $e');
-        }
-        // Cuma cleanup kalau gak ada caller lain yang piggy-back selama
-        // await. Kalau refCount > 1, caller B udah ngandelin stream-nya —
-        // biarin entry hidup, B akan trigger cleanup pas unsubscribe-nya
-        // (refCount akan turun ke 1, lalu 0).
-        if (entry.refCount <= 1) {
-          await entry.controller.close();
-          _channels.remove(channelName);
-        }
-        return const Stream<OrderRealtimeEvent>.empty();
-      }
-      // Subscribe sukses — entry udah ter-register dgn refCount=1. Stream
-      // pertama untuk caller A, return langsung.
+
+      // PrivateChannel.subscribe() override-nya async-auth internal — gak
+      // return Future, tapi sambil background kerja: tarik authKey via
+      // delegate, kirim pusher:subscribe dengan auth=<authKey>. Error auth
+      // di-callback via _ZashaPrivateAuthDelegate.onAuthFailed → log debug,
+      // channel stay un-subscribed, stream tetap hidup, polling fallback
+      // ambil alih.
+      ch.subscribe();
+
       return entry.controller.stream;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[PusherService] subscribe $channelName gagal: $e');
+      }
+      for (final s in eventSubs) {
+        await s.cancel();
+      }
+      await controller.close();
+      _channels.remove(channelName);
+      return const Stream<OrderRealtimeEvent>.empty();
     }
-    // Existing entry (caller A udah register dulu) — piggy-back.
-    entry.refCount++;
-    return entry.controller.stream;
   }
 
-  /// Decrement ref count untuk uuid. Saat 0 → unsubscribe dari Pusher + close
-  /// controller. Idempotent — call pada uuid yg gak ada = no-op.
+  /// Decrement ref count untuk uuid. Saat 0 → cancel per-event subscription,
+  /// unsubscribe channel di server, close controller. Idempotent — call pada
+  /// uuid yg gak ada = no-op.
   Future<void> unsubscribeOrder(String uuid) async {
     final channelName = _channelName(uuid);
     final entry = _channels[channelName];
     if (entry == null) return;
     entry.refCount--;
     if (entry.refCount <= 0) {
+      for (final s in entry.eventSubs) {
+        await s.cancel();
+      }
       try {
-        await _pusher.unsubscribe(channelName: channelName);
+        // PrivateChannel.unsubscribe() sync void (private_channel.dart:118)
+        // — kirim pusher:unsubscribe ke server. Channel instance tetap cached
+        // di SDK ChannelsManager, bisa di-subscribe lagi nanti kalau perlu.
+        entry.channel.unsubscribe();
       } catch (_) {
         // ignore — channel mungkin udah disconnect dari sisi server
       }
@@ -186,7 +280,7 @@ class PusherService {
     }
   }
 
-  /// Full shutdown. Biasanya tidak dipanggil (Pusher connection di-share
+  /// Full shutdown. Biasanya tidak dipanggil (client connection di-share
   /// sepanjang app lifetime). Tersedia buat test / logout flow.
   ///
   /// NOTE: tidak close `_globalController` — singleton, bisa hidup ulang
@@ -195,12 +289,28 @@ class PusherService {
   /// jadi gak bisa swap di production.
   Future<void> dispose() async {
     for (final entry in _channels.values) {
+      for (final s in entry.eventSubs) {
+        await s.cancel();
+      }
+      try {
+        entry.channel.unsubscribe();
+      } catch (_) {}
       await entry.controller.close();
     }
     _channels.clear();
+
+    await _lifecycleSub?.cancel();
+    _lifecycleSub = null;
+    await _reconnectSub?.cancel();
+    _reconnectSub = null;
+
     try {
-      await _pusher.disconnect();
+      await _client?.disconnect();
     } catch (_) {}
+    // NOTE: tidak panggil _client?.dispose() — itu full tear-down controller
+    // dan client gak bisa reuse. Match perilaku lama (cuma disconnect, supaya
+    // _ensureInit bisa konstruksi ulang kalau dipanggil lagi).
+    _client = null;
     _isConnected = false;
     _initSucceeded = false;
     _initCompleter = null;
@@ -210,136 +320,137 @@ class PusherService {
 
   String _channelName(String uuid) => 'private-order.$uuid';
 
-  void _onConnectionStateChange(String prev, String current) {
-    _isConnected = current == 'CONNECTED';
+  void _onLifecycleState(PusherChannelsClientLifeCycleState state) {
+    // Hanya `establishedConnection` yang dianggap "connected" — semua state
+    // lain (pendingConnection, reconnecting, disconnected, connectionError,
+    // gotPusherError, inactive, disposed) → false. Bukan masalah kalau false
+    // selama reconnect window karena event tidak datang di socket mati.
+    _isConnected =
+        state == PusherChannelsClientLifeCycleState.establishedConnection;
     if (kDebugMode) {
-      debugPrint('[PusherService] connection: $prev → $current');
+      debugPrint('[PusherService] lifecycle: $state (connected=$_isConnected)');
     }
   }
 
-  void _onError(String message, int? code, dynamic e) {
-    if (kDebugMode) {
-      debugPrint('[PusherService] error: $message (code=$code, e=$e)');
-    }
-  }
-
-  void _onSubscriptionError(String message, dynamic e) {
-    if (kDebugMode) {
-      debugPrint('[PusherService] subscribe error: $message ($e)');
-    }
-  }
-
-  void _onEvent(PusherEvent event) {
-    final parsed = _parseEvent(event);
-    if (parsed == null) return;
-    // Fan-out ke per-channel stream (typed consumer) DAN global stream
-    // (untyped/global consumer). Keduanya optional — kalau gak ada
-    // listener, broadcast controller silent-drop event.
-    final entry = _channels[event.channelName];
-    if (entry != null && !entry.controller.isClosed) {
-      entry.controller.add(parsed);
-    }
-    if (!_globalController.isClosed) {
-      _globalController.add(parsed);
-    }
-  }
-
-  OrderRealtimeEvent? _parseEvent(PusherEvent event) {
-    final raw = event.data;
-    Map<String, dynamic> data;
+  /// Ambil payload dari ChannelReadEvent. SDK kirim `data` sebagai dynamic
+  /// (biasanya String JSON-encoded). `tryGetDataAsMap()` parse lalu return
+  /// Map atau null. Fallback manual jsonDecode utk corner case raw String/Map.
+  Map<String, dynamic> _payload(ChannelReadEvent e) {
+    final m = e.tryGetDataAsMap();
+    if (m != null) return m;
+    final raw = e.data;
     try {
       final decoded = raw is String ? jsonDecode(raw) : raw;
-      if (decoded is! Map) return null;
-      data = Map<String, dynamic>.from(decoded);
-    } catch (_) {
-      return null;
-    }
-    switch (event.eventName) {
-      case 'TawaranMasuk':
-        return TawaranMasukEvent.fromJson(data);
-      case 'OrderStatusChanged':
-        return OrderStatusChangedEvent.fromJson(data);
-      case 'OrderSepakat':
-        return OrderSepakatEvent.fromJson(data);
-      case 'OrderBerjalan':
-        return OrderBerjalanEvent.fromJson(data);
-      case 'MitraLocationUpdated':
-        return MitraLocationUpdatedEvent.fromJson(data);
-      default:
-        return null;
-    }
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return const {};
   }
 
-  /// onAuthorizer callback dari pusher_channels_flutter.
-  /// POST ke /api/broadcasting/auth dgn Sanctum bearer (auto via interceptor).
-  /// Backend balikin `{"auth":"key:signature"}` — kita return as-is.
-  Future<Map<String, dynamic>?> _authorizer(
-    String channelName,
-    String socketId,
-    dynamic options,
-  ) async {
+  /// Wrap factory `fromJson` di try/catch — kalau payload Reverb missing
+  /// required field (offer_id, order_uuid, dst), fromJson throw cast error.
+  /// Old `_parseEvent` silently return null → di kita silent-drop juga.
+  /// Tanpa wrap, satu bad frame bisa close bind() stream untuk channel itu.
+  void _safeEmit(
+    StreamController<OrderRealtimeEvent> ch,
+    OrderRealtimeEvent Function() build,
+    String eventName,
+  ) {
+    OrderRealtimeEvent parsed;
     try {
-      final token = await AuthStorage.getToken();
-      if (token == null || token.isEmpty) return null;
-      // Pakai Dio dgn baseUrl ApiClient. Interceptor auto-attach Bearer.
-      // Body: application/x-www-form-urlencoded (canonical Pusher auth
-      // format; sama dengan pusher-js default). FormData = multipart, gak
-      // dipakai di sini karena Laravel Broadcast::auth() simpler dgn form-
-      // encoded params.
-      final dio = ApiClient.createDio();
-      final resp = await dio.post<dynamic>(
-        ApiEndpoints.broadcastingAuth,
-        data: {
-          'socket_id': socketId,
-          'channel_name': channelName,
-        },
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-        ),
-      );
-      // Validasi shape: backend Laravel Broadcast::auth() balikin
-      // {"auth": "<key>:<sig>"} untuk private channel. Tanpa cek, response
-      // 200 kosong / wrong shape dilewatkan ke Pusher SDK yang akan fail
-      // dgn error obscure ("subscription_error"). Cek eksplisit di sini
-      // bikin debug lebih jelas dan return null = clean auth failure.
-      final body = resp.data;
-      Map<String, dynamic>? decoded;
-      if (body is Map) {
-        decoded = Map<String, dynamic>.from(body);
-      } else if (body is String) {
-        try {
-          final parsed = jsonDecode(body);
-          if (parsed is Map) decoded = Map<String, dynamic>.from(parsed);
-        } catch (_) {}
-      }
-      if (decoded == null || decoded['auth'] is! String) {
-        if (kDebugMode) {
-          debugPrint(
-            '[PusherService] auth response shape invalid for $channelName: '
-            '${body.runtimeType}, keys=${decoded?.keys.toList()}',
-          );
-        }
-        return null;
-      }
-      return decoded;
+      parsed = build();
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('[PusherService] authorizer gagal ($channelName): $e');
+        debugPrint('[PusherService] parse $eventName gagal: $e');
       }
-      return null;
+      return;
     }
+    if (!ch.isClosed) ch.add(parsed);
+    if (!_globalController.isClosed) _globalController.add(parsed);
+  }
+}
+
+/// Custom authorizer untuk private channel Reverb. POST ke
+/// `/broadcasting/auth` dengan Bearer Sanctum (auto via Dio interceptor) +
+/// body form-encoded `{socket_id, channel_name}` — canonical Pusher auth
+/// shape, sama persis dengan implementasi lama. Backend Laravel
+/// `Broadcast::auth()` balikin `{"auth":"key:signature"}` → kita bungkus
+/// jadi `PrivateChannelAuthorizationData(authKey: auth)`.
+///
+/// Kenapa custom (bukan `EndpointAuthorizableChannelTokenAuthorizationDelegate
+/// .forPrivateChannel`): yg built-in cuma terima headers STATIS di init,
+/// padahal Sanctum token bisa rotate antar subscribe call (mis. setelah
+/// refresh token). Custom delegate baca token segar tiap auth via
+/// AuthStorage.getToken().
+class _ZashaPrivateAuthDelegate
+    implements EndpointAuthorizableChannelAuthorizationDelegate<
+        PrivateChannelAuthorizationData> {
+  @override
+  EndpointAuthFailedCallback? get onAuthFailed => (exception, trace) {
+        if (kDebugMode) {
+          debugPrint('[PusherService] private-channel auth failed: $exception');
+        }
+      };
+
+  @override
+  Future<PrivateChannelAuthorizationData> authorizationData(
+    String socketId,
+    String channelName,
+  ) async {
+    final token = await AuthStorage.getToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('No auth token for $channelName');
+    }
+    // Pakai Dio dgn baseUrl ApiClient. Interceptor auto-attach Bearer.
+    // Form-encoded body sama dengan implementasi lama — Laravel
+    // Broadcast::auth() lebih simple parse dari urlencoded vs JSON.
+    final dio = ApiClient.createDio();
+    final resp = await dio.post<dynamic>(
+      ApiEndpoints.broadcastingAuth,
+      data: {
+        'socket_id': socketId,
+        'channel_name': channelName,
+      },
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+      ),
+    );
+    final body = resp.data;
+    Map<String, dynamic>? decoded;
+    if (body is Map) {
+      decoded = Map<String, dynamic>.from(body);
+    } else if (body is String) {
+      try {
+        final parsed = jsonDecode(body);
+        if (parsed is Map) decoded = Map<String, dynamic>.from(parsed);
+      } catch (_) {}
+    }
+    final auth = decoded?['auth'];
+    if (auth is! String || auth.isEmpty) {
+      throw StateError(
+        'Invalid auth response shape for $channelName: '
+        '${body.runtimeType}, keys=${decoded?.keys.toList()}',
+      );
+    }
+    return PrivateChannelAuthorizationData(authKey: auth);
   }
 }
 
 class _OrderChannelEntry {
   final StreamController<OrderRealtimeEvent> controller;
+  final PrivateChannel channel;
+  final List<StreamSubscription<ChannelReadEvent>> eventSubs;
   int refCount;
 
-  _OrderChannelEntry({required this.controller, required this.refCount});
+  _OrderChannelEntry({
+    required this.controller,
+    required this.channel,
+    required this.eventSubs,
+    required this.refCount,
+  });
 }
 
 // ============================================================
-// EVENT TYPES — sealed hierarchy
+// EVENT TYPES — sealed hierarchy (PUBLIC API, preserved verbatim)
 // ============================================================
 
 sealed class OrderRealtimeEvent {
