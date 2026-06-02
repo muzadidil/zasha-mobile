@@ -305,9 +305,16 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
           perm == LocationPermission.deniedForever) {
         return (lat: _defaultLat, lng: _defaultLng);
       }
+      // Fast path: pakai last-known position kalau ada (native cache, ~instan).
+      // Akurasi cukup buat lokasi order (city-scale matching). Hemat 1-8 detik
+      // tunggu GPS warm-up — masalah utama tombol "Cari Mitra" kerasa nyangkut.
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) {
+        return (lat: last.latitude, lng: last.longitude);
+      }
       final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 8),
+        desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
       );
       return (lat: pos.latitude, lng: pos.longitude);
     } catch (_) {
@@ -1373,11 +1380,20 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         child: SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            onPressed: _isFormValid ? _cariMitra : null,
-            icon: const Icon(Icons.search, size: 22),
-            label: const Text(
-              'Cari Mitra',
-              style: TextStyle(
+            onPressed: (_isFormValid && !_submitting) ? _cariMitra : null,
+            icon: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: AppColors.navyDark,
+                    ),
+                  )
+                : const Icon(Icons.search, size: 22),
+            label: Text(
+              _submitting ? 'Mencari mitra…' : 'Cari Mitra',
+              style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.2,
