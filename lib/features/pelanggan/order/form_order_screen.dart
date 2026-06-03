@@ -749,7 +749,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                 borderRadius: BorderRadius.circular(4),
               ),
               child: const Text(
-                'Â© OpenStreetMap contributors',
+                '© OpenStreetMap contributors',
                 style: TextStyle(
                   fontSize: 10,
                   color: AppColors.slate800,
@@ -1042,7 +1042,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Min. ${_formatRp(_budgetMin)} Â· step ${_formatRp(_budgetStep)}',
+                      'Min. ${_formatRp(_budgetMin)} · step ${_formatRp(_budgetStep)}',
                       style: const TextStyle(
                         fontSize: 10,
                         color: Colors.white70,
@@ -1699,19 +1699,11 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Estimasi ${_formatRp(est.estimasiHarga)}',
+                  'Estimasi ${_formatRp(est.estimasiHarga)} · $jarakStr km',
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: AppColors.navy,
-                  ),
-                ),
-                Text(
-                  '$jarakStr km'
-                  '${est.tarifPerKm > 0 ? ' Â· ${_formatRp(est.tarifPerKm)}/km' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF566B85),
                   ),
                 ),
               ],
@@ -2556,7 +2548,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
               borderRadius: BorderRadius.circular(4),
             ),
             child: const Text(
-              'Â© OpenStreetMap contributors',
+              '© OpenStreetMap contributors',
               style: TextStyle(
                 fontSize: 10,
                 color: AppColors.slate800,
