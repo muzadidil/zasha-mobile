@@ -69,6 +69,11 @@ class ApiEndpoints {
   static const String placesDetails = '/v1/pelanggan/places/details';
   static const String placesReverse = '/v1/pelanggan/places/reverse';
 
+  // Estimasi harga order (jastip-style kategori). POST body:
+  // { kategori_id, pickup_lat, pickup_lng, tujuan_lat, tujuan_lng }
+  // Response: { estimasi_harga, jarak_km, tarif_per_km, sumber }
+  static const String orderEstimasiHarga = '/v1/pelanggan/order/estimasi-harga';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';

@@ -6,11 +6,26 @@ class Kategori {
   final String slug;
   final int hargaMinimum;
 
+  /// Kategori jastip-style (mis. titip-beli) butuh alamat pickup terpisah
+  /// dari alamat tujuan. Default `false` kalau backend belum kirim field —
+  /// form jalan kayak biasa.
+  final bool butuhAlamatPickup;
+
+  /// Server bisa hitung estimasi harga dari jarak pickup → tujuan
+  /// (`POST /v1/pelanggan/order/estimasi-harga`). Default `false`.
+  final bool estimasiHargaAktif;
+
+  /// Tarif Rp per km untuk preview UI. 0 = tidak ada.
+  final int tarifPerKm;
+
   const Kategori({
     required this.id,
     required this.nama,
     required this.slug,
     required this.hargaMinimum,
+    this.butuhAlamatPickup = false,
+    this.estimasiHargaAktif = false,
+    this.tarifPerKm = 0,
   });
 
   factory Kategori.fromJson(Map<String, dynamic> json) {
@@ -19,6 +34,9 @@ class Kategori {
       nama: (json['nama'] ?? '') as String,
       slug: (json['slug'] ?? '') as String,
       hargaMinimum: (json['harga_minimum'] as num?)?.toInt() ?? 0,
+      butuhAlamatPickup: json['butuh_alamat_pickup'] == true,
+      estimasiHargaAktif: json['estimasi_harga_aktif'] == true,
+      tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
     );
   }
 

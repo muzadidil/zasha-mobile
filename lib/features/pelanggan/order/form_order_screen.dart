@@ -20,6 +20,7 @@ import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/alamat_repository.dart';
+import '../akun/data/places_repository.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
@@ -86,6 +87,23 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   String _alamatMode = 'saved'; // 'saved' | 'gps'
   final String _metodeBayar = 'cash';
   bool _submitting = false;
+
+  // ── Pickup (jastip) ─────────────────────────────────────────────────
+  // Hanya aktif kalau _selectedCategory!.butuhAlamatPickup == true. Diisi
+  // pelanggan via Places autocomplete sheet — bukan reuse alamat tujuan.
+  String? _pickupAlamat;
+  double? _pickupLat;
+  double? _pickupLng;
+
+  // Estimasi harga hasil POST /order/estimasi-harga. Auto-fill _budget pas
+  // dapat respons baru — pelanggan tetap bisa override via slider.
+  EstimasiHarga? _estimasi;
+  bool _loadingEstimasi = false;
+  int _estimasiTicket = 0;
+  Timer? _estimasiDebounce;
+  // True = _budget terakhir ditentukan oleh estimasi, jadi boleh ditimpa
+  // pas estimasi berubah. False = user manual adjust budget — JANGAN timpa.
+  bool _budgetFromEstimasi = false;
 
   // ── Map header display state ────────────────────────────────────────
   // Cuma untuk visual context — TIDAK mengubah _resolveLatLng() yang
@@ -183,6 +201,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         _resolvingDisplay = false;
       });
       _mapController.move(LatLng(c.lat, c.lng), 16);
+      // Tujuan koord berubah → recalc estimasi kalau kategori jastip + pickup
+      // sudah ada. No-op kalau syarat belum lengkap.
+      _maybeRequestEstimasi();
     } catch (_) {
       if (!mounted || ticket != _displayTicket) return;
       setState(() => _resolvingDisplay = false);
@@ -232,6 +253,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       r.dispose();
     }
     _mapController.dispose();
+    _estimasiDebounce?.cancel();
     super.dispose();
   }
 
@@ -241,6 +263,10 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     // Saat mode 'saved', alamat tersimpan WAJIB punya lat/lng. Tidak ada
     // fallback Gresik — backend harus dapat koord beneran.
     if (_savedAlamatMissingCoord) return false;
+    // Jastip: kategori dgn butuh_alamat_pickup=true → pickup wajib di-set.
+    if ((_selectedCategory?.butuhAlamatPickup ?? false)) {
+      if (_pickupLat == null || _pickupLng == null) return false;
+    }
     return true;
   }
 
@@ -250,19 +276,28 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   void _onPlus() {
     if (_budget < _budgetMax) {
-      setState(() => _budget += _budgetStep);
+      setState(() {
+        _budget += _budgetStep;
+        _budgetFromEstimasi = false;
+      });
     }
   }
 
   void _onMinus() {
     if (_budget > _budgetMin) {
-      setState(() => _budget -= _budgetStep);
+      setState(() {
+        _budget -= _budgetStep;
+        _budgetFromEstimasi = false;
+      });
     }
   }
 
   void _onChip(int v) {
     final next = _budget + v;
-    setState(() => _budget = next > _budgetMax ? _budgetMax : next);
+    setState(() {
+      _budget = next > _budgetMax ? _budgetMax : next;
+      _budgetFromEstimasi = false;
+    });
   }
 
   Future<void> _pickCategory(List<Kategori> all) async {
@@ -276,12 +311,27 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       ),
     );
     if (picked != null) {
+      final wasPickupKategori =
+          _selectedCategory?.butuhAlamatPickup ?? false;
       setState(() {
         _selectedCategory = picked;
         if (_budget < picked.hargaMinimum) {
           _budget = picked.hargaMinimum;
+          _budgetFromEstimasi = false;
         }
+        // Pindah ke kategori yg gak butuh pickup → clear state pickup biar
+        // submit gak kebawa data lama. Pindah antar kategori jastip → keep
+        // pickup, tapi estimasi lama gak relevan (tarif beda).
+        if (!picked.butuhAlamatPickup) {
+          _pickupAlamat = null;
+          _pickupLat = null;
+          _pickupLng = null;
+        }
+        _estimasi = null;
       });
+      if (wasPickupKategori || picked.butuhAlamatPickup) {
+        _maybeRequestEstimasi();
+      }
     }
   }
 
@@ -361,6 +411,8 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         );
         return;
       }
+      final needsPickup =
+          _selectedCategory?.butuhAlamatPickup ?? false;
       final order = await ref.read(biddingRepositoryProvider).createOrder(
             kategoriId: _selectedCategory!.id,
             deskripsi: _descController.text.trim().isEmpty
@@ -373,6 +425,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             metodeBayar: _metodeBayar,
             timeoutSeconds: 60, // 1 menit — auto-cancel kalau no mitra
             rincian: _buildRincian(),
+            alamatPickup: needsPickup ? _pickupAlamat : null,
+            alamatPickupLat: needsPickup ? _pickupLat : null,
+            alamatPickupLng: needsPickup ? _pickupLng : null,
           );
 
       if (!mounted) return;
@@ -476,7 +531,15 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                           _buildKategoriCard(cat, list),
                           const SizedBox(height: 14),
                           _buildAlamatCard(),
+                          if (cat.butuhAlamatPickup) ...[
+                            const SizedBox(height: 14),
+                            _buildPickupCard(),
+                          ],
                           const SizedBox(height: 14),
+                          if (_estimasi != null || _loadingEstimasi) ...[
+                            _buildEstimasiBanner(),
+                            const SizedBox(height: 14),
+                          ],
                           _buildBudgetCard(),
                           const SizedBox(height: 14),
                           _buildDeskripsiCard(),
@@ -1417,6 +1480,255 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
+  // ── Pickup (jastip) ─────────────────────────────────────────────────
+  /// Buka bottom sheet Places autocomplete untuk pilih alamat pickup.
+  /// Setelah pelanggan pilih saran, fetch details untuk dapat lat/lng,
+  /// lalu trigger estimasi (debounced).
+  Future<void> _pickPickupLocation() async {
+    final result = await showModalBottomSheet<PlaceDetails>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _PickupPickerSheet(),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _pickupAlamat = result.formattedAddress;
+      _pickupLat = result.lat;
+      _pickupLng = result.lng;
+    });
+    _maybeRequestEstimasi();
+  }
+
+  /// Debounced (400ms) call ke /order/estimasi-harga. Jalan hanya kalau:
+  /// - kategori `estimasi_harga_aktif=true`, DAN
+  /// - pickup lat/lng terisi, DAN
+  /// - tujuan koord ter-resolve (_displayLat/Lng).
+  ///
+  /// Ticket counter buang response stale (mis. user ganti pickup cepat).
+  /// Pas estimasi sukses + budget belum manually-adjusted, auto-set
+  /// `_budget = estimasi.estimasiHarga` (clamped ke minimum kategori).
+  void _maybeRequestEstimasi() {
+    _estimasiDebounce?.cancel();
+    final cat = _selectedCategory;
+    if (cat == null || !cat.estimasiHargaAktif) {
+      if (_estimasi != null || _loadingEstimasi) {
+        setState(() {
+          _estimasi = null;
+          _loadingEstimasi = false;
+        });
+      }
+      return;
+    }
+    if (_pickupLat == null || _pickupLng == null) return;
+    final tujuanLat = _displayLat;
+    final tujuanLng = _displayLng;
+    if (tujuanLat == null || tujuanLng == null) return;
+
+    _estimasiDebounce = Timer(const Duration(milliseconds: 400), () async {
+      if (!mounted) return;
+      final ticket = ++_estimasiTicket;
+      setState(() => _loadingEstimasi = true);
+      try {
+        final result = await ref.read(biddingRepositoryProvider).estimasiHarga(
+              kategoriId: cat.id,
+              pickupLat: _pickupLat!,
+              pickupLng: _pickupLng!,
+              tujuanLat: tujuanLat,
+              tujuanLng: tujuanLng,
+            );
+        if (!mounted || ticket != _estimasiTicket) return;
+        setState(() {
+          _estimasi = result;
+          _loadingEstimasi = false;
+          // Pre-fill harga ajuan kalau user belum manual adjust ATAU budget
+          // saat ini berasal dari estimasi sebelumnya (boleh ditimpa hasil
+          // baru). Clamp ke minimum kategori biar gak di-reject server.
+          if (!_budgetFromEstimasi &&
+              _budget != _budgetFloor &&
+              _budget != _budgetMin) {
+            // user manual adjust → jangan timpa
+          } else {
+            final clamped = result.estimasiHarga < _budgetMin
+                ? _budgetMin
+                : (result.estimasiHarga > _budgetMax
+                    ? _budgetMax
+                    : result.estimasiHarga);
+            _budget = clamped;
+            _budgetFromEstimasi = true;
+          }
+        });
+      } catch (_) {
+        if (!mounted || ticket != _estimasiTicket) return;
+        // Silent fail — estimasi sifatnya advisory, banner sembunyi aja.
+        setState(() {
+          _estimasi = null;
+          _loadingEstimasi = false;
+        });
+      }
+    });
+  }
+
+  Widget _buildPickupCard() {
+    final hasPickup = _pickupAlamat != null && _pickupAlamat!.isNotEmpty;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'ALAMAT PICKUP',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tempat mitra ambil/beli barang',
+            style: TextStyle(fontSize: 11, color: Color(0xFF8892B0)),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: _pickPickupLocation,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: hasPickup
+                    ? AppColors.navy.withValues(alpha: 0.04)
+                    : Colors.white,
+                border: Border.all(
+                  color: hasPickup
+                      ? AppColors.navy
+                      : AppColors.slate200,
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 20,
+                    color: hasPickup ? AppColors.navy : AppColors.slate400,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      hasPickup
+                          ? _pickupAlamat!
+                          : 'Pilih alamat pickup (toko, warung, dll)',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: hasPickup
+                            ? AppColors.navy
+                            : AppColors.slate400,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    hasPickup ? Icons.edit_outlined : Icons.search,
+                    size: 16,
+                    color: AppColors.slate400,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstimasiBanner() {
+    if (_loadingEstimasi && _estimasi == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.navy.withValues(alpha: 0.04),
+          border: Border.all(color: AppColors.navy.withValues(alpha: 0.15)),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: const [
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.navy,
+              ),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Menghitung estimasi…',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navy,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final est = _estimasi;
+    if (est == null) return const SizedBox.shrink();
+    final jarakStr = est.jarakKm.toStringAsFixed(1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.gold.withValues(alpha: 0.08),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.calculate_outlined,
+              size: 18, color: AppColors.navy),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Estimasi ${_formatRp(est.estimasiHarga)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navy,
+                  ),
+                ),
+                Text(
+                  '$jarakStr km'
+                  '${est.tarifPerKm > 0 ? ' · ${_formatRp(est.tarifPerKm)}/km' : ''}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF566B85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loadingEstimasi)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.navy,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // ── White card helper ───────────────────────────────────────────────────
   Widget _card({required Widget child, VoidCallback? onTap}) {
     final container = Container(
@@ -1455,6 +1767,254 @@ String _formatRp(int n) {
     buf.write(s[i]);
   }
   return 'Rp ${buf.toString()}';
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// PICKUP PICKER SHEET — Places autocomplete untuk alamat pickup (jastip).
+// Pakai pattern yg sama dgn map_picker_screen: 1 session UUID untuk grup
+// autocomplete + details ke 1 billing session Google (best practice).
+// Return PlaceDetails (formattedAddress + lat/lng) saat user pilih saran.
+// ════════════════════════════════════════════════════════════════════════
+class _PickupPickerSheet extends ConsumerStatefulWidget {
+  const _PickupPickerSheet();
+
+  @override
+  ConsumerState<_PickupPickerSheet> createState() =>
+      _PickupPickerSheetState();
+}
+
+class _PickupPickerSheetState extends ConsumerState<_PickupPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final String _session = generatePlacesSessionToken();
+  Timer? _debounce;
+  List<PlaceSuggestion> _suggestions = const [];
+  bool _loading = false;
+  bool _resolvingDetails = false;
+  String _lastQuery = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    final q = value.trim();
+    if (q.length < 3) {
+      setState(() {
+        _suggestions = const [];
+        _loading = false;
+      });
+      return;
+    }
+    setState(() => _loading = true);
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      if (!mounted) return;
+      try {
+        final results = await ref
+            .read(placesRepositoryProvider)
+            .autocomplete(q, _session);
+        if (!mounted || _lastQuery != q && _searchCtrl.text.trim() != q) {
+          return;
+        }
+        setState(() {
+          _suggestions = results;
+          _loading = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _suggestions = const [];
+          _loading = false;
+        });
+      }
+    });
+    _lastQuery = q;
+  }
+
+  Future<void> _pickSuggestion(PlaceSuggestion s) async {
+    if (_resolvingDetails) return;
+    setState(() => _resolvingDetails = true);
+    try {
+      final details = await ref
+          .read(placesRepositoryProvider)
+          .details(s.placeId, _session);
+      if (!mounted) return;
+      if (details == null) {
+        setState(() => _resolvingDetails = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Alamat tidak ditemukan, coba saran lain.'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+        return;
+      }
+      Navigator.of(context).pop(details);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _resolvingDetails = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(userFriendlyError(e)),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewInsets = MediaQuery.of(context).viewInsets;
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsets.bottom),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.slate200,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Cari alamat pickup',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                    color: AppColors.slate400,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: _searchCtrl,
+                autofocus: true,
+                onChanged: _onQueryChanged,
+                decoration: InputDecoration(
+                  hintText: 'Nama toko, warung, atau alamat…',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _loading
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppColors.slate100,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Flexible(
+              child: _suggestions.isEmpty && !_loading
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+                      child: Text(
+                        _searchCtrl.text.trim().length < 3
+                            ? 'Ketik minimal 3 huruf untuk mencari.'
+                            : 'Tidak ada hasil untuk "${_searchCtrl.text.trim()}".',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF8892B0),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: _suggestions.length,
+                      separatorBuilder: (_, _) => const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppColors.slate100,
+                      ),
+                      itemBuilder: (_, i) {
+                        final s = _suggestions[i];
+                        return ListTile(
+                          leading: const Icon(
+                            Icons.place_outlined,
+                            color: AppColors.navy,
+                            size: 20,
+                          ),
+                          title: Text(
+                            s.mainText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy,
+                            ),
+                          ),
+                          subtitle: s.secondaryText.isEmpty
+                              ? null
+                              : Text(
+                                  s.secondaryText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF8892B0),
+                                  ),
+                                ),
+                          trailing: _resolvingDetails
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2),
+                                )
+                              : null,
+                          onTap: _resolvingDetails
+                              ? null
+                              : () => _pickSuggestion(s),
+                        );
+                      },
+                    ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ════════════════════════════════════════════════════════════════════════

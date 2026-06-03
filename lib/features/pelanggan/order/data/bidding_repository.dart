@@ -12,6 +12,32 @@ class BiddingStatusResult {
   const BiddingStatusResult({required this.order, required this.offers});
 }
 
+/// Hasil POST /v1/pelanggan/order/estimasi-harga.
+/// `sumber` = label backend (mis. 'tarif_per_km', 'kategori_minimum') untuk
+/// di-display ke pelanggan kalau perlu transparansi.
+class EstimasiHarga {
+  final int estimasiHarga;
+  final double jarakKm;
+  final int tarifPerKm;
+  final String sumber;
+
+  const EstimasiHarga({
+    required this.estimasiHarga,
+    required this.jarakKm,
+    required this.tarifPerKm,
+    required this.sumber,
+  });
+
+  factory EstimasiHarga.fromJson(Map<String, dynamic> json) {
+    return EstimasiHarga(
+      estimasiHarga: (json['estimasi_harga'] as num?)?.toInt() ?? 0,
+      jarakKm: (json['jarak_km'] as num?)?.toDouble() ?? 0,
+      tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
+      sumber: (json['sumber'] ?? '') as String,
+    );
+  }
+}
+
 /// Hasil GET /v1/pelanggan/orders — list + meta pagination.
 /// Phase 1 cuma pakai page 1 (perPage 20). Pagination disimpan biar
 /// gampang lanjut load-more nanti.
@@ -43,6 +69,11 @@ class BiddingRepository {
     String? metodeBayar,
     required int timeoutSeconds,
     dynamic rincian,
+    // Jastip-style: lokasi pickup (toko/tempat beli). Opsional — hanya
+    // dikirim untuk kategori dgn `butuh_alamat_pickup=true`.
+    String? alamatPickup,
+    double? alamatPickupLat,
+    double? alamatPickupLng,
   }) async {
     try {
       final response = await _dio.post(
@@ -59,6 +90,10 @@ class BiddingRepository {
           'metode_bayar': ?metodeBayar,
           'timeout_seconds': timeoutSeconds,
           'rincian': ?rincian,
+          'alamat_pickup':
+              ?((alamatPickup?.isNotEmpty ?? false) ? alamatPickup : null),
+          'alamat_pickup_lat': ?alamatPickupLat,
+          'alamat_pickup_lng': ?alamatPickupLng,
         },
       );
 
@@ -66,6 +101,33 @@ class BiddingRepository {
       return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal membuat order.');
+    }
+  }
+
+  /// Hitung estimasi harga server-side dari koord pickup → tujuan.
+  /// Dipanggil hanya untuk kategori `estimasi_harga_aktif=true`.
+  Future<EstimasiHarga> estimasiHarga({
+    required int kategoriId,
+    required double pickupLat,
+    required double pickupLng,
+    required double tujuanLat,
+    required double tujuanLng,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.orderEstimasiHarga,
+        data: {
+          'kategori_id': kategoriId,
+          'pickup_lat': pickupLat,
+          'pickup_lng': pickupLng,
+          'tujuan_lat': tujuanLat,
+          'tujuan_lng': tujuanLng,
+        },
+      );
+      final data = response.data as Map<String, dynamic>;
+      return EstimasiHarga.fromJson(data);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menghitung estimasi harga.');
     }
   }
 
