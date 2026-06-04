@@ -1,5 +1,13 @@
+import '../config/app_config.dart';
+
 class ApiEndpoints {
-  static const String baseUrl = 'https://zasha.online/api';
+  // Baca dari AppConfig.apiBaseUrl (compile-time, String.fromEnvironment).
+  // Default = production 'https://zasha.online/api'. Override saat dev:
+  //   flutter run --dart-define=API_BASE_URL=http://10.0.2.2/api
+  // (Android emulator → host machine. Device fisik → IP LAN, mis.
+  // http://192.168.x.x/api.) Komentar di AppConfig.apiBaseUrl udah klaim
+  // 'sumber tunggal' — sekarang beneran tunggal.
+  static const String baseUrl = AppConfig.apiBaseUrl;
 
   // Pusher channel auth (private channel subscribe). Bukan v1 — endpoint
   // infrastruktur, URL stabil lintas versi. Backend route: routes/api.php
