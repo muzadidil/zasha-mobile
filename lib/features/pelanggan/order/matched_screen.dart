@@ -418,37 +418,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
     }
   }
 
-  /// Normalisasi nomor HP Indonesia → format wa.me (628xx, no '+' / no '0').
-  /// '08123' → '628123'; '+62812' → '62812'; '62812' → '62812'.
-  /// Sisa karakter non-digit (spasi, dash, dot) dibersihkan dulu.
-  static String? _normalizeHpForWa(String? hp) {
-    if (hp == null) return null;
-    final digits = hp.replaceAll(RegExp(r'\D'), '');
-    if (digits.isEmpty) return null;
-    if (digits.startsWith('62')) return digits;
-    if (digits.startsWith('0')) return '62${digits.substring(1)}';
-    // Fallback: nomor tanpa prefix 0/62 (jarang di prod) — anggap sudah local.
-    return '62$digits';
-  }
-
-  Future<void> _whatsapp() async {
-    final normalized = _normalizeHpForWa(_order.zasha?.hp);
-    if (normalized == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Nomor mitra belum tersedia.'),
-      ));
-      return;
-    }
-    final uri = Uri.parse('https://wa.me/$normalized');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Tidak bisa membuka WhatsApp.'),
-      ));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_thanks) return _buildThanksView();
@@ -598,28 +567,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed:
-                                      _normalizeHpForWa(order.zasha?.hp) == null
-                                          ? null
-                                          : _whatsapp,
-                                  icon: const Icon(Icons.chat, size: 16),
-                                  label: const Text('WhatsApp'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.navy,
-                                    backgroundColor: AppColors.bgWash,
-                                    side: const BorderSide(
-                                        color: AppColors.slate200),
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 12),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
                               Expanded(
                                 child: OutlinedButton.icon(
                                   // Chat in-app (Pusher cloud, terpisah dari
