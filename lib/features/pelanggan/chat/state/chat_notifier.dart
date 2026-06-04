@@ -140,21 +140,48 @@ class ChatNotifier extends StateNotifier<ChatState> {
       return;
     }
     if (incoming.id == 0) return;
-    // Dedup: kalau sudah ada (mis. pesan pelanggan sendiri yang udah masuk
-    // dari POST response), replace. Otherwise append.
+
+    // Dedup berlapis. `isNew` gate: cuma true kalau pesan benar-benar belum
+    // ada di state — supaya `_markReadOnOpen()` gak ke-trigger oleh replace
+    // (idempotent re-delivery atau echo broadcast pesan sendiri).
     final list = [...state.messages];
+    bool isNew = false;
+
     final existingIdx = list.indexWhere((m) => m.id == incoming.id);
     if (existingIdx >= 0) {
+      // Layer 1: id-match → replace (idempotent re-delivery dari SDK).
       list[existingIdx] = incoming;
     } else {
-      list.add(incoming);
+      // Layer 2: optimistic-pending echo match. Pas pelanggan kirim pesan,
+      // optimistic insert dgn id=0 status=pending. Broadcast `chat.message.sent`
+      // echo balik DENGAN id valid — tanpa layer ini, optimistic + echo
+      // jadi 2 bubble (DOUBLE bug). Hanya berlaku untuk sender=pelanggan
+      // (echo pesan sendiri), bukan dari mitra.
+      int pendingIdx = -1;
+      if (incoming.sender == ChatSender.pelanggan) {
+        pendingIdx = list.indexWhere(
+          (m) =>
+              m.id == 0 &&
+              m.status == ChatMessageStatus.pending &&
+              m.message == incoming.message,
+        );
+      }
+      if (pendingIdx >= 0) {
+        list[pendingIdx] = incoming;
+      } else {
+        // Layer 3: benar-benar pesan baru → append.
+        list.add(incoming);
+        isNew = true;
+      }
     }
     state = state.copyWith(messages: list);
 
-    // Auto-mark-read HANYA kalau sender = mitra (eksplisit, bukan !=
-    // pelanggan yang lolos `unknown`). Skip pesan sendiri (echo broadcast
-    // dari POST kita) — jangan POST /read untuk pesan kita sendiri.
-    if (incoming.sender == ChatSender.mitra) {
+    // Auto-mark-read gate ketat: HANYA saat pesan beneran baru (isNew) +
+    // dari mitra (lawan). Tanpa isNew, replace dari mitra (mis. server
+    // re-deliver via reconnect) akan trigger markRead → loop. Tanpa
+    // sender==mitra, pesan sendiri yang append (corner case) trigger
+    // markRead → boros request.
+    if (isNew && incoming.sender == ChatSender.mitra) {
       _markReadOnOpen();
     }
   }
