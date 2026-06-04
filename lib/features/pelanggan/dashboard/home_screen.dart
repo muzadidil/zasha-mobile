@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
+import '../../../shared/widgets/back_exit_guard.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
 import '../akun/data/alamat_repository.dart';
@@ -21,51 +22,54 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 100),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const _HeroHeader(),
-                Transform.translate(
-                  offset: const Offset(0, -40),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: _PostCtaCard(),
-                  ),
-                ),
-                Transform.translate(
-                  offset: const Offset(0, -24),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      children: [
-                        _JastipBanner(),
-                        SizedBox(height: 24),
-                        _CategoryGrid(),
-                        SizedBox(height: 24),
-                        _FeaturedStrip(),
-                      ],
+    return BackExitGuard(
+      isHome: true,
+      child: Scaffold(
+        backgroundColor: AppColors.bgWash,
+        body: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _HeroHeader(),
+                  Transform.translate(
+                    offset: const Offset(0, -40),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      child: _PostCtaCard(),
                     ),
                   ),
-                ),
-              ],
+                  Transform.translate(
+                    offset: const Offset(0, -24),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        children: [
+                          _JastipBanner(),
+                          SizedBox(height: 24),
+                          _CategoryGrid(),
+                          SizedBox(height: 24),
+                          _FeaturedStrip(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const Align(
-            alignment: Alignment.bottomCenter,
-            child: BottomNav(activeIndex: 0),
-          ),
-          Positioned(
-            right: 20,
-            bottom: 90,
-            child: _Fab(onTap: () => context.push('/form')),
-          ),
-        ],
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: BottomNav(activeIndex: 0),
+            ),
+            Positioned(
+              right: 20,
+              bottom: 90,
+              child: _Fab(onTap: () => context.push('/form')),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -230,7 +234,10 @@ class _HeroTopRow extends StatelessWidget {
     return Row(
       children: [
         GestureDetector(
-          onTap: () => context.go('/akun'),
+          // .push (bukan .go) — buka /akun sebagai sub-screen dgn back ke
+          // home. Tap avatar di hero header BUKAN tab-switch (BottomNav
+          // sudah handle itu di Akun tab).
+          onTap: () => context.push('/akun'),
           behavior: HitTestBehavior.opaque,
           child: isLoading
               ? const _AvatarSkeleton()
@@ -244,7 +251,7 @@ class _HeroTopRow extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: GestureDetector(
-            onTap: () => context.go('/akun'),
+            onTap: () => context.push('/akun'),
             behavior: HitTestBehavior.opaque,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

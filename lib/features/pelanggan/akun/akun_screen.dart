@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../shared/providers/auth_provider.dart';
+import '../../../shared/widgets/back_exit_guard.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../theme/colors.dart';
 import 'profile_provider.dart';
@@ -23,13 +24,15 @@ class AkunScreen extends ConsumerWidget {
     final nama = profile.namaOverride ?? user?.nama ?? 'Calon Pelanggan';
     final hp = user?.hp ?? '+62 8xx-xxxx-xxxx';
     final initial = nama.isNotEmpty ? nama[0].toUpperCase() : 'P';
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 24),
+    return BackExitGuard(
+      isHome: false,
+      child: Scaffold(
+        backgroundColor: AppColors.bgWash,
+        body: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -49,7 +52,10 @@ class AkunScreen extends ConsumerWidget {
                       child: Column(
                         children: [
                           _JadiZashaBanner(
-                            onTap: () => context.go('/jadi-zasha'),
+                            // .push — /jadi-zasha bukan tab-switch, push
+                            // sebagai sub-screen supaya back fisik balik
+                            // ke /akun.
+                            onTap: () => context.push('/jadi-zasha'),
                           ),
                           const SizedBox(height: 16),
                           _SectionGroup(
@@ -148,8 +154,9 @@ class AkunScreen extends ConsumerWidget {
               ),
             ),
           ),
-          const BottomNav(activeIndex: 3),
-        ],
+            const BottomNav(activeIndex: 3),
+          ],
+        ),
       ),
     );
   }

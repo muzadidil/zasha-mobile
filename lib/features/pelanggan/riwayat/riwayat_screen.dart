@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
+import '../../../shared/widgets/back_exit_guard.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
@@ -261,31 +262,34 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
 
     final asyncPage = ref.watch(pelangganOrdersProvider);
 
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      body: Column(
-        children: [
-          const ScreenHeader(
-            title: 'Riwayat Order',
-            subtitle: 'Order kamu, dari yang baru sampai lama',
-          ),
-          _buildFilterRow(_orders),
-          Expanded(
-            child: asyncPage.when(
-              loading: () => _orders == null
-                  ? const _LoadingRiwayat()
-                  : _buildList(_orders!),
-              error: (e, _) => _orders == null
-                  ? _ErrorRiwayat(
-                      message: userFriendlyError(e),
-                      onRetry: () => ref.invalidate(pelangganOrdersProvider),
-                    )
-                  : _buildList(_orders!),
-              data: (_) => _buildList(_orders ?? const []),
+    return BackExitGuard(
+      isHome: false,
+      child: Scaffold(
+        backgroundColor: AppColors.bgWash,
+        body: Column(
+          children: [
+            const ScreenHeader(
+              title: 'Riwayat Order',
+              subtitle: 'Order kamu, dari yang baru sampai lama',
             ),
-          ),
-          const BottomNav(activeIndex: 1),
-        ],
+            _buildFilterRow(_orders),
+            Expanded(
+              child: asyncPage.when(
+                loading: () => _orders == null
+                    ? const _LoadingRiwayat()
+                    : _buildList(_orders!),
+                error: (e, _) => _orders == null
+                    ? _ErrorRiwayat(
+                        message: userFriendlyError(e),
+                        onRetry: () => ref.invalidate(pelangganOrdersProvider),
+                      )
+                    : _buildList(_orders!),
+                data: (_) => _buildList(_orders ?? const []),
+              ),
+            ),
+            const BottomNav(activeIndex: 1),
+          ],
+        ),
       ),
     );
   }

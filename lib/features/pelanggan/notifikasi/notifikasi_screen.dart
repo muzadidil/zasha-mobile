@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../shared/widgets/back_exit_guard.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
@@ -108,84 +109,87 @@ class _NotifikasiScreenState extends ConsumerState<NotifikasiScreen> {
         ? '$unread notifikasi belum dibaca'
         : 'Semua sudah dibaca';
 
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      body: Column(
-        children: [
-          ScreenHeader(
-            title: 'Notifikasi',
-            subtitle: subtitle,
-            trailing: unread > 0
-                ? Material(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      onTap: _markingAll ? null : _markAllRead,
+    return BackExitGuard(
+      isHome: false,
+      child: Scaffold(
+        backgroundColor: AppColors.bgWash,
+        body: Column(
+          children: [
+            ScreenHeader(
+              title: 'Notifikasi',
+              subtitle: subtitle,
+              trailing: unread > 0
+                  ? Material(
+                      color: Colors.white.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        child: _markingAll
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                      child: InkWell(
+                        onTap: _markingAll ? null : _markAllRead,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          child: _markingAll
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text(
+                                  'Tandai dibaca',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              )
-                            : const Text(
-                                'Tandai dibaca',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                        ),
                       ),
-                    ),
-                  )
-                : null,
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _onRefresh,
-              child: asyncList.when(
-                loading: () => const _NotifListSkeleton(),
-                error: (e, _) => _NotifListError(
-                  message: e is ApiException
-                      ? e.message
-                      : 'Gagal memuat notifikasi.',
-                  onRetry: () => ref.invalidate(notificationsListProvider),
-                ),
-                data: (items) {
-                  if (items.isEmpty) {
-                    // RefreshIndicator butuh scrollable supaya bisa di-swipe
-                    // walaupun lagi empty.
-                    return ListView(
+                    )
+                  : null,
+            ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _onRefresh,
+                child: asyncList.when(
+                  loading: () => const _NotifListSkeleton(),
+                  error: (e, _) => _NotifListError(
+                    message: e is ApiException
+                        ? e.message
+                        : 'Gagal memuat notifikasi.',
+                    onRetry: () => ref.invalidate(notificationsListProvider),
+                  ),
+                  data: (items) {
+                    if (items.isEmpty) {
+                      // RefreshIndicator butuh scrollable supaya bisa di-swipe
+                      // walaupun lagi empty.
+                      return ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          SizedBox(height: 80),
+                          _EmptyNotif(),
+                        ],
+                      );
+                    }
+                    return ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 80),
-                        _EmptyNotif(),
-                      ],
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) => _NotifTile(
+                        item: items[i],
+                        onTap: () => _onTapItem(items[i]),
+                      ),
                     );
-                  }
-                  return ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) => _NotifTile(
-                      item: items[i],
-                      onTap: () => _onTapItem(items[i]),
-                    ),
-                  );
-                },
+                  },
+                ),
               ),
             ),
-          ),
-          const BottomNav(activeIndex: 2),
-        ],
+            const BottomNav(activeIndex: 2),
+          ],
+        ),
       ),
     );
   }
