@@ -89,7 +89,7 @@ class AppConfig {
   /// Pusher Cloud app key untuk chat. Public — aman di client.
   static const String chatPusherKey = String.fromEnvironment(
     'PUSHER_CHAT_KEY',
-    defaultValue: '',
+    defaultValue: '7272dab4c500f8bc1cfa',
   );
 
   /// Pusher cluster (ap1=Singapore, us2, eu, ...). Dipakai derive host.
