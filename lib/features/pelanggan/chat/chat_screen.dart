@@ -104,11 +104,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       appBar: AppBar(
-        backgroundColor: Colors.red,
+        backgroundColor: AppColors.navy,
         foregroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          // Explicit color: Colors.white — AppBarTheme global bisa override
+          // foregroundColor lewat IconTheme, jadi force di sini supaya tombol
+          // back gak ke-tinted navy invisible.
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
           tooltip: 'Kembali',
           // canPop=false kalau ChatScreen jadi entry point (mis. dari notif
           // deeplink / app restart restoring deep route). Fallback ke
@@ -122,9 +125,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           children: [
             Text(
               widget.mitraNama?.isNotEmpty == true ? widget.mitraNama! : 'Mitra',
+              // Color explicit Colors.white — AppBarTheme global di app ini
+              // set titleTextStyle.color ke navy (lihat invisible bug
+              // sebelumnya: nama nyatu sama background navy). Override per-Text.
               style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
+                color: Colors.white,
               ),
             ),
             Row(
