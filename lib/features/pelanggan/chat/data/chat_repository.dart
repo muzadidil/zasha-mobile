@@ -58,6 +58,31 @@ class ChatRepository {
     }
   }
 
+  /// Mark all unread incoming messages as read.
+  /// Response: `{ data: { marked_ids: [int, ...] } }`. List ID pesan yang
+  /// baru saja di-mark read (yang sebelumnya read_at=null). Empty list =
+  /// gak ada pesan unread, sukses no-op.
+  ///
+  /// Backend juga broadcast event `chat.read` ke channel sehingga sisi lawan
+  /// (mitra) langsung dapat update ceklist biru. Listener `chat.read` di
+  /// pelanggan tetap dipasang untuk konsistensi self-read sync (mis. pas
+  /// pelanggan buka chat di tab Chrome lain).
+  Future<List<int>> markRead(int orderId) async {
+    try {
+      final res = await _dio.post(
+        ApiEndpoints.chatMarkRead(orderId),
+      );
+      final body = res.data as Map<String, dynamic>;
+      final data = body['data'] as Map<String, dynamic>? ?? const {};
+      final raw = data['marked_ids'] as List? ?? const [];
+      return raw
+          .map((v) => (v as num).toInt())
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menandai pesan dibaca.');
+    }
+  }
+
   /// Kirim pesan. Response: `{ data: {...}, message: "..." }`. Catatan
   /// backend: response HTTP TIDAK include `sender_nama` (cuma di broadcast).
   Future<ChatMessage> sendMessage(int orderId, String message) async {

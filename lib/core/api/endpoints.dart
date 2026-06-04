@@ -16,6 +16,11 @@ class ApiEndpoints {
   static String chatSend(int orderId) => '/v1/chat/$orderId/send';
   static String chatHistory(int orderId) => '/v1/chat/$orderId/history';
 
+  // Mark semua unread incoming messages sebagai dibaca. Backend juga
+  // broadcast event `chat.read` ke channel setelah update DB.
+  // Response: { data: { marked_ids: [int, ...] } }
+  static String chatMarkRead(int orderId) => '/v1/chat/$orderId/read';
+
   // Auth (pelanggan)
   static const String login = '/v1/auth/pelanggan/login';
   static const String register = '/v1/auth/pelanggan/register';

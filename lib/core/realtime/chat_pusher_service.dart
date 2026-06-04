@@ -39,6 +39,13 @@ class ChatPusherService {
 
   final Map<int, _ChatChannelEntry> _channels = {};
 
+  // Event names yang di-bind dari channel `private-chat.order.{id}`.
+  // Backend broadcast dua event di channel ini:
+  //   - `chat.message.sent` → pesan baru (payload full ChatMessage shape)
+  //   - `chat.read`         → batch mark-read (payload {order_id, ids, reader_type})
+  static const String _evMessageSent = 'chat.message.sent';
+  static const String _evRead = 'chat.read';
+
   bool get isConnected => _isConnected;
   bool get realtimeAvailable => _initSucceeded && _isConnected;
 
@@ -115,14 +122,15 @@ class ChatPusherService {
   }
 
   /// Subscribe ke `private-chat.order.{orderId}`. Return broadcast stream
-  /// `Map<String, dynamic>` (payload event mentah — model di-parse caller).
+  /// `ChatRealtimeEvent` (sealed) — caller pattern-match untuk pisahkan
+  /// pesan baru vs batch read-receipt.
   ///
   /// Caller WAJIB `.cancel()` subscription-nya di dispose + panggil
   /// `unsubscribeChat(orderId)` untuk decrement ref count.
-  Future<Stream<Map<String, dynamic>>> subscribeChat(int orderId) async {
+  Future<Stream<ChatRealtimeEvent>> subscribeChat(int orderId) async {
     final ok = await _ensureInit();
     if (!ok || _client == null) {
-      return const Stream<Map<String, dynamic>>.empty();
+      return const Stream<ChatRealtimeEvent>.empty();
     }
 
     final channelName = _channelName(orderId);
@@ -132,7 +140,7 @@ class ChatPusherService {
       return entry.controller.stream;
     }
 
-    final controller = StreamController<Map<String, dynamic>>.broadcast();
+    final controller = StreamController<ChatRealtimeEvent>.broadcast();
     final eventSubs = <StreamSubscription<ChannelReadEvent>>[];
 
     try {
@@ -145,9 +153,35 @@ class ChatPusherService {
       );
 
       eventSubs.add(
-        ch.bind('chat.message.sent').listen((e) {
+        ch.bind(_evMessageSent).listen((e) {
           final payload = _payload(e);
-          if (!controller.isClosed) controller.add(payload);
+          if (!controller.isClosed) {
+            controller.add(ChatMessageSentEvent(payload: payload));
+          }
+        }),
+      );
+      eventSubs.add(
+        ch.bind(_evRead).listen((e) {
+          final payload = _payload(e);
+          if (controller.isClosed) return;
+          try {
+            final orderIdRaw = (payload['order_id'] as num?)?.toInt() ?? 0;
+            final idsRaw = payload['ids'] as List? ?? const [];
+            final ids = idsRaw
+                .map((v) => (v as num).toInt())
+                .toList(growable: false);
+            final readerType = (payload['reader_type'] ?? '') as String;
+            controller.add(ChatReadReceiptEvent(
+              orderId: orderIdRaw,
+              ids: ids,
+              readerType: readerType,
+            ));
+          } catch (err) {
+            if (kDebugMode) {
+              debugPrint(
+                  '[ChatPusherService] parse $_evRead gagal: $err');
+            }
+          }
         }),
       );
 
@@ -171,7 +205,7 @@ class ChatPusherService {
       }
       await controller.close();
       _channels.remove(orderId);
-      return const Stream<Map<String, dynamic>>.empty();
+      return const Stream<ChatRealtimeEvent>.empty();
     }
   }
 
@@ -243,7 +277,7 @@ class ChatPusherService {
 }
 
 class _ChatChannelEntry {
-  final StreamController<Map<String, dynamic>> controller;
+  final StreamController<ChatRealtimeEvent> controller;
   final PrivateChannel channel;
   final List<StreamSubscription<ChannelReadEvent>> eventSubs;
   int refCount;
@@ -253,5 +287,34 @@ class _ChatChannelEntry {
     required this.channel,
     required this.eventSubs,
     required this.refCount,
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// EVENT TYPES — sealed hierarchy untuk discriminated stream.
+// ════════════════════════════════════════════════════════════════════════
+
+sealed class ChatRealtimeEvent {
+  const ChatRealtimeEvent();
+}
+
+/// Pesan baru di channel. `payload` = raw map dari Pusher; caller (notifier)
+/// pakai `ChatMessage.fromJson(payload)` untuk parse.
+class ChatMessageSentEvent extends ChatRealtimeEvent {
+  final Map<String, dynamic> payload;
+  const ChatMessageSentEvent({required this.payload});
+}
+
+/// Batch read-receipt — lawan (atau pelanggan dari device lain) baru
+/// open chat & mark pesan unread. `ids` = ID pesan yang baru di-set
+/// read_at di server. `readerType` = 'pelanggan' | 'mitra' (sumber pembaca).
+class ChatReadReceiptEvent extends ChatRealtimeEvent {
+  final int orderId;
+  final List<int> ids;
+  final String readerType;
+  const ChatReadReceiptEvent({
+    required this.orderId,
+    required this.ids,
+    required this.readerType,
   });
 }

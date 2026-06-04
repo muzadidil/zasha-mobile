@@ -56,7 +56,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final Ref _ref;
   final int orderId;
 
-  StreamSubscription<Map<String, dynamic>>? _rtSub;
+  StreamSubscription<ChatRealtimeEvent>? _rtSub;
   int _tempCounter = 0;
 
   Future<void> _bootstrap() async {
@@ -87,9 +87,38 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {
       // ignore — non-fatal
     }
+    // Mark-read incoming messages — fail silent (chat tetap jalan tanpa
+    // ceklist). Backend juga broadcast `chat.read` ke channel sehingga
+    // sisi lawan (mitra) langsung dapat update ceklist biru. Listener
+    // `chat.read` di pelanggan dipasang juga untuk self-sync (mis. open
+    // chat di tab Chrome lain).
+    _markReadOnOpen();
   }
 
-  void _onBroadcast(Map<String, dynamic> payload) {
+  Future<void> _markReadOnOpen() async {
+    try {
+      final ids = await _ref
+          .read(chatRepositoryProvider)
+          .markRead(orderId);
+      if (ids.isEmpty) return;
+      // Optimistic self-update — backend belum tentu broadcast ke channel
+      // pelanggan sendiri (sumber pembaca = pelanggan), jadi apply lokal.
+      _applyReadIds(ids);
+    } catch (_) {
+      // ignore — ceklist tetap abu/null, tidak fatal.
+    }
+  }
+
+  void _onBroadcast(ChatRealtimeEvent event) {
+    switch (event) {
+      case ChatMessageSentEvent(:final payload):
+        _onMessageSent(payload);
+      case ChatReadReceiptEvent(:final ids):
+        _applyReadIds(ids);
+    }
+  }
+
+  void _onMessageSent(Map<String, dynamic> payload) {
     ChatMessage incoming;
     try {
       incoming = ChatMessage.fromJson(payload);
@@ -98,7 +127,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     if (incoming.id == 0) return;
     // Dedup: kalau sudah ada (mis. pesan pelanggan sendiri yang udah masuk
-    // dari POST response), skip. Replace kalau yang lama masih `pending`.
+    // dari POST response), replace. Otherwise append.
     final list = [...state.messages];
     final existingIdx = list.indexWhere((m) => m.id == incoming.id);
     if (existingIdx >= 0) {
@@ -107,6 +136,29 @@ class ChatNotifier extends StateNotifier<ChatState> {
       list.add(incoming);
     }
     state = state.copyWith(messages: list);
+  }
+
+  /// Set `readAt = now()` untuk semua pesan dgn id ∈ ids. Pesan yang sudah
+  /// punya readAt non-null di-skip (idempotent). Identity pakai id, bukan
+  /// tempId — read-receipt cuma berlaku untuk pesan yang sudah confirmed di
+  /// server.
+  void _applyReadIds(List<int> ids) {
+    if (ids.isEmpty) return;
+    final idSet = ids.toSet();
+    final now = DateTime.now();
+    var mutated = false;
+    final list = <ChatMessage>[];
+    for (final m in state.messages) {
+      if (idSet.contains(m.id) && m.readAt == null) {
+        list.add(m.copyWith(readAt: now));
+        mutated = true;
+      } else {
+        list.add(m);
+      }
+    }
+    if (mutated) {
+      state = state.copyWith(messages: list);
+    }
   }
 
   Future<void> send(String text) async {

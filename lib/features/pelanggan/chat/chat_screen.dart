@@ -289,6 +289,13 @@ class _MessageBubble extends StatelessWidget {
     final timeStr = _formatTime(message.createdAt);
     final isFailed = message.status == ChatMessageStatus.failed;
     final isPending = message.status == ChatMessageStatus.pending;
+    // Ceklist read-receipt:
+    //   - Hanya untuk pesan SENDIRI (isMe).
+    //   - Hanya saat status sudah `sent` (pending/failed sudah punya indikator
+    //     sendiri: clock / error).
+    //   - readAt null = abu (1 check), readAt terisi = biru (2 check).
+    final showReceipt = isMe && !isPending && !isFailed;
+    final isRead = message.readAt != null;
 
     return Row(
       mainAxisAlignment:
@@ -341,6 +348,14 @@ class _MessageBubble extends StatelessWidget {
                         Icons.schedule,
                         size: 11,
                         color: AppColors.slate400,
+                      ),
+                    ],
+                    if (showReceipt) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        isRead ? Icons.done_all : Icons.check,
+                        size: 13,
+                        color: isRead ? AppColors.info : AppColors.slate400,
                       ),
                     ],
                     if (isFailed) ...[
