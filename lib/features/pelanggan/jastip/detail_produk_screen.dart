@@ -1,0 +1,450 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
+import '../../../theme/colors.dart';
+import 'domain/jastip_models.dart';
+import 'state/jastip_beranda_notifier.dart';
+
+/// Detail produk jastip — foto besar, nama, harga, kategori, deskripsi,
+/// card toko (non-aktif sementara), CTA "Segera hadir" (keranjang Bagian 2).
+class DetailProdukScreen extends ConsumerWidget {
+  final int produkId;
+  const DetailProdukScreen({super.key, required this.produkId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(jastipProdukDetailProvider(produkId));
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      appBar: AppBar(
+        backgroundColor: AppColors.navy,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/jastip'),
+        ),
+        title: const Text(
+          'Detail Produk',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+          ),
+        ),
+      ),
+      body: async.when(
+        loading: () => const _DetailSkeleton(),
+        error: (e, _) => _DetailError(
+          message: e is ApiException ? e.message : userFriendlyError(e),
+          onRetry: () => ref.invalidate(jastipProdukDetailProvider(produkId)),
+        ),
+        data: (p) => _DetailBody(produk: p),
+      ),
+    );
+  }
+}
+
+class _DetailBody extends StatelessWidget {
+  final JastipProduk produk;
+  const _DetailBody({required this.produk});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              _HeroImage(url: produk.foto),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _KategoriBadge(kategori: produk.kategori),
+                    const SizedBox(height: 10),
+                    Text(
+                      produk.nama,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          _formatRp(produk.harga),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (!produk.isTersedia)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Habis',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (produk.deskripsi != null) ...[
+                      const Text(
+                        'Deskripsi',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.slate600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        produk.deskripsi!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: AppColors.slate800,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (produk.toko != null) _TokoCard(toko: produk.toko!),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        _CtaBar(produk: produk),
+      ],
+    );
+  }
+}
+
+class _HeroImage extends StatelessWidget {
+  final String? url;
+  const _HeroImage({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: double.infinity,
+      height: 260,
+      color: AppColors.slate100,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.image_outlined,
+        size: 64,
+        color: AppColors.slate400,
+      ),
+    );
+    if (url == null || url!.isEmpty) return fallback;
+    return CachedNetworkImage(
+      imageUrl: url!,
+      width: double.infinity,
+      height: 260,
+      fit: BoxFit.cover,
+      placeholder: (_, _) => fallback,
+      errorWidget: (_, _, _) => fallback,
+    );
+  }
+}
+
+class _KategoriBadge extends StatelessWidget {
+  final String kategori;
+  const _KategoriBadge({required this.kategori});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = kategori.isEmpty
+        ? 'Lainnya'
+        : kategori[0].toUpperCase() + kategori.substring(1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.gold.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(100),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          color: AppColors.goldDark,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
+}
+
+class _TokoCard extends StatelessWidget {
+  final JastipToko toko;
+  const _TokoCard({required this.toko});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        // Detail toko = Bagian 2. SnackBar info, jangan navigate.
+        onTap: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Detail toko segera hadir.'),
+              behavior: SnackBarBehavior.floating,
+              duration: Duration(milliseconds: 1500),
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.slate200),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: toko.foto != null
+                      ? CachedNetworkImage(
+                          imageUrl: toko.foto!,
+                          fit: BoxFit.cover,
+                          placeholder: (_, _) => _tokoIconBox(),
+                          errorWidget: (_, _, _) => _tokoIconBox(),
+                        )
+                      : _tokoIconBox(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      toko.namaToko,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                      ),
+                    ),
+                    if (toko.alamat != null) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.place_outlined,
+                              size: 12, color: AppColors.slate600),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              toko.alamat!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.slate600,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.slate400),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tokoIconBox() => Container(
+        color: AppColors.slate100,
+        alignment: Alignment.center,
+        child: const Icon(Icons.storefront_outlined,
+            size: 22, color: AppColors.navy),
+      );
+}
+
+class _CtaBar extends StatelessWidget {
+  final JastipProduk produk;
+  const _CtaBar({required this.produk});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        16, 12, 16, 12 + MediaQuery.of(context).viewPadding.bottom,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navy.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: ElevatedButton.icon(
+          // Keranjang belum di-implement (Bagian 2). Tombol disable supaya
+          // user paham fitur ada tapi belum aktif.
+          onPressed: null,
+          icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+          label: const Text(
+            'Tambah ke Keranjang — Segera hadir',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.2,
+            ),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.gold,
+            foregroundColor: AppColors.navyDark,
+            disabledBackgroundColor: AppColors.slate200,
+            disabledForegroundColor: AppColors.slate600,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailSkeleton extends StatelessWidget {
+  const _DetailSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(height: 260, color: AppColors.slate100),
+        const SizedBox(height: 16),
+        for (final h in const [14.0, 20.0, 16.0, 100.0])
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Container(
+              height: h,
+              decoration: BoxDecoration(
+                color: AppColors.slate100,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DetailError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _DetailError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline,
+                color: AppColors.danger, size: 48),
+            const SizedBox(height: 14),
+            const Text(
+              'Gagal memuat produk',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.slate600,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Coba lagi'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navy,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _formatRp(int v) {
+  final s = v.toString();
+  final buf = StringBuffer();
+  for (int i = 0; i < s.length; i++) {
+    final fromEnd = s.length - i;
+    buf.write(s[i]);
+    if (fromEnd > 1 && (fromEnd - 1) % 3 == 0) buf.write('.');
+  }
+  return 'Rp $buf';
+}

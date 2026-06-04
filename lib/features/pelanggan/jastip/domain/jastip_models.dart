@@ -1,0 +1,138 @@
+/// Domain model jastip — produk yang dijual toko, dengan toko inline.
+///
+/// Sumber: GET /v1/jastip/produk, /produk/promo, /produk/{id}.
+/// Backend kirim toko inline (relasi eager-loaded) supaya UI gak perlu
+/// roundtrip 2x untuk tampilan list.
+class JastipToko {
+  final int id;
+  final String namaToko;
+  final String? foto;
+  final String? alamat;
+
+  const JastipToko({
+    required this.id,
+    required this.namaToko,
+    this.foto,
+    this.alamat,
+  });
+
+  factory JastipToko.fromJson(Map<String, dynamic> json) {
+    return JastipToko(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      namaToko: (json['nama_toko'] ?? '') as String,
+      foto: _nonEmptyString(json['foto']),
+      alamat: _nonEmptyString(json['alamat']),
+    );
+  }
+
+  static String? _nonEmptyString(dynamic v) {
+    if (v is! String) return null;
+    final t = v.trim();
+    return t.isEmpty ? null : t;
+  }
+}
+
+class JastipProduk {
+  final int id;
+  final String nama;
+  final int harga;
+  final String? foto;
+  // Kategori sebagai string slug ('makanan'|'minuman'|'snack'|'sembako'|
+  // 'lainnya'). UI map ke label di chip filter.
+  final String kategori;
+  final String? deskripsi;
+  final bool isTersedia;
+  final JastipToko? toko;
+
+  const JastipProduk({
+    required this.id,
+    required this.nama,
+    required this.harga,
+    this.foto,
+    required this.kategori,
+    this.deskripsi,
+    required this.isTersedia,
+    this.toko,
+  });
+
+  factory JastipProduk.fromJson(Map<String, dynamic> json) {
+    final tokoRaw = json['toko'];
+    return JastipProduk(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      nama: (json['nama'] ?? '') as String,
+      harga: (json['harga'] as num?)?.toInt() ?? 0,
+      foto: JastipToko._nonEmptyString(json['foto']),
+      kategori: ((json['kategori'] ?? 'lainnya') as String).toLowerCase(),
+      deskripsi: JastipToko._nonEmptyString(json['deskripsi']),
+      isTersedia: _toBool(json['is_tersedia']),
+      toko: tokoRaw is Map<String, dynamic> ? JastipToko.fromJson(tokoRaw) : null,
+    );
+  }
+
+  static bool _toBool(dynamic v) {
+    if (v is bool) return v;
+    if (v is num) return v != 0;
+    if (v is String) return v == '1' || v.toLowerCase() == 'true';
+    return true; // default tersedia kalau backend lupa kirim
+  }
+}
+
+/// Halaman hasil paginasi GET /v1/jastip/produk (Laravel paginate).
+class JastipProdukPage {
+  final List<JastipProduk> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+
+  const JastipProdukPage({
+    required this.items,
+    required this.currentPage,
+    required this.lastPage,
+    required this.total,
+  });
+
+  bool get hasMore => currentPage < lastPage;
+}
+
+/// Kategori filter jastip — fixed di Bagian 1 (Semua + 5 kategori).
+/// `semua` = no filter param ke backend.
+enum JastipKategori { semua, makanan, minuman, snack, sembako, lainnya }
+
+extension JastipKategoriX on JastipKategori {
+  String get label {
+    switch (this) {
+      case JastipKategori.semua:
+        return 'Semua';
+      case JastipKategori.makanan:
+        return 'Makanan';
+      case JastipKategori.minuman:
+        return 'Minuman';
+      case JastipKategori.snack:
+        return 'Snack';
+      case JastipKategori.sembako:
+        return 'Sembako';
+      case JastipKategori.lainnya:
+        return 'Lainnya';
+    }
+  }
+
+  /// Value query param `?kategori=`. Null = jangan kirim (semua).
+  String? get queryValue {
+    if (this == JastipKategori.semua) return null;
+    return name;
+  }
+}
+
+/// Sort harga — toggle 2 arah. Default `hargaAsc` (termurah dulu, gaya
+/// GoFood/Tokopedia search default).
+enum JastipSortHarga { hargaAsc, hargaDesc }
+
+extension JastipSortHargaX on JastipSortHarga {
+  String get queryValue =>
+      this == JastipSortHarga.hargaAsc ? 'harga_asc' : 'harga_desc';
+  String get label =>
+      this == JastipSortHarga.hargaAsc ? 'Termurah' : 'Termahal';
+  JastipSortHarga get toggled => this == JastipSortHarga.hargaAsc
+      ? JastipSortHarga.hargaDesc
+      : JastipSortHarga.hargaAsc;
+}

@@ -1,5 +1,13 @@
+import '../config/app_config.dart';
+
 class ApiEndpoints {
-  static const String baseUrl = 'https://zasha.online/api';
+  // Baca dari AppConfig.apiBaseUrl (compile-time, String.fromEnvironment).
+  // Default = production 'https://zasha.online/api'. Override saat dev:
+  //   flutter run --dart-define=API_BASE_URL=http://10.0.2.2/api
+  // (Android emulator → host machine. Device fisik → IP LAN, mis.
+  // http://192.168.x.x/api.) Komentar di AppConfig.apiBaseUrl udah klaim
+  // 'sumber tunggal' — sekarang beneran tunggal.
+  static const String baseUrl = AppConfig.apiBaseUrl;
 
   // Pusher channel auth (private channel subscribe). Bukan v1 — endpoint
   // infrastruktur, URL stabil lintas versi. Backend route: routes/api.php
@@ -88,6 +96,18 @@ class ApiEndpoints {
   // { kategori_id, pickup_lat, pickup_lng, tujuan_lat, tujuan_lng }
   // Response: { estimasi_harga, jarak_km, tarif_per_km, sumber }
   static const String orderEstimasiHarga = '/v1/pelanggan/order/estimasi-harga';
+
+  // Jastip katalog (Tahap 2a — UI bagian 1). Backend siap di
+  // /api/v1/jastip/* (public-ish, mungkin tetap auth Sanctum sesuai backend
+  // setup).
+  //  - GET /produk           ?kategori=&sort=harga_asc|harga_desc&page= → paginated
+  //  - GET /produk/promo                                                 → list flat
+  //  - GET /produk/{id}                                                  → detail
+  //  - GET /toko/{id}                                                    → detail toko (Bagian 2 nanti)
+  static const String jastipProduk = '/v1/jastip/produk';
+  static const String jastipProdukPromo = '/v1/jastip/produk/promo';
+  static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
+  static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';

@@ -44,7 +44,7 @@ class HomeScreen extends ConsumerWidget {
                     padding: EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                       children: [
-                        _WelcomeBonusBanner(),
+                        _JastipBanner(),
                         SizedBox(height: 24),
                         _CategoryGrid(),
                         SizedBox(height: 24),
@@ -764,11 +764,14 @@ class _PostCtaCard extends StatelessWidget {
 }
 
 // ============================================================
-// WELCOME BONUS BANNER
+// JASTIP BANNER (entry ke katalog jastip)
 // ============================================================
 
-class _WelcomeBonusBanner extends StatelessWidget {
-  const _WelcomeBonusBanner();
+/// Banner di beranda — ganti dari "Welcome Bonus Rp 25.000" → tombol masuk
+/// katalog Jastip. Style sama (gold gradient + ikon navy) supaya footprint
+/// visual beranda tidak berubah; cuma copy + onTap yang berbeda.
+class _JastipBanner extends StatelessWidget {
+  const _JastipBanner();
 
   @override
   Widget build(BuildContext context) {
@@ -776,7 +779,7 @@ class _WelcomeBonusBanner extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => context.push('/jadi-zasha'),
+        onTap: () => context.push('/jastip'),
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(18),
@@ -803,7 +806,11 @@ class _WelcomeBonusBanner extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Center(
-                  child: Text('🎁', style: TextStyle(fontSize: 26)),
+                  child: Icon(
+                    Icons.shopping_bag_rounded,
+                    color: Colors.white,
+                    size: 26,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
@@ -812,7 +819,7 @@ class _WelcomeBonusBanner extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'WELCOME BONUS',
+                      'BARU',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 10,
@@ -822,7 +829,7 @@ class _WelcomeBonusBanner extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Saldo Rp 25.000',
+                      'Jastip Zasha',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 18,
@@ -831,7 +838,7 @@ class _WelcomeBonusBanner extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Jadi Zasha → kerja fleksibel',
+                      'Belanja tanpa keluar rumah — lihat katalog',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 12,
