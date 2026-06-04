@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dart_pusher_channels/dart_pusher_channels.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import '../api/api_client.dart';
 import '../api/endpoints.dart';
 import '../config/app_config.dart';
-import '../storage/auth_storage.dart';
+import 'zasha_auth_delegate.dart';
 
 /// Singleton service untuk subscribe realtime events dari backend Zasha.
 ///
@@ -191,7 +189,10 @@ class PusherService {
     try {
       final ch = _client!.privateChannel(
         channelName,
-        authorizationDelegate: _ZashaPrivateAuthDelegate(),
+        authorizationDelegate: const ZashaPrivateAuthDelegate(
+          endpointPath: ApiEndpoints.broadcastingAuth,
+          label: 'PusherService',
+        ),
       );
 
       // Bind 5 event SEBELUM subscribe — supaya kalau frame pertama datang
@@ -366,72 +367,6 @@ class PusherService {
     }
     if (!ch.isClosed) ch.add(parsed);
     if (!_globalController.isClosed) _globalController.add(parsed);
-  }
-}
-
-/// Custom authorizer untuk private channel Reverb. POST ke
-/// `/broadcasting/auth` dengan Bearer Sanctum (auto via Dio interceptor) +
-/// body form-encoded `{socket_id, channel_name}` — canonical Pusher auth
-/// shape, sama persis dengan implementasi lama. Backend Laravel
-/// `Broadcast::auth()` balikin `{"auth":"key:signature"}` → kita bungkus
-/// jadi `PrivateChannelAuthorizationData(authKey: auth)`.
-///
-/// Kenapa custom (bukan `EndpointAuthorizableChannelTokenAuthorizationDelegate
-/// .forPrivateChannel`): yg built-in cuma terima headers STATIS di init,
-/// padahal Sanctum token bisa rotate antar subscribe call (mis. setelah
-/// refresh token). Custom delegate baca token segar tiap auth via
-/// AuthStorage.getToken().
-class _ZashaPrivateAuthDelegate
-    implements EndpointAuthorizableChannelAuthorizationDelegate<
-        PrivateChannelAuthorizationData> {
-  @override
-  EndpointAuthFailedCallback? get onAuthFailed => (exception, trace) {
-        if (kDebugMode) {
-          debugPrint('[PusherService] private-channel auth failed: $exception');
-        }
-      };
-
-  @override
-  Future<PrivateChannelAuthorizationData> authorizationData(
-    String socketId,
-    String channelName,
-  ) async {
-    final token = await AuthStorage.getToken();
-    if (token == null || token.isEmpty) {
-      throw StateError('No auth token for $channelName');
-    }
-    // Pakai Dio dgn baseUrl ApiClient. Interceptor auto-attach Bearer.
-    // Form-encoded body sama dengan implementasi lama — Laravel
-    // Broadcast::auth() lebih simple parse dari urlencoded vs JSON.
-    final dio = ApiClient.createDio();
-    final resp = await dio.post<dynamic>(
-      ApiEndpoints.broadcastingAuth,
-      data: {
-        'socket_id': socketId,
-        'channel_name': channelName,
-      },
-      options: Options(
-        contentType: Headers.formUrlEncodedContentType,
-      ),
-    );
-    final body = resp.data;
-    Map<String, dynamic>? decoded;
-    if (body is Map) {
-      decoded = Map<String, dynamic>.from(body);
-    } else if (body is String) {
-      try {
-        final parsed = jsonDecode(body);
-        if (parsed is Map) decoded = Map<String, dynamic>.from(parsed);
-      } catch (_) {}
-    }
-    final auth = decoded?['auth'];
-    if (auth is! String || auth.isEmpty) {
-      throw StateError(
-        'Invalid auth response shape for $channelName: '
-        '${body.runtimeType}, keys=${decoded?.keys.toList()}',
-      );
-    }
-    return PrivateChannelAuthorizationData(authKey: auth);
   }
 }
 

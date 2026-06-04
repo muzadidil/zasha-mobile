@@ -71,4 +71,40 @@ class AppConfig {
   static Duration get pollingFallbackInterval => pusherConfigured
       ? const Duration(seconds: 15)
       : const Duration(seconds: 5);
+
+  // ──────────────────────────────────────────────────────────────────────
+  // CHAT — connection KEDUA ke Pusher Cloud (terpisah dari Reverb di atas).
+  // Channel: `private-chat.order.{id}`. Auth: `/api/chat/broadcasting/auth`
+  // (juga TERPISAH dari /broadcasting/auth Reverb — backend dispatch ke
+  // broadcaster `pusher` config supaya signature pakai PUSHER_APP_SECRET).
+  //
+  // Override saat dev:
+  //   flutter run --dart-define=PUSHER_CHAT_KEY=xxx \
+  //               --dart-define=PUSHER_CHAT_CLUSTER=ap1
+  //
+  // Kalau kosong → ChatPusherService skip init, chat tetap jalan via HTTP
+  // (POST send + GET history), cuma tidak real-time.
+  // ──────────────────────────────────────────────────────────────────────
+
+  /// Pusher Cloud app key untuk chat. Public — aman di client.
+  static const String chatPusherKey = String.fromEnvironment(
+    'PUSHER_CHAT_KEY',
+    defaultValue: '',
+  );
+
+  /// Pusher cluster (ap1=Singapore, us2, eu, ...). Dipakai derive host.
+  static const String chatPusherCluster = String.fromEnvironment(
+    'PUSHER_CHAT_CLUSTER',
+    defaultValue: 'ap1',
+  );
+
+  /// Host WebSocket Pusher Cloud — derived dari cluster. Format default
+  /// Pusher: `ws-{cluster}.pusher.com`.
+  static String get chatPusherHost => 'ws-$chatPusherCluster.pusher.com';
+
+  static const int chatPusherPort = 443;
+  static const String chatPusherScheme = 'wss';
+
+  /// True kalau key chat di-config. ChatPusherService cek ini sebelum init.
+  static bool get chatPusherConfigured => chatPusherKey.isNotEmpty;
 }

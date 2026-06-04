@@ -6,6 +6,16 @@ class ApiEndpoints {
   // dgn middleware auth:sanctum_zasha,sanctum_pelanggan.
   static const String broadcastingAuth = '/broadcasting/auth';
 
+  // Chat broadcasting auth — endpoint TERPISAH dari /broadcasting/auth.
+  // Backend dispatch ke broadcaster `pusher` (Pusher Cloud), sign pakai
+  // PUSHER_APP_SECRET. Tanpa endpoint terpisah ini, signature mismatch
+  // karena Reverb pakai secret berbeda.
+  static const String chatBroadcastingAuth = '/chat/broadcasting/auth';
+
+  // Chat per-order (POST kirim, GET history). Order ID = numeric.
+  static String chatSend(int orderId) => '/v1/chat/$orderId/send';
+  static String chatHistory(int orderId) => '/v1/chat/$orderId/history';
+
   // Auth (pelanggan)
   static const String login = '/v1/auth/pelanggan/login';
   static const String register = '/v1/auth/pelanggan/register';

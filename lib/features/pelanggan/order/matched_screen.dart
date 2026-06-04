@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_config.dart';
@@ -605,6 +606,38 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
                                           : _whatsapp,
                                   icon: const Icon(Icons.chat, size: 16),
                                   label: const Text('WhatsApp'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.navy,
+                                    backgroundColor: AppColors.bgWash,
+                                    side: const BorderSide(
+                                        color: AppColors.slate200),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  // Chat in-app (Pusher cloud, terpisah dari
+                                  // Reverb). order.id wajib > 0; kalau 0
+                                  // (backend tidak kirim) tombol disable.
+                                  onPressed: order.id > 0
+                                      ? () => context.push(
+                                            '/orders/${order.id}/chat',
+                                            extra: {
+                                              'mitraNama':
+                                                  order.zasha?.nama,
+                                            },
+                                          )
+                                      : null,
+                                  icon: const Icon(
+                                      Icons.forum_outlined,
+                                      size: 16),
+                                  label: const Text('Chat'),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.navy,
                                     backgroundColor: AppColors.bgWash,
