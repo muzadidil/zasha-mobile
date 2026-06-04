@@ -10,8 +10,19 @@ import 'state/chat_notifier.dart';
 class ChatScreen extends ConsumerStatefulWidget {
   final int orderId;
   final String? mitraNama;
+  // Snippet kota lawan (mis. "Sumbersari, Jember") — diteruskan dari
+  // ZashaInfo.kotaSnippet via route extra. Null = sembunyiin di header.
+  final String? kota;
+  // Jarak mitra→pelanggan dalam KM (server-side haversine). Null = sembunyi.
+  final double? jarakKm;
 
-  const ChatScreen({super.key, required this.orderId, this.mitraNama});
+  const ChatScreen({
+    super.key,
+    required this.orderId,
+    this.mitraNama,
+    this.kota,
+    this.jarakKm,
+  });
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -29,6 +40,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Compose baris ke-2 header: "{kota} · {jarakKm} km".
+  /// Null → row di-hide (gak ada ruang kosong di AppBar).
+  /// Salah satu null → tampil yg ada, tanpa "·" gantung.
+  String? get _locationLine {
+    final kota = widget.kota?.trim();
+    final jarakKm = widget.jarakKm;
+    final hasKota = kota != null && kota.isNotEmpty;
+    final hasJarak = jarakKm != null && jarakKm.isFinite && jarakKm >= 0;
+    if (!hasKota && !hasJarak) return null;
+    final jarakStr = hasJarak ? '${jarakKm.toStringAsFixed(1)} km' : null;
+    if (hasKota && hasJarak) return '$kota · $jarakStr';
+    return hasKota ? kota : jarakStr;
   }
 
   void _maybeAutoScroll() {
@@ -126,6 +151,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ],
             ),
+            // Baris kota + jarak. Render hanya kalau salah satu non-null
+            // supaya AppBar gak punya ruang kosong saat data minim
+            // (mis. mitra belum punya alamat default).
+            if (_locationLine != null) ...[
+              const SizedBox(height: 1),
+              Text(
+                _locationLine!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ],
         ),
       ),

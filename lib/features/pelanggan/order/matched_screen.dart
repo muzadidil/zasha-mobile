@@ -578,6 +578,10 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
                                             extra: {
                                               'mitraNama':
                                                   order.zasha?.nama,
+                                              'kota':
+                                                  order.zasha?.kotaSnippet,
+                                              'jarakKm':
+                                                  order.zasha?.jarakKm,
                                             },
                                           )
                                       : null,
