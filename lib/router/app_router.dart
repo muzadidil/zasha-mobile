@@ -96,10 +96,24 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = int.tryParse(idStr ?? '') ?? 0;
           final extra = state.extra;
           String? mitraNama;
-          if (extra is Map && extra['mitraNama'] is String) {
-            mitraNama = extra['mitraNama'] as String;
+          String? kota;
+          double? jarakKm;
+          if (extra is Map) {
+            if (extra['mitraNama'] is String) {
+              mitraNama = extra['mitraNama'] as String;
+            }
+            if (extra['kota'] is String) {
+              kota = extra['kota'] as String;
+            }
+            final j = extra['jarakKm'];
+            if (j is num) jarakKm = j.toDouble();
           }
-          return ChatScreen(orderId: id, mitraNama: mitraNama);
+          return ChatScreen(
+            orderId: id,
+            mitraNama: mitraNama,
+            kota: kota,
+            jarakKm: jarakKm,
+          );
         },
       ),
       GoRoute(

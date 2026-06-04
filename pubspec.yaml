@@ -64,6 +64,10 @@ dependencies:
   vibration: ^3.1.8
   flutter_local_notifications: ^18.0.1
 
+  # Suara notif chat — play assets/sounds/notif.mp3 saat pesan dari lawan
+  # masuk pas chat kebuka. Single reusable AudioPlayer di ChatNotifier.
+  audioplayers: ^6.1.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -74,6 +78,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/sounds/
 
 flutter_launcher_icons:
   android: "launcher_icon"
