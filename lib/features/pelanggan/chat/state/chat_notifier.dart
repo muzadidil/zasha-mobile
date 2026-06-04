@@ -136,6 +136,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
       list.add(incoming);
     }
     state = state.copyWith(messages: list);
+
+    // Auto-mark-read kalau pesan datang DARI LAWAN saat chat aktif. Tanpa
+    // ini, ceklist sisi mitra stuck 1 (abu) sampai pelanggan tutup+buka
+    // chat. Skip kalau pesan SENDIRI (echo broadcast dari POST kita) —
+    // jangan POST /read untuk pesan kita sendiri (no-op di server tapi
+    // boros request).
+    if (incoming.sender != ChatSender.pelanggan) {
+      _markReadOnOpen();
+    }
   }
 
   /// Set `readAt = now()` untuk semua pesan dgn id ∈ ids. Pesan yang sudah
