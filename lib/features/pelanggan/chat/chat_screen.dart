@@ -84,7 +84,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          tooltip: 'Kembali',
+          // canPop=false kalau ChatScreen jadi entry point (mis. dari notif
+          // deeplink / app restart restoring deep route). Fallback ke
+          // /riwayat supaya user tidak nyangkut di layar tanpa back.
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/riwayat'),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
