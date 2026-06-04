@@ -104,7 +104,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       appBar: AppBar(
-        backgroundColor: AppColors.navy,
+        backgroundColor: Colors.red,
         foregroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
