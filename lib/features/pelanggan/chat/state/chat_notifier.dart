@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -58,6 +59,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   StreamSubscription<ChatRealtimeEvent>? _rtSub;
   int _tempCounter = 0;
+
+  // Static instance — 1 player reusable se-aplikasi. AudioPlayer punya
+  // overhead allocate native resource (AudioFocus, MediaPlayer instance);
+  // bikin baru tiap pesan boros + sering ngebug di Android (max-instance
+  // exceeded). PLAYER_ID="chat-notif" supaya gampang debug di log.
+  // ReleaseMode.stop = auto-stop di akhir, posisi reset tiap play.
+  static final AudioPlayer _notifPlayer = AudioPlayer(playerId: 'chat-notif')
+    ..setReleaseMode(ReleaseMode.stop);
 
   Future<void> _bootstrap() async {
     state = state.copyWith(loadingInitial: true, clearError: true);
@@ -183,7 +192,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
     // markRead → boros request.
     if (isNew && incoming.sender == ChatSender.mitra) {
       _markReadOnOpen();
+      _playNotifSound();
     }
+  }
+
+  /// Play notif.mp3 untuk pesan masuk dari mitra. Fire-and-forget — gak
+  /// await supaya UI gak ke-block kalau audio system lemot. Try-catch
+  /// silent: kalau player gagal (file missing / audio focus rebut / device
+  /// muted dgn permission denied), chat tetap jalan, cuma gak ada bunyi.
+  void _playNotifSound() {
+    () async {
+      try {
+        await _notifPlayer.stop();
+        await _notifPlayer.play(AssetSource('sounds/notif.mp3'));
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[ChatNotifier] notif sound gagal: $e');
+        }
+      }
+    }();
   }
 
   /// Set `readAt = now()` untuk semua pesan dgn id ∈ ids. Pesan yang sudah
