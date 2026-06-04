@@ -47,6 +47,11 @@ class MitraLocation {
 }
 
 class BiddingOrder {
+  /// Integer primary key dari backend. Dipakai oleh endpoint chat
+  /// (`/v1/chat/{order}/...` + channel `private-chat.order.{id}`) yang
+  /// pakai numeric ID, bukan uuid. Default 0 kalau backend tidak kirim
+  /// — UI yang butuh chat harus cek `id > 0` sebelum buka.
+  final int id;
   final String uuid;
   final String status; // pending | sepakat | berjalan | selesai | batal
   final OrderKategori kategori;
@@ -71,6 +76,7 @@ class BiddingOrder {
   final MitraLocation? mitraLocation;
 
   const BiddingOrder({
+    this.id = 0,
     required this.uuid,
     required this.status,
     required this.kategori,
@@ -123,6 +129,7 @@ class BiddingOrder {
 
   factory BiddingOrder.fromJson(Map<String, dynamic> json) {
     return BiddingOrder(
+      id: (json['id'] as num?)?.toInt() ?? 0,
       uuid: json['uuid'] as String,
       status: (json['status'] ?? 'pending') as String,
       kategori: OrderKategori.fromJson(
@@ -176,6 +183,7 @@ class BiddingOrder {
     MitraLocation? mitraLocation,
   }) {
     return BiddingOrder(
+      id: id,
       uuid: uuid,
       status: status ?? this.status,
       kategori: kategori,

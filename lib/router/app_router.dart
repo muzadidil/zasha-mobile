@@ -12,6 +12,7 @@ import '../features/pelanggan/akun/pages/kontak_cs_screen.dart';
 import '../features/pelanggan/akun/pages/lapor_form_screen.dart';
 import '../features/pelanggan/akun/pages/rating_saya_screen.dart';
 import '../features/pelanggan/akun/pages/verifikasi_wa_screen.dart';
+import '../features/pelanggan/chat/chat_screen.dart';
 import '../features/pelanggan/dashboard/category_picker_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
@@ -82,6 +83,21 @@ final routerProvider = Provider<GoRouter>((ref) {
             order: order,
             onClose: () => context.pop(),
           );
+        },
+      ),
+      GoRoute(
+        // Chat per-order. orderId = integer PK dari BiddingOrder.id.
+        // mitraNama opsional via state.extra (Map) — display di AppBar.
+        path: '/orders/:id/chat',
+        builder: (context, state) {
+          final idStr = state.pathParameters['id'];
+          final id = int.tryParse(idStr ?? '') ?? 0;
+          final extra = state.extra;
+          String? mitraNama;
+          if (extra is Map && extra['mitraNama'] is String) {
+            mitraNama = extra['mitraNama'] as String;
+          }
+          return ChatScreen(orderId: id, mitraNama: mitraNama);
         },
       ),
       GoRoute(

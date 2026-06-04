@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_config.dart';
@@ -417,37 +418,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
     }
   }
 
-  /// Normalisasi nomor HP Indonesia → format wa.me (628xx, no '+' / no '0').
-  /// '08123' → '628123'; '+62812' → '62812'; '62812' → '62812'.
-  /// Sisa karakter non-digit (spasi, dash, dot) dibersihkan dulu.
-  static String? _normalizeHpForWa(String? hp) {
-    if (hp == null) return null;
-    final digits = hp.replaceAll(RegExp(r'\D'), '');
-    if (digits.isEmpty) return null;
-    if (digits.startsWith('62')) return digits;
-    if (digits.startsWith('0')) return '62${digits.substring(1)}';
-    // Fallback: nomor tanpa prefix 0/62 (jarang di prod) — anggap sudah local.
-    return '62$digits';
-  }
-
-  Future<void> _whatsapp() async {
-    final normalized = _normalizeHpForWa(_order.zasha?.hp);
-    if (normalized == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Nomor mitra belum tersedia.'),
-      ));
-      return;
-    }
-    final uri = Uri.parse('https://wa.me/$normalized');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Tidak bisa membuka WhatsApp.'),
-      ));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_thanks) return _buildThanksView();
@@ -599,12 +569,22 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed:
-                                      _normalizeHpForWa(order.zasha?.hp) == null
-                                          ? null
-                                          : _whatsapp,
-                                  icon: const Icon(Icons.chat, size: 16),
-                                  label: const Text('WhatsApp'),
+                                  // Chat in-app (Pusher cloud, terpisah dari
+                                  // Reverb). order.id wajib > 0; kalau 0
+                                  // (backend tidak kirim) tombol disable.
+                                  onPressed: order.id > 0
+                                      ? () => context.push(
+                                            '/orders/${order.id}/chat',
+                                            extra: {
+                                              'mitraNama':
+                                                  order.zasha?.nama,
+                                            },
+                                          )
+                                      : null,
+                                  icon: const Icon(
+                                      Icons.forum_outlined,
+                                      size: 16),
+                                  label: const Text('Chat'),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.navy,
                                     backgroundColor: AppColors.bgWash,
