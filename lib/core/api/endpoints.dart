@@ -89,6 +89,18 @@ class ApiEndpoints {
   // Response: { estimasi_harga, jarak_km, tarif_per_km, sumber }
   static const String orderEstimasiHarga = '/v1/pelanggan/order/estimasi-harga';
 
+  // Jastip katalog (Tahap 2a — UI bagian 1). Backend siap di
+  // /api/v1/jastip/* (public-ish, mungkin tetap auth Sanctum sesuai backend
+  // setup).
+  //  - GET /produk           ?kategori=&sort=harga_asc|harga_desc&page= → paginated
+  //  - GET /produk/promo                                                 → list flat
+  //  - GET /produk/{id}                                                  → detail
+  //  - GET /toko/{id}                                                    → detail toko (Bagian 2 nanti)
+  static const String jastipProduk = '/v1/jastip/produk';
+  static const String jastipProdukPromo = '/v1/jastip/produk/promo';
+  static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
+  static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';
