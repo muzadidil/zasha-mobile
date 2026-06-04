@@ -119,6 +119,20 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   void _onMessageSent(Map<String, dynamic> payload) {
+    // Hard guards — defense terhadap event yang salah route ke handler ini
+    // (mis. backend rebroadcast chat.read dgn nama event chat.message.sent,
+    // atau SDK prefix-match). Tanpa guard, payload chat.read
+    // `{order_id, ids, reader_type}` bisa lolos jadi pesan kosong → bubble
+    // kosong + auto-markRead → loop tak terhingga.
+    //
+    // Bentuk valid chat.message.sent: ada `message` (string non-empty)
+    // DAN `sender_type` ∈ {'pelanggan','mitra'}. Kalau salah satu missing,
+    // ini bukan pesan — drop.
+    final rawMessage = payload['message'];
+    if (rawMessage is! String || rawMessage.isEmpty) return;
+    final rawSender = payload['sender_type'];
+    if (rawSender != 'pelanggan' && rawSender != 'mitra') return;
+
     ChatMessage incoming;
     try {
       incoming = ChatMessage.fromJson(payload);
@@ -137,12 +151,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     state = state.copyWith(messages: list);
 
-    // Auto-mark-read kalau pesan datang DARI LAWAN saat chat aktif. Tanpa
-    // ini, ceklist sisi mitra stuck 1 (abu) sampai pelanggan tutup+buka
-    // chat. Skip kalau pesan SENDIRI (echo broadcast dari POST kita) —
-    // jangan POST /read untuk pesan kita sendiri (no-op di server tapi
-    // boros request).
-    if (incoming.sender != ChatSender.pelanggan) {
+    // Auto-mark-read HANYA kalau sender = mitra (eksplisit, bukan !=
+    // pelanggan yang lolos `unknown`). Skip pesan sendiri (echo broadcast
+    // dari POST kita) — jangan POST /read untuk pesan kita sendiri.
+    if (incoming.sender == ChatSender.mitra) {
       _markReadOnOpen();
     }
   }
