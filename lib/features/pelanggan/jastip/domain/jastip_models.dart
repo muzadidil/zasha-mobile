@@ -8,12 +8,18 @@ class JastipToko {
   final String namaToko;
   final String? foto;
   final String? alamat;
+  // Alamat toko dari relasi produk.toko.alamat_toko — field baru backend.
+  // Dipisah dari `alamat` (legacy, kemungkinan dari toko detail endpoint
+  // dgn key berbeda) supaya tidak ada konflik nama; UI baru pakai
+  // `alamatToko` per spek.
+  final String? alamatToko;
 
   const JastipToko({
     required this.id,
     required this.namaToko,
     this.foto,
     this.alamat,
+    this.alamatToko,
   });
 
   factory JastipToko.fromJson(Map<String, dynamic> json) {
@@ -22,6 +28,7 @@ class JastipToko {
       namaToko: (json['nama_toko'] ?? '') as String,
       foto: _nonEmptyString(json['foto']),
       alamat: _nonEmptyString(json['alamat']),
+      alamatToko: _nonEmptyString(json['alamat_toko']),
     );
   }
 
@@ -42,6 +49,17 @@ class JastipProduk {
   final String kategori;
   final String? deskripsi;
   final bool isTersedia;
+  // Field baru backend (Bagian 2):
+  //  - stok: jumlah unit tersedia. 0 = habis.
+  //  - terjual: counter penjualan kumulatif. 0 = belum laku, UI boleh hide.
+  //  - hargaPromo: harga diskon. Null = tidak ada promo, UI tampil `harga`
+  //    biasa. Kalau ada, UI tampil harga asli dicoret + harga promo.
+  //  - biayaAdmin: fee platform per item. Null = belum di-set / gratis.
+  //    Belum tampil di card list (di-spec checkout/detail mendatang).
+  final int stok;
+  final int terjual;
+  final double? hargaPromo;
+  final double? biayaAdmin;
   final JastipToko? toko;
 
   const JastipProduk({
@@ -52,6 +70,10 @@ class JastipProduk {
     required this.kategori,
     this.deskripsi,
     required this.isTersedia,
+    this.stok = 0,
+    this.terjual = 0,
+    this.hargaPromo,
+    this.biayaAdmin,
     this.toko,
   });
 
@@ -65,9 +87,21 @@ class JastipProduk {
       kategori: ((json['kategori'] ?? 'lainnya') as String).toLowerCase(),
       deskripsi: JastipToko._nonEmptyString(json['deskripsi']),
       isTersedia: _toBool(json['is_tersedia']),
+      stok: (json['stok'] as num?)?.toInt() ?? 0,
+      terjual: (json['terjual'] as num?)?.toInt() ?? 0,
+      hargaPromo: (json['harga_promo'] as num?)?.toDouble(),
+      biayaAdmin: (json['biaya_admin'] as num?)?.toDouble(),
       toko: tokoRaw is Map<String, dynamic> ? JastipToko.fromJson(tokoRaw) : null,
     );
   }
+
+  /// True kalau `hargaPromo` ada DAN lebih kecil dari `harga` (defensif: kalau
+  /// backend kirim promo == harga atau lebih tinggi, anggap bukan promo).
+  bool get hasPromo => hargaPromo != null && hargaPromo! < harga;
+
+  /// Harga final yg dibayar user (promo kalau ada, fallback harga normal).
+  /// Dipakai sort, badge, dst.
+  int get hargaFinal => hasPromo ? hargaPromo!.round() : harga;
 
   static bool _toBool(dynamic v) {
     if (v is bool) return v;

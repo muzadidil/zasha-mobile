@@ -158,28 +158,41 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                   child: _SearchEmpty(query: state.searchQuery.trim()),
                 ),
               )
-            else
+            else ...[
+              // Grid 2-kolom. Aspect ratio 0.62 = card lebih tinggi dari
+              // lebar — cukup buat foto kotak di atas + 4-5 baris info di
+              // bawah (nama 2-line + harga + stok + terjual + alamat).
+              // Tweak ratio kalau konten makin padat.
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-                sliver: SliverList.separated(
-                  itemCount: state.filteredProduk.length +
-                      (state.searchQuery.trim().isEmpty && state.hasMore
-                          ? 1
-                          : 0),
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) {
-                    final filtered = state.filteredProduk;
-                    if (i >= filtered.length) {
-                      return const _LoadMoreSpinner();
-                    }
-                    final p = filtered[i];
-                    return _ProdukTile(
-                      produk: p,
-                      onTap: () => context.push('/jastip/produk/${p.id}'),
-                    );
-                  },
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                sliver: SliverGrid(
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.62,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) {
+                      final p = state.filteredProduk[i];
+                      return _ProdukTile(
+                        produk: p,
+                        onTap: () => context.push('/jastip/produk/${p.id}'),
+                      );
+                    },
+                    childCount: state.filteredProduk.length,
+                  ),
                 ),
               ),
+              // Load-more spinner di bawah grid (1 row penuh) — hanya saat
+              // tidak sedang search (search = client-side filter, no paginate).
+              if (state.searchQuery.trim().isEmpty && state.hasMore)
+                const SliverToBoxAdapter(child: _LoadMoreSpinner()),
+              const SliverPadding(
+                padding: EdgeInsets.only(bottom: 24),
+              ),
+            ],
           ],
         ),
       ),
@@ -454,8 +467,16 @@ class _SortToggle extends StatelessWidget {
   }
 }
 
-// ── Produk tile (GoFood-style: foto kiri, info kanan) ───────────────────
-
+// ── Produk card (grid 2-kolom: foto atas, info bawah) ──────────────────
+//
+// Layout per spec Bagian 2:
+//   - Foto square (top, full width)
+//   - Nama (max 2 line)
+//   - Harga: kalau ada hargaPromo → harga asli dicoret + harga promo bold
+//            kalau gak ada promo → harga normal bold
+//   - Stok: "Stok: X" (>0) atau badge "Habis" (=0)
+//   - Terjual: "Terjual: X" (>0), hide kalau 0
+//   - Alamat toko (1 line, ellipsis)
 class _ProdukTile extends StatelessWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
@@ -463,6 +484,8 @@ class _ProdukTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isHabis = produk.stok <= 0;
+    final alamat = produk.toko?.alamatToko ?? produk.toko?.alamat;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
@@ -470,17 +493,55 @@ class _ProdukTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.slate200),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _SquareImage(url: produk.foto, side: 80),
-              const SizedBox(width: 12),
-              Expanded(
+              // Foto square ratio — pakai AspectRatio biar konsisten lintas
+              // device width (grid col bisa 160-220px). Stack untuk overlay
+              // badge "Habis" di pojok kalau stok=0.
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(14),
+                    ),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: _ProdukImage(url: produk.foto),
+                    ),
+                  ),
+                  if (isHabis)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.danger,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Habis',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              // Info section.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -489,61 +550,41 @@ class _ProdukTile extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.slate800,
-                        height: 1.3,
+                        height: 1.25,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      _formatRp(produk.harga),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.storefront_outlined,
-                          size: 12,
-                          color: AppColors.slate600,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            produk.toko?.namaToko ?? 'Toko',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.slate600,
-                            ),
+                    _PriceBlock(produk: produk),
+                    const SizedBox(height: 4),
+                    _StokTerjualRow(produk: produk, isHabis: isHabis),
+                    if (alamat != null) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.place_outlined,
+                            size: 11,
+                            color: AppColors.slate400,
                           ),
-                        ),
-                        if (!produk.isTersedia)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.danger.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'Habis',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.danger,
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              alamat,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.slate400,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -551,6 +592,126 @@ class _ProdukTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Harga: render strikethrough kalau ada promo, plus harga promo bold.
+class _PriceBlock extends StatelessWidget {
+  final JastipProduk produk;
+  const _PriceBlock({required this.produk});
+
+  @override
+  Widget build(BuildContext context) {
+    if (produk.hasPromo) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _formatRp(produk.harga),
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+              color: AppColors.slate400,
+              decoration: TextDecoration.lineThrough,
+              decorationColor: AppColors.slate400,
+              height: 1,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _formatRp(produk.hargaFinal),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: AppColors.danger,
+              height: 1,
+            ),
+          ),
+        ],
+      );
+    }
+    return Text(
+      _formatRp(produk.harga),
+      style: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w800,
+        color: AppColors.navy,
+        height: 1,
+      ),
+    );
+  }
+}
+
+/// Baris "Stok: X · Terjual: Y" — masing-masing chip kecil, hide kalau 0
+/// (kecuali Habis sudah ditangani via badge di foto overlay).
+class _StokTerjualRow extends StatelessWidget {
+  final JastipProduk produk;
+  final bool isHabis;
+  const _StokTerjualRow({required this.produk, required this.isHabis});
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <Widget>[];
+    if (!isHabis) {
+      parts.add(Text(
+        'Stok: ${produk.stok}',
+        style: const TextStyle(
+          fontSize: 10,
+          color: AppColors.slate600,
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+    }
+    if (produk.terjual > 0) {
+      if (parts.isNotEmpty) {
+        parts.add(const SizedBox(width: 6));
+        parts.add(const Text(
+          '·',
+          style: TextStyle(fontSize: 10, color: AppColors.slate400),
+        ));
+        parts.add(const SizedBox(width: 6));
+      }
+      parts.add(Text(
+        'Terjual ${produk.terjual}',
+        style: const TextStyle(
+          fontSize: 10,
+          color: AppColors.slate600,
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+    }
+    if (parts.isEmpty) {
+      // Reserve 1 line height tetap supaya grid card tidak shrink-shift.
+      return const SizedBox(height: 14);
+    }
+    return Row(children: parts);
+  }
+}
+
+/// Image untuk card grid — sama dgn `_SquareImage` (square placeholder)
+/// tapi tanpa border radius (parent ClipRRect handle top-only radius).
+class _ProdukImage extends StatelessWidget {
+  final String? url;
+  const _ProdukImage({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      color: AppColors.slate100,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.image_outlined,
+        size: 36,
+        color: AppColors.slate400,
+      ),
+    );
+    if (url == null || url!.isEmpty) return placeholder;
+    return CachedNetworkImage(
+      imageUrl: url!,
+      fit: BoxFit.cover,
+      placeholder: (_, _) => placeholder,
+      errorWidget: (_, _, _) => placeholder,
     );
   }
 }
