@@ -995,11 +995,14 @@ class _JastipBanner extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Jastip Zasha',
+                      'Jastip Makanan dan Barang',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
+                        height: 1.2,
                       ),
                     ),
                     SizedBox(height: 2),
