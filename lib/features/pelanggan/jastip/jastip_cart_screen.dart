@@ -459,13 +459,12 @@ class _CartCheckoutBar extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: ElevatedButton.icon(
-          // Checkout belum di-implement (Bagian 3) — backend order endpoint
-          // belum ada. Tombol disable supaya user paham fitur ada tapi
-          // belum aktif.
-          onPressed: null,
+          // Navigate ke layar checkout (UI flow). Submit order beneran
+          // di-stub di sana (backend POST /v1/jastip/order = Bagian 3).
+          onPressed: () => context.push('/jastip/checkout'),
           icon: const Icon(Icons.shopping_cart_checkout_outlined, size: 18),
           label: Text(
-            'Checkout (${cart.totalQty}) — Segera Hadir',
+            'Checkout (${cart.totalQty})',
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
