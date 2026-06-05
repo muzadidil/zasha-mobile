@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../theme/colors.dart';
@@ -145,6 +146,49 @@ class AlamatPickerResult {
     if (mode == AlamatMode.gps) return 'Lokasi saat ini (GPS)';
     final detail = savedDefault?.alamat ?? 'Tambahkan alamat dulu di menu Profil';
     return '$savedLabel — $detail';
+  }
+
+  /// Resolve koordinat tujuan untuk submit body order. Logic identik dgn
+  /// `form_order_screen._resolveLatLng()` — single source of truth lokasi
+  /// pelanggan.
+  ///
+  ///   - mode saved + savedCoord != null → langsung pakai
+  ///   - mode gps (atau saved fallback) → coba `getLastKnownPosition` dulu
+  ///     (instan, native cache), fallback ke `getCurrentPosition` dgn
+  ///     timeout 5s + accuracy.medium. Permission denied / timeout →
+  ///     Gresik default
+  ///
+  /// Catatan: koordinat default `(-7.1556, 112.6531)` = Gresik, sama dgn
+  /// form_order_screen. Untuk Jember-area mungkin perlu adjust nanti.
+  static const double _defaultLat = -7.1556;
+  static const double _defaultLng = 112.6531;
+
+  Future<({double lat, double lng})> resolveCoord() async {
+    if (mode == AlamatMode.saved && savedCoord != null) {
+      return savedCoord!;
+    }
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return (lat: _defaultLat, lng: _defaultLng);
+      }
+      // Fast path: last-known position (instan dari native cache).
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) {
+        return (lat: last.latitude, lng: last.longitude);
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
+      );
+      return (lat: pos.latitude, lng: pos.longitude);
+    } catch (_) {
+      return (lat: _defaultLat, lng: _defaultLng);
+    }
   }
 }
 

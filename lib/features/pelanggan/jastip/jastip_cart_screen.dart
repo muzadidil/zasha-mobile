@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
 import '../akun/widgets/alamat_picker_card.dart';
+import '../order/data/bidding_repository.dart';
+import 'data/jastip_repository.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_cart_notifier.dart';
 
@@ -28,6 +32,10 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
   AlamatMode _alamatMode = AlamatMode.saved;
   final TextEditingController _catatanCtrl = TextEditingController();
 
+  /// True selama POST create order in-flight. UI: tombol disable + spinner
+  /// + alamat picker non-interactive (cegah ganti mode mid-submit).
+  bool _submitting = false;
+
   @override
   void dispose() {
     _catatanCtrl.dispose();
@@ -37,25 +45,96 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
   /// Submit syarat:
   ///   - Mode saved → harus ada alamat default dgn koord valid
   ///   - Mode gps  → selalu OK (GPS path punya fallback Gresik)
+  ///   - Tidak sedang submit
   /// Cek pakai `AlamatPickerResult.isMissingCoordForSaved` (sama logic dgn
   /// `_savedAlamatMissingCoord` di form_order_screen).
   bool _canSubmit() {
+    if (_submitting) return false;
     final r = AlamatPickerResult.from(ref, _alamatMode);
     return !r.isMissingCoordForSaved;
   }
 
-  void _submit() {
-    // Backend POST /v1/jastip/order belum ada (Bagian 3). Stub feedback
-    // supaya user tahu tombolnya berfungsi tapi fitur belum aktif.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Konfirmasi order belum tersedia — fitur menyusul di update berikutnya.',
+  Future<void> _submit() async {
+    final cart = ref.read(jastipCartProvider);
+    if (cart.isEmpty || cart.tokoAktif == null) return;
+    final picker = AlamatPickerResult.from(ref, _alamatMode);
+    if (picker.isMissingCoordForSaved) return; // defensive
+
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    setState(() => _submitting = true);
+    try {
+      // Resolve koord (saved → savedCoord langsung; gps → Geolocator dgn
+      // fallback Gresik). Async — bisa makan beberapa detik di GPS path.
+      final coord = await picker.resolveCoord();
+      if (!mounted) return;
+
+      // POST create order. Backend kembaliin uuid order.
+      final uuid = await ref
+          .read(jastipRepositoryProvider)
+          .createJastipOrder(
+            tokoId: cart.tokoAktif!.id,
+            items: [
+              for (final it in cart.items)
+                (produkId: it.produk.id, qty: it.qty),
+            ],
+            alamat: picker.composeLabel(),
+            lat: coord.lat,
+            lng: coord.lng,
+            catatan: _catatanCtrl.text,
+          );
+      if (!mounted) return;
+
+      // Clear cart sebelum navigate supaya kalau user back ke /jastip,
+      // badge cart sudah reset (gak ada item leftover).
+      ref.read(jastipCartProvider.notifier).clear();
+
+      // Try fetch BiddingOrder via biddingStatus(uuid) → push ke
+      // /orders/matched (MatchedScreen — PIN, tracking, rating yang sama
+      // dgn order kategori lain). Kalau fetch gagal (backend belum expose
+      // jastip uuid di endpoint bidding/status), fallback ke /riwayat
+      // supaya user tetap dapat path lihat order-nya.
+      try {
+        final status = await ref
+            .read(biddingRepositoryProvider)
+            .getStatus(uuid);
+        if (!mounted) return;
+        router.go('/orders/matched', extra: status.order);
+      } catch (_) {
+        if (!mounted) return;
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Order berhasil dibuat. Cek riwayat untuk lihat status.'),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(milliseconds: 2000),
+          ),
+        );
+        router.go('/riwayat');
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
         ),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(milliseconds: 1800),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(userFriendlyError(e)),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _confirmClear(JastipCartNotifier notifier) async {
@@ -134,6 +213,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
           : _SubmitBar(
               cart: cart,
               canSubmit: _canSubmit(),
+              submitting: _submitting,
               onSubmit: _submit,
             ),
     );
@@ -616,10 +696,12 @@ class _RingkasanRow extends StatelessWidget {
 class _SubmitBar extends StatelessWidget {
   final JastipCartState cart;
   final bool canSubmit;
+  final bool submitting;
   final VoidCallback onSubmit;
   const _SubmitBar({
     required this.cart,
     required this.canSubmit,
+    required this.submitting,
     required this.onSubmit,
   });
 
@@ -668,10 +750,19 @@ class _SubmitBar extends StatelessWidget {
           Expanded(
             child: ElevatedButton.icon(
               onPressed: canSubmit ? onSubmit : null,
-              icon: const Icon(Icons.check_circle_outline, size: 18),
-              label: const Text(
-                'Konfirmasi Order',
-                style: TextStyle(
+              icon: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: AppColors.navyDark,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_outline, size: 18),
+              label: Text(
+                submitting ? 'Mengirim…' : 'Konfirmasi Order',
+                style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.2,

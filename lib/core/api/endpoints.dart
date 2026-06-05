@@ -119,6 +119,11 @@ class ApiEndpoints {
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 
+  // Jastip — create order. Body:
+  //   { toko_id, items: [{produk_id, qty}], alamat, lat, lng, catatan? }
+  // Response 201: { data: { uuid, status, ... } } (BiddingOrder-shape).
+  static const String pelangganJastipOrderCreate = '/v1/pelanggan/orders/jastip';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';

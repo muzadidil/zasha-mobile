@@ -79,6 +79,64 @@ class JastipRepository {
     }
   }
 
+  /// Submit order jastip ke backend. Caller pass:
+  ///   - `tokoId`        : dari `cart.tokoAktif!.id`
+  ///   - `items`         : list `{ produk_id, qty }` dari `cart.items`
+  ///   - `alamat/lat/lng`: dari `AlamatPickerResult.composeLabel()` +
+  ///                       `resolveCoord()`
+  ///   - `catatan`       : opsional dari TextField di cart screen
+  ///
+  /// Backend response 201: `{ data: { uuid, status, ... } }`. Return UUID
+  /// string saja — caller pakai untuk fetch status / navigate ke tracking.
+  /// Kalau response gak punya `data.uuid` (anomali backend), throw
+  /// ApiException supaya UI nampilkan error proper.
+  Future<String> createJastipOrder({
+    required int tokoId,
+    required List<({int produkId, int qty})> items,
+    required String alamat,
+    required double lat,
+    required double lng,
+    String? catatan,
+  }) async {
+    if (items.isEmpty) {
+      throw ApiException('Keranjang kosong, tidak bisa checkout.');
+    }
+    try {
+      final res = await _dio.post(
+        ApiEndpoints.pelangganJastipOrderCreate,
+        data: {
+          'toko_id': tokoId,
+          'items': [
+            for (final it in items)
+              {'produk_id': it.produkId, 'qty': it.qty},
+          ],
+          'alamat': alamat,
+          'lat': lat,
+          'lng': lng,
+          if (catatan != null && catatan.trim().isNotEmpty)
+            'catatan': catatan.trim(),
+        },
+      );
+      final raw = res.data;
+      // Backend bisa kirim `{data: {uuid: ...}}` atau langsung object.
+      final Map<String, dynamic> body;
+      if (raw is Map<String, dynamic> && raw['data'] is Map<String, dynamic>) {
+        body = raw['data'] as Map<String, dynamic>;
+      } else if (raw is Map<String, dynamic>) {
+        body = raw;
+      } else {
+        throw ApiException('Response server tidak valid.');
+      }
+      final uuid = body['uuid'];
+      if (uuid is! String || uuid.isEmpty) {
+        throw ApiException('Server tidak mengirim UUID order.');
+      }
+      return uuid;
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal membuat order jastip.');
+    }
+  }
+
   JastipProdukPage _parseProdukPage(dynamic raw) {
     if (raw is! Map<String, dynamic>) {
       return const JastipProdukPage(
