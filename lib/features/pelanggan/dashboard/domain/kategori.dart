@@ -18,6 +18,12 @@ class Kategori {
   /// Tarif Rp per km untuk preview UI. 0 = tidak ada.
   final int tarifPerKm;
 
+  /// Jumlah mitra aktif yang melayani kategori ini (dari backend).
+  final int mitraCount;
+
+  /// Jumlah order yang pernah dibuat di kategori ini (dari backend).
+  final int orderCount;
+
   const Kategori({
     required this.id,
     required this.nama,
@@ -26,6 +32,8 @@ class Kategori {
     this.butuhAlamatPickup = false,
     this.estimasiHargaAktif = false,
     this.tarifPerKm = 0,
+    this.mitraCount = 0,
+    this.orderCount = 0,
   });
 
   factory Kategori.fromJson(Map<String, dynamic> json) {
@@ -37,6 +45,8 @@ class Kategori {
       butuhAlamatPickup: json['butuh_alamat_pickup'] == true,
       estimasiHargaAktif: json['estimasi_harga_aktif'] == true,
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
+      mitraCount: (json['mitra_count'] as num?)?.toInt() ?? 0,
+      orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
     );
   }
 

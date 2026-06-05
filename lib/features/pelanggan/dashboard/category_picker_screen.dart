@@ -242,18 +242,38 @@ class _CategoryTile extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Mulai ${_formatRp(category.hargaMinimum)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppColors.slate600,
-                  height: 1.2,
+              // Counter mitra+order — selaras dgn _CategoryTile beranda.
+              // Hide kalau dua-duanya 0 (kategori baru tanpa data).
+              if (category.mitraCount > 0 || category.orderCount > 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.slate800.withValues(alpha: 0.45),
+                    height: 1.2,
+                  ),
                 ),
-              ),
+              ],
+              // Harga minimum — hide kalau 0/null (sama pattern dgn beranda).
+              if (category.hargaMinimum > 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Mulai ${_formatRp(category.hargaMinimum)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.slate600,
+                    height: 1.2,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -270,6 +290,18 @@ String _formatRp(int n) {
     buf.write(s[i]);
   }
   return 'Rp ${buf.toString()}';
+}
+
+/// Compact counter (mitra/order) — selaras dgn home_screen._formatCompact.
+/// Spec sama: <1k literal, <10k "X,Yk" (1 desimal kalau perlu), >=10k "XXk".
+String _formatCompact(int n) {
+  if (n < 1000) return n.toString();
+  if (n < 10000) {
+    final whole = n ~/ 1000;
+    final tenths = (n % 1000) ~/ 100;
+    return tenths == 0 ? '${whole}k' : '$whole,${tenths}k';
+  }
+  return '${n ~/ 1000}k';
 }
 
 class _ApiError extends StatelessWidget {

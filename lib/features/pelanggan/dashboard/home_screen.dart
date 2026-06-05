@@ -929,6 +929,22 @@ String _formatRpHome(int n) {
   return 'Rp ${buf.toString()}';
 }
 
+/// Compact counter (mitra/order) supaya angka besar tidak overflow di card
+/// kategori 4-kolom. Format Indonesia (koma sebagai pemisah desimal).
+/// Spec:
+///   < 1000  → literal              (999       → "999")
+///   1-9.9k  → "X,Yk" / "Xk"        (1500      → "1,5k", 1000 → "1k")
+///   >= 10k  → "XXk" tanpa desimal  (10000     → "10k", 100000 → "100k")
+String _formatCompact(int n) {
+  if (n < 1000) return n.toString();
+  if (n < 10000) {
+    final whole = n ~/ 1000;
+    final tenths = (n % 1000) ~/ 100;
+    return tenths == 0 ? '${whole}k' : '$whole,${tenths}k';
+  }
+  return '${n ~/ 1000}k';
+}
+
 // ============================================================
 // JASTIP BANNER (entry ke katalog jastip)
 // ============================================================
@@ -1090,7 +1106,7 @@ class _CategoryGrid extends ConsumerWidget {
               crossAxisCount: 4,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childAspectRatio: 0.85,
+              childAspectRatio: 0.75,
               children: [
                 for (int i = 0; i < items.length; i++)
                   _CategoryTile(category: items[i], indexEven: i.isEven),
@@ -1114,7 +1130,7 @@ class _CategoryGridSkeleton extends StatelessWidget {
       crossAxisCount: 4,
       mainAxisSpacing: 10,
       crossAxisSpacing: 10,
-      childAspectRatio: 0.85,
+      childAspectRatio: 0.75,
       children: List.generate(
         8,
         (_) => Container(
@@ -1217,6 +1233,36 @@ class _CategoryTile extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
+              const SizedBox(height: 3),
+              Text(
+                '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.slate800.withValues(alpha: 0.45),
+                  height: 1.2,
+                ),
+              ),
+              // Harga minimum — hide kalau 0/null. Backend bisa belum
+              // set untuk kategori baru, jangan render "Mulai Rp0".
+              if (category.hargaMinimum > 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Mulai ${_formatRpHome(category.hargaMinimum)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.slate800.withValues(alpha: 0.55),
+                    height: 1.2,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
