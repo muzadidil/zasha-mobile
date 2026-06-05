@@ -8,6 +8,7 @@ import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
+import 'state/jastip_cart_notifier.dart';
 
 /// Detail produk jastip — foto besar, nama, harga, kategori, deskripsi,
 /// card toko (non-aktif sementara), CTA "Segera hadir" (keranjang Bagian 2).
@@ -305,12 +306,77 @@ class _TokoCard extends StatelessWidget {
       );
 }
 
-class _CtaBar extends StatelessWidget {
+class _CtaBar extends ConsumerWidget {
   final JastipProduk produk;
   const _CtaBar({required this.produk});
 
+  /// Coba tambah ke cart. Logic identik dgn beranda grid card — single
+  /// source pakai `JastipCartNotifier.addItem` + dialog cross-toko +
+  /// SnackBar feedback.
+  Future<void> _tryAddToCart(BuildContext context, WidgetRef ref) async {
+    final cart = ref.read(jastipCartProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      cart.addItem(produk);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('"${produk.nama}" ditambahkan ke keranjang'),
+          duration: const Duration(milliseconds: 1400),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on CrossTokoError catch (e) {
+      if (!context.mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ganti toko?'),
+          content: Text(
+            'Keranjang kamu berisi produk dari "${e.tokoAktif.namaToko}". '
+            'Tambah produk dari "${e.tokoBaru.namaToko}" akan mengganti '
+            'isi keranjang.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+              child: const Text('Ganti'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      cart.replaceWith(produk);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Keranjang diganti ke ${e.tokoBaru.namaToko}'),
+          duration: const Duration(milliseconds: 1400),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Gagal: $e'),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Disable kalau stok habis — backstop terhadap data refresh (badge
+    // "Habis" sudah ada di header, ini guard tombolnya).
+    final isHabis = produk.stok <= 0;
     return Container(
       padding: EdgeInsets.fromLTRB(
         16, 12, 16, 12 + MediaQuery.of(context).viewPadding.bottom,
@@ -328,13 +394,11 @@ class _CtaBar extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: ElevatedButton.icon(
-          // Keranjang belum di-implement (Bagian 2). Tombol disable supaya
-          // user paham fitur ada tapi belum aktif.
-          onPressed: null,
-          icon: const Icon(Icons.shopping_cart_outlined, size: 18),
-          label: const Text(
-            'Tambah ke Keranjang — Segera hadir',
-            style: TextStyle(
+          onPressed: isHabis ? null : () => _tryAddToCart(context, ref),
+          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+          label: Text(
+            isHabis ? 'Stok Habis' : 'Tambah ke Keranjang',
+            style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.2,

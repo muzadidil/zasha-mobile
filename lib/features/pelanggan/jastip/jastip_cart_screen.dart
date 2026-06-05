@@ -4,19 +4,88 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../theme/colors.dart';
+import '../akun/widgets/alamat_picker_card.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_cart_notifier.dart';
 
-/// Layar keranjang jastip — list item + summary + tombol checkout (disabled,
-/// backend order belum ada di Bagian 2).
-class JastipCartScreen extends ConsumerWidget {
+/// Layar keranjang jastip — list item + section checkout inline (alamat,
+/// catatan, ringkasan biaya, konfirmasi). Sebelumnya checkout halaman
+/// terpisah; di-merge ke sini supaya user gak loncat 2 layar buat 1 task.
+///
+/// Stateful karena perlu controllers (alamat + catatan) + cek `canSubmit`
+/// reaktif tiap user ngetik di alamat field.
+class JastipCartScreen extends ConsumerStatefulWidget {
   const JastipCartScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<JastipCartScreen> createState() => _JastipCartScreenState();
+}
+
+class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
+  // Mode alamat ('saved' / 'gps') — sama pattern dgn form_order_screen.
+  // Default 'saved' — kebanyakan user punya alamat tersimpan default; GPS
+  // mode kalau user lagi keluar rumah / mau dianter ke lokasi sekarang.
+  AlamatMode _alamatMode = AlamatMode.saved;
+  final TextEditingController _catatanCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _catatanCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Submit syarat:
+  ///   - Mode saved → harus ada alamat default dgn koord valid
+  ///   - Mode gps  → selalu OK (GPS path punya fallback Gresik)
+  /// Cek pakai `AlamatPickerResult.isMissingCoordForSaved` (sama logic dgn
+  /// `_savedAlamatMissingCoord` di form_order_screen).
+  bool _canSubmit() {
+    final r = AlamatPickerResult.from(ref, _alamatMode);
+    return !r.isMissingCoordForSaved;
+  }
+
+  void _submit() {
+    // Backend POST /v1/jastip/order belum ada (Bagian 3). Stub feedback
+    // supaya user tahu tombolnya berfungsi tapi fitur belum aktif.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Konfirmasi order belum tersedia — fitur menyusul di update berikutnya.',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(milliseconds: 1800),
+      ),
+    );
+  }
+
+  Future<void> _confirmClear(JastipCartNotifier notifier) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kosongkan keranjang?'),
+        content: const Text(
+          'Semua item di keranjang akan dihapus. Aksi ini tidak bisa dibatalkan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) notifier.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final cart = ref.watch(jastipCartProvider);
     final notifier = ref.read(jastipCartProvider.notifier);
-    final toko = cart.tokoAktif;
 
     return Scaffold(
       backgroundColor: AppColors.bgWash,
@@ -40,7 +109,7 @@ class JastipCartScreen extends ConsumerWidget {
         actions: [
           if (!cart.isEmpty)
             TextButton(
-              onPressed: () => _confirmClear(context, notifier),
+              onPressed: () => _confirmClear(notifier),
               child: const Text(
                 'Hapus Semua',
                 style: TextStyle(
@@ -52,43 +121,39 @@ class JastipCartScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: cart.isEmpty ? const _EmptyCart() : _CartContent(cart: cart),
-      bottomNavigationBar:
-          cart.isEmpty ? null : _CartCheckoutBar(cart: cart, toko: toko),
+      body: cart.isEmpty
+          ? const _EmptyCart()
+          : _CartContent(
+              cart: cart,
+              alamatMode: _alamatMode,
+              onAlamatModeChanged: (m) => setState(() => _alamatMode = m),
+              catatanCtrl: _catatanCtrl,
+            ),
+      bottomNavigationBar: cart.isEmpty
+          ? null
+          : _SubmitBar(
+              cart: cart,
+              canSubmit: _canSubmit(),
+              onSubmit: _submit,
+            ),
     );
-  }
-
-  Future<void> _confirmClear(
-    BuildContext context,
-    JastipCartNotifier notifier,
-  ) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Kosongkan keranjang?'),
-        content: const Text(
-          'Semua item di keranjang akan dihapus. Aksi ini tidak bisa dibatalkan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) notifier.clear();
   }
 }
 
+// ── Body content (scrollable: produk list → section checkout inline) ───
+
 class _CartContent extends ConsumerWidget {
   final JastipCartState cart;
-  const _CartContent({required this.cart});
+  final AlamatMode alamatMode;
+  final ValueChanged<AlamatMode> onAlamatModeChanged;
+  final TextEditingController catatanCtrl;
+
+  const _CartContent({
+    required this.cart,
+    required this.alamatMode,
+    required this.onAlamatModeChanged,
+    required this.catatanCtrl,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -97,16 +162,36 @@ class _CartContent extends ConsumerWidget {
       children: [
         if (cart.tokoAktif != null) _TokoHeader(toko: cart.tokoAktif!),
         const SizedBox(height: 12),
+        // ── List produk keranjang ────────────────────────────────────
         for (final item in cart.items) ...[
           _CartItemTile(item: item),
           const SizedBox(height: 10),
         ],
         const SizedBox(height: 8),
-        _CartSummary(cart: cart),
+
+        // ── Section checkout (inline, di bawah list produk) ──────────
+        // Pakai shared AlamatPickerCard (sama dgn form_order_screen) —
+        // pilihan saved/gps + warning kalau saved tapi koord missing.
+        AlamatPickerCard(
+          mode: alamatMode,
+          onModeChanged: onAlamatModeChanged,
+        ),
+
+        const SizedBox(height: 18),
+        const _SectionLabel('Catatan untuk Penjual (opsional)'),
+        const SizedBox(height: 8),
+        _CatatanField(controller: catatanCtrl),
+
+        const SizedBox(height: 18),
+        const _SectionLabel('Ringkasan Biaya'),
+        const SizedBox(height: 8),
+        _RingkasanBox(cart: cart),
       ],
     );
   }
 }
+
+// ── Toko header (info toko aktif) ──────────────────────────────────────
 
 class _TokoHeader extends StatelessWidget {
   final JastipToko toko;
@@ -159,6 +244,8 @@ class _TokoHeader extends StatelessWidget {
     );
   }
 }
+
+// ── Item tile (foto + nama + harga + qty stepper + subtotal) ──────────
 
 class _CartItemTile extends ConsumerWidget {
   final JastipCartItem item;
@@ -364,9 +451,73 @@ class _QtyBtn extends StatelessWidget {
   }
 }
 
-class _CartSummary extends StatelessWidget {
+// ── Section label ──────────────────────────────────────────────────────
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2),
+      child: Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: AppColors.slate600,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Catatan field ──────────────────────────────────────────────────────
+
+class _CatatanField extends StatelessWidget {
+  final TextEditingController controller;
+  const _CatatanField({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: TextField(
+        controller: controller,
+        minLines: 2,
+        maxLines: 4,
+        decoration: const InputDecoration(
+          hintText: 'Mis. minta tolong dipisahin saus pedasnya.',
+          hintStyle: TextStyle(
+            fontSize: 13,
+            color: AppColors.slate400,
+            fontWeight: FontWeight.w500,
+          ),
+          border: InputBorder.none,
+          contentPadding: EdgeInsets.fromLTRB(12, 12, 12, 12),
+          isDense: true,
+        ),
+        style: const TextStyle(
+          fontSize: 13,
+          color: AppColors.slate800,
+          height: 1.4,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Ringkasan biaya (subtotal + admin + ongkir placeholder + total) ───
+
+class _RingkasanBox extends StatelessWidget {
   final JastipCartState cart;
-  const _CartSummary({required this.cart});
+  const _RingkasanBox({required this.cart});
 
   @override
   Widget build(BuildContext context) {
@@ -374,24 +525,47 @@ class _CartSummary extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.slate200),
       ),
       child: Column(
         children: [
-          _SummaryRow(label: 'Subtotal produk', value: cart.totalProduk),
+          _RingkasanRow(
+            label: 'Subtotal produk',
+            value: _formatRp(cart.totalProduk),
+          ),
           if (cart.totalAdmin > 0) ...[
-            const SizedBox(height: 4),
-            _SummaryRow(label: 'Biaya admin', value: cart.totalAdmin),
+            const SizedBox(height: 6),
+            _RingkasanRow(
+              label: 'Biaya admin',
+              value: _formatRp(cart.totalAdmin),
+            ),
           ],
+          const SizedBox(height: 6),
+          // Ongkir placeholder — algoritma estimasi (haversine ke toko +
+          // tarif jastip) menyusul Bagian 3 saat backend order siap.
+          const _RingkasanRow(
+            label: 'Ongkir',
+            value: 'Menghitung…',
+            valueColor: AppColors.slate400,
+          ),
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: 10),
             child: Divider(height: 1, color: AppColors.slate200),
           ),
-          _SummaryRow(
+          _RingkasanRow(
             label: 'Total',
-            value: cart.totalHarga,
+            value: _formatRp(cart.totalHarga),
             bold: true,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Belum termasuk ongkir.',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.slate400,
+              fontStyle: FontStyle.italic,
+            ),
           ),
         ],
       ),
@@ -399,14 +573,16 @@ class _CartSummary extends StatelessWidget {
   }
 }
 
-class _SummaryRow extends StatelessWidget {
+class _RingkasanRow extends StatelessWidget {
   final String label;
-  final int value;
+  final String value;
   final bool bold;
-  const _SummaryRow({
+  final Color? valueColor;
+  const _RingkasanRow({
     required this.label,
     required this.value,
     this.bold = false,
+    this.valueColor,
   });
 
   @override
@@ -423,10 +599,10 @@ class _SummaryRow extends StatelessWidget {
           ),
         ),
         Text(
-          _formatRp(value),
+          value,
           style: TextStyle(
             fontSize: bold ? 16 : 12,
-            color: bold ? AppColors.navy : AppColors.slate800,
+            color: valueColor ?? (bold ? AppColors.navy : AppColors.slate800),
             fontWeight: bold ? FontWeight.w900 : FontWeight.w700,
           ),
         ),
@@ -435,10 +611,17 @@ class _SummaryRow extends StatelessWidget {
   }
 }
 
-class _CartCheckoutBar extends StatelessWidget {
+// ── Submit bar (Total kiri + Konfirmasi Order kanan) ──────────────────
+
+class _SubmitBar extends StatelessWidget {
   final JastipCartState cart;
-  final JastipToko? toko;
-  const _CartCheckoutBar({required this.cart, required this.toko});
+  final bool canSubmit;
+  final VoidCallback onSubmit;
+  const _SubmitBar({
+    required this.cart,
+    required this.canSubmit,
+    required this.onSubmit,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -456,36 +639,63 @@ class _CartCheckoutBar extends StatelessWidget {
           ),
         ],
       ),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          // Navigate ke layar checkout (UI flow). Submit order beneran
-          // di-stub di sana (backend POST /v1/jastip/order = Bagian 3).
-          onPressed: () => context.push('/jastip/checkout'),
-          icon: const Icon(Icons.shopping_cart_checkout_outlined, size: 18),
-          label: Text(
-            'Checkout (${cart.totalQty})',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
+      child: Row(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Total',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.slate600,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              Text(
+                _formatRp(cart.totalHarga),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.navy,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ElevatedButton.icon(
+              onPressed: canSubmit ? onSubmit : null,
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text(
+                'Konfirmasi Order',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.navyDark,
+                disabledBackgroundColor: AppColors.slate200,
+                disabledForegroundColor: AppColors.slate600,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
             ),
           ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.gold,
-            foregroundColor: AppColors.navyDark,
-            disabledBackgroundColor: AppColors.slate200,
-            disabledForegroundColor: AppColors.slate600,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }
 }
+
+// ── Empty cart ─────────────────────────────────────────────────────────
 
 class _EmptyCart extends StatelessWidget {
   const _EmptyCart();
