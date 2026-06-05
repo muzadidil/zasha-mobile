@@ -11,6 +11,8 @@ import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
 import '../akun/data/alamat_repository.dart';
 import '../notifikasi/data/notification_repository.dart';
+import '../jastip/domain/jastip_models.dart';
+import '../jastip/state/jastip_beranda_notifier.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
@@ -38,7 +40,7 @@ class HomeScreen extends ConsumerWidget {
                     offset: const Offset(0, -40),
                     child: const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: _PostCtaCard(),
+                      child: _PromoBanner(),
                     ),
                   ),
                   Transform.translate(
@@ -660,106 +662,167 @@ class _StatChip extends StatelessWidget {
 }
 
 // ============================================================
-// POST CTA CARD
+// PROMO BANNER — dipasang di slot bekas _PostCtaCard. Watch
+// `jastipPromoProvider` (fetch GET /v1/jastip/produk/promo, max 10 item).
+// Hidden total (SizedBox.shrink) saat error atau empty — biar gak ada
+// kotak kosong yg ngeganggu visual hero.
 // ============================================================
 
-class _PostCtaCard extends StatelessWidget {
-  const _PostCtaCard();
+class _PromoBanner extends ConsumerWidget {
+  const _PromoBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(jastipPromoProvider);
+    return async.when(
+      loading: () => const _PromoBannerSkeleton(),
+      // Sembunyikan total saat error / empty — jangan kotak kosong.
+      error: (_, _) => const SizedBox.shrink(),
+      data: (items) {
+        if (items.isEmpty) return const SizedBox.shrink();
+        return _PromoBannerContent(items: items);
+      },
+    );
+  }
+}
+
+class _PromoBannerContent extends StatelessWidget {
+  final List<JastipProduk> items;
+  const _PromoBannerContent({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navy.withValues(alpha: 0.15),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: AppColors.gold,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Harga Miring 🔥',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate800,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => context.push('/jastip'),
+                  child: const Text(
+                    'Lihat semua',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 170,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 14),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) => _PromoBannerCard(
+                produk: items[i],
+                onTap: () => context.push('/jastip/produk/${items[i].id}'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PromoBannerCard extends StatelessWidget {
+  final JastipProduk produk;
+  final VoidCallback onTap;
+  const _PromoBannerCard({required this.produk, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
-      elevation: 0,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        onTap: () => context.push('/form'),
-        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          width: 140,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.navy.withValues(alpha: 0.15),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.slate200),
           ),
-          child: Row(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.navy, AppColors.navyDark],
-                      ),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.add,
-                      color: Colors.white,
-                      size: 28,
-                    ),
-                  ),
-                  Positioned(
-                    top: -4,
-                    right: -4,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: AppColors.gold,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 10,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 14),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Posting Order Baru',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.slate800,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Atur sendiri budget & kebutuhanmu',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.slate600,
-                      ),
-                    ),
-                  ],
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 124,
+                  height: 100,
+                  child: produk.foto != null && produk.foto!.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: produk.foto!,
+                          fit: BoxFit.cover,
+                          placeholder: (_, _) =>
+                              Container(color: AppColors.slate100),
+                          errorWidget: (_, _, _) =>
+                              const _PromoImageFallback(),
+                        )
+                      : const _PromoImageFallback(),
                 ),
               ),
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.bgWash,
-                  borderRadius: BorderRadius.circular(10),
+              const SizedBox(height: 8),
+              Text(
+                produk.nama,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.slate800,
                 ),
-                child: const Icon(
-                  Icons.chevron_right,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _formatRpHome(produk.harga),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.navy,
-                  size: 20,
                 ),
               ),
             ],
@@ -768,6 +831,102 @@ class _PostCtaCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PromoImageFallback extends StatelessWidget {
+  const _PromoImageFallback();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.slate100,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.image_outlined,
+        color: AppColors.slate400,
+        size: 28,
+      ),
+    );
+  }
+}
+
+class _PromoBannerSkeleton extends StatelessWidget {
+  const _PromoBannerSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navy.withValues(alpha: 0.15),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate200,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 100,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate100,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 170,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 14),
+              itemCount: 4,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, _) => Container(
+                width: 140,
+                decoration: BoxDecoration(
+                  color: AppColors.slate50,
+                  border: Border.all(color: AppColors.slate200),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _formatRpHome(int n) {
+  final s = n.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
+    buf.write(s[i]);
+  }
+  return 'Rp ${buf.toString()}';
 }
 
 // ============================================================

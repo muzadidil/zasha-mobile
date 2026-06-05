@@ -204,3 +204,16 @@ final jastipProdukDetailProvider =
     FutureProvider.autoDispose.family<JastipProduk, int>((ref, id) {
   return ref.read(jastipRepositoryProvider).produkDetail(id);
 });
+
+/// Promo standalone — dipakai banner di beranda utama (home_screen).
+/// Sengaja standalone (BUKAN reuse `jastipBerandaProvider`) karena:
+/// - Beranda utama gak perlu state pagination + filter kategori.
+/// - `jastipBerandaProvider` autoDispose: pas user di home (bukan di beranda
+///   jastip), state-nya akan auto-rebuild dari nol tiap kali → boros.
+/// - Promise banner = single fetch, idempoten, ringan.
+///
+/// Reuse di-level repository (`produkPromo()`), bukan notifier.
+final jastipPromoProvider =
+    FutureProvider.autoDispose<List<JastipProduk>>((ref) {
+  return ref.read(jastipRepositoryProvider).produkPromo();
+});
