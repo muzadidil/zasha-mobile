@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
+import 'state/jastip_cart_notifier.dart';
 
 /// Beranda jastip — GoFood-style katalog produk per toko.
 /// Pola: AppBar + section promo horizontal + chip filter + sort toggle +
@@ -84,6 +85,10 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
             letterSpacing: 0.2,
           ),
         ),
+        actions: const [
+          _CartAppBarAction(),
+          SizedBox(width: 4),
+        ],
       ),
       body: RefreshIndicator(
         color: AppColors.navy,
@@ -467,6 +472,55 @@ class _SortToggle extends StatelessWidget {
   }
 }
 
+// ── Cart action di AppBar (icon + badge jumlah item) ───────────────────
+
+/// Tombol cart di AppBar. Render icon `shopping_cart_outlined` putih +
+/// badge merah kecil di kanan-atas dgn `totalQty`. Tap → push ke
+/// `/jastip/keranjang`. Watch `jastipCartProvider` supaya badge auto-update
+/// pas state berubah (add/remove/clear).
+class _CartAppBarAction extends ConsumerWidget {
+  const _CartAppBarAction();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final qty = ref.watch(jastipCartProvider).totalQty;
+    return IconButton(
+      tooltip: 'Keranjang',
+      onPressed: () => context.push('/jastip/keranjang'),
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.shopping_cart_outlined, color: Colors.white),
+          if (qty > 0)
+            Positioned(
+              right: -6,
+              top: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: AppColors.danger,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.navy, width: 1.5),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  qty > 99 ? '99+' : '$qty',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 // ── Produk card (grid 2-kolom: foto atas, info bawah) ──────────────────
 //
 // Layout per spec Bagian 2:
@@ -477,13 +531,79 @@ class _SortToggle extends StatelessWidget {
 //   - Stok: "Stok: X" (>0) atau badge "Habis" (=0)
 //   - Terjual: "Terjual: X" (>0), hide kalau 0
 //   - Alamat toko (1 line, ellipsis)
-class _ProdukTile extends StatelessWidget {
+class _ProdukTile extends ConsumerWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
   const _ProdukTile({required this.produk, required this.onTap});
 
+  /// Coba tambah produk ke cart. Kalau cross-toko, tampilkan dialog confirm
+  /// dan panggil `replaceWith` kalau user setuju. SnackBar success di akhir
+  /// supaya user dapet feedback (cart icon di AppBar juga update via watch).
+  Future<void> _tryAddToCart(
+    BuildContext context,
+    WidgetRef ref,
+    JastipProduk produk,
+  ) async {
+    final cart = ref.read(jastipCartProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      cart.addItem(produk);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('"${produk.nama}" ditambahkan ke keranjang'),
+          duration: const Duration(milliseconds: 1400),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on CrossTokoError catch (e) {
+      if (!context.mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ganti toko?'),
+          content: Text(
+            'Keranjang kamu berisi produk dari "${e.tokoAktif.namaToko}". '
+            'Tambah produk dari "${e.tokoBaru.namaToko}" akan mengganti '
+            'isi keranjang.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+              child: const Text('Ganti'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      cart.replaceWith(produk);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Keranjang diganti ke ${e.tokoBaru.namaToko}'),
+          duration: const Duration(milliseconds: 1400),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Gagal: $e'),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isHabis = produk.stok <= 0;
     final alamat = produk.toko?.alamatToko ?? produk.toko?.alamat;
     return Material(
@@ -502,7 +622,8 @@ class _ProdukTile extends StatelessWidget {
             children: [
               // Foto square ratio — pakai AspectRatio biar konsisten lintas
               // device width (grid col bisa 160-220px). Stack untuk overlay
-              // badge "Habis" di pojok kalau stok=0.
+              // badge "Habis" di pojok kalau stok=0, dan tombol add-to-cart
+              // di pojok kanan-atas.
               Stack(
                 children: [
                   ClipRRect(
@@ -537,6 +658,17 @@ class _ProdukTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                  // Tombol add-to-cart — pojok kanan-atas foto. Disable kalau
+                  // habis (warna mati + onTap null). Tap dgn produk dari
+                  // toko berbeda → dialog confirm via _tryAddToCart.
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: _AddToCartBubble(
+                      enabled: !isHabis,
+                      onTap: () => _tryAddToCart(context, ref, produk),
+                    ),
+                  ),
                 ],
               ),
               // Info section.
@@ -686,6 +818,33 @@ class _StokTerjualRow extends StatelessWidget {
       return const SizedBox(height: 14);
     }
     return Row(children: parts);
+  }
+}
+
+/// Circular icon button overlay di pojok kanan-atas foto. Gold filled
+/// (terlihat di atas foto warna apapun) saat enabled; abu-abu saat habis.
+class _AddToCartBubble extends StatelessWidget {
+  final bool enabled;
+  final VoidCallback onTap;
+  const _AddToCartBubble({required this.enabled, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = enabled ? AppColors.gold : AppColors.slate200;
+    final fg = enabled ? AppColors.navyDark : AppColors.slate400;
+    return Material(
+      color: bg,
+      shape: const CircleBorder(),
+      elevation: enabled ? 2 : 0,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        customBorder: const CircleBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(Icons.add_shopping_cart_rounded, size: 16, color: fg),
+        ),
+      ),
+    );
   }
 }
 

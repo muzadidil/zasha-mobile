@@ -1,0 +1,166 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../domain/jastip_models.dart';
+
+/// Item di keranjang — produk + qty. Subtotal hitung pakai `hargaFinal`
+/// (harga promo kalau ada, fallback harga normal). `biayaAdmin` di-track
+/// di level produk (per unit), bukan di level toko.
+@immutable
+class JastipCartItem {
+  final JastipProduk produk;
+  final int qty;
+
+  const JastipCartItem({required this.produk, required this.qty});
+
+  /// Subtotal harga produk (qty * hargaFinal), TIDAK termasuk biaya admin.
+  int get subtotalProduk => produk.hargaFinal * qty;
+
+  /// Subtotal biaya admin (qty * biayaAdmin). 0 kalau biayaAdmin null/0.
+  int get subtotalAdmin =>
+      ((produk.biayaAdmin ?? 0) * qty).round();
+
+  /// Total per item = produk + admin.
+  int get total => subtotalProduk + subtotalAdmin;
+
+  JastipCartItem copyWith({int? qty}) =>
+      JastipCartItem(produk: produk, qty: qty ?? this.qty);
+}
+
+/// Snapshot state cart. Immutable — semua mutasi return state baru.
+@immutable
+class JastipCartState {
+  final List<JastipCartItem> items;
+
+  const JastipCartState({this.items = const []});
+
+  /// Toko aktif. Null = cart kosong. Diambil dari item pertama (constraint
+  /// 1-toko-per-cart dijaga di notifier).
+  JastipToko? get tokoAktif => items.isEmpty ? null : items.first.produk.toko;
+
+  /// Total semua item: Σ(produk.hargaFinal*qty + produk.biayaAdmin*qty).
+  int get totalHarga =>
+      items.fold<int>(0, (sum, it) => sum + it.total);
+
+  /// Total subtotal produk saja (tanpa admin).
+  int get totalProduk =>
+      items.fold<int>(0, (sum, it) => sum + it.subtotalProduk);
+
+  /// Total biaya admin saja.
+  int get totalAdmin =>
+      items.fold<int>(0, (sum, it) => sum + it.subtotalAdmin);
+
+  /// Jumlah item unik di cart. Bukan total qty — itu pakai `totalQty`.
+  int get jumlahItem => items.length;
+
+  /// Total qty (semua item digabung). Dipakai badge cart di AppBar.
+  int get totalQty =>
+      items.fold<int>(0, (sum, it) => sum + it.qty);
+
+  bool get isEmpty => items.isEmpty;
+}
+
+/// Error untuk cross-toko constraint — caller (UI) cek via `is`, tampilkan
+/// dialog "Ganti toko?" sebelum panggil `replaceWith()`.
+class CrossTokoError implements Exception {
+  final JastipToko tokoAktif;
+  final JastipToko tokoBaru;
+  CrossTokoError({required this.tokoAktif, required this.tokoBaru});
+
+  @override
+  String toString() =>
+      'Keranjang berisi produk dari ${tokoAktif.namaToko}. '
+      'Tambah produk dari ${tokoBaru.namaToko} akan mengganti isi keranjang.';
+}
+
+/// Cart notifier — client-side only, no backend persistence (cart hilang
+/// pas app restart, sesuai spec Bagian 2 — checkout belum jalan).
+///
+/// Constraint utama: **1 TOKO per cart**. Kalau add item dgn toko berbeda
+/// dari `tokoAktif`, throw `CrossTokoError`. UI handle dialog confirm:
+///   - User pilih ganti → panggil `replaceWith(produk)` (clear + add)
+///   - User batal → no-op
+class JastipCartNotifier extends StateNotifier<JastipCartState> {
+  JastipCartNotifier() : super(const JastipCartState());
+
+  /// Tambah produk ke cart. Kalau sudah ada → increment qty. Kalau item
+  /// dari toko berbeda → throw `CrossTokoError`.
+  ///
+  /// Guard tambahan:
+  ///   - Produk tanpa toko (toko=null) → throw StateError (anomali backend).
+  ///   - Qty <= 0 di parameter → diabaikan, dianggap +1.
+  ///   - Produk stok 0 → throw StateError (UI seharusnya disable tombol,
+  ///     tapi defensive di sini supaya gak ada cart oversell.)
+  void addItem(JastipProduk produk, {int qty = 1}) {
+    if (produk.toko == null) {
+      throw StateError('Produk tidak punya toko, tidak bisa di-add ke cart.');
+    }
+    if (produk.stok <= 0) {
+      throw StateError('Produk habis, tidak bisa ditambahkan.');
+    }
+    final addQty = qty <= 0 ? 1 : qty;
+
+    final tokoBaru = produk.toko!;
+    final tokoLama = state.tokoAktif;
+    if (tokoLama != null && tokoLama.id != tokoBaru.id) {
+      throw CrossTokoError(tokoAktif: tokoLama, tokoBaru: tokoBaru);
+    }
+
+    // Idempotent — produk dgn id sama → increment qty (capped ke stok).
+    final idx = state.items.indexWhere((it) => it.produk.id == produk.id);
+    if (idx >= 0) {
+      final existing = state.items[idx];
+      final newQty = (existing.qty + addQty).clamp(1, produk.stok);
+      final updated = [...state.items];
+      updated[idx] = existing.copyWith(qty: newQty);
+      state = JastipCartState(items: updated);
+      return;
+    }
+    final initialQty = addQty.clamp(1, produk.stok);
+    state = JastipCartState(
+      items: [...state.items, JastipCartItem(produk: produk, qty: initialQty)],
+    );
+  }
+
+  /// Ganti seluruh isi cart dgn produk baru. Dipakai UI setelah user
+  /// confirm dialog "Ganti toko?".
+  void replaceWith(JastipProduk produk, {int qty = 1}) {
+    state = const JastipCartState();
+    addItem(produk, qty: qty);
+  }
+
+  /// Hapus item dari cart (by produk id).
+  void removeItem(int produkId) {
+    final filtered =
+        state.items.where((it) => it.produk.id != produkId).toList();
+    state = JastipCartState(items: filtered);
+  }
+
+  /// Update qty 1 item. Qty <= 0 → hapus item. Qty > stok → clamp ke stok.
+  void updateQty(int produkId, int qty) {
+    final idx = state.items.indexWhere((it) => it.produk.id == produkId);
+    if (idx < 0) return;
+    if (qty <= 0) {
+      removeItem(produkId);
+      return;
+    }
+    final existing = state.items[idx];
+    final clamped = qty.clamp(1, existing.produk.stok);
+    final updated = [...state.items];
+    updated[idx] = existing.copyWith(qty: clamped);
+    state = JastipCartState(items: updated);
+  }
+
+  /// Kosongkan cart.
+  void clear() {
+    state = const JastipCartState();
+  }
+}
+
+/// Provider cart — global state (BUKAN autoDispose). Cart harus survive
+/// navigate antar halaman jastip (beranda → detail produk → keranjang).
+/// Hilang saat app restart (client-side only).
+final jastipCartProvider =
+    StateNotifierProvider<JastipCartNotifier, JastipCartState>(
+  (ref) => JastipCartNotifier(),
+);
