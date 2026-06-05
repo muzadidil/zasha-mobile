@@ -20,6 +20,12 @@ class JastipBerandaState {
   final bool loadingMore;
   final String? error;
 
+  /// Query pencarian client-side. Trim'd + case-insensitive di `filteredProduk`.
+  /// Kosong = no filter (semua produk tampil). Diketik user via TextField di
+  /// beranda. TIDAK trigger refetch — purely UI-side filter atas `produk`
+  /// yang sudah ke-load (pagination tetap jalan pakai filter kategori+sort).
+  final String searchQuery;
+
   const JastipBerandaState({
     this.promo = const [],
     this.produk = const [],
@@ -30,9 +36,23 @@ class JastipBerandaState {
     this.loadingInitial = false,
     this.loadingMore = false,
     this.error,
+    this.searchQuery = '',
   });
 
   bool get hasMore => currentPage < lastPage;
+
+  /// Produk yang ditampilkan = `produk` server-filtered (kategori+sort) DAN
+  /// match `searchQuery`. Empty searchQuery → return semua produk apa adanya.
+  ///
+  /// Note: pagination tetap pakai `produk.length` (request page berikut),
+  /// bukan filteredProduk — search cuma narrow tampilan, gak ngubah cursor.
+  List<JastipProduk> get filteredProduk {
+    final q = searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return produk;
+    return produk
+        .where((p) => p.nama.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
 
   JastipBerandaState copyWith({
     List<JastipProduk>? promo,
@@ -45,6 +65,7 @@ class JastipBerandaState {
     bool? loadingMore,
     String? error,
     bool clearError = false,
+    String? searchQuery,
   }) {
     return JastipBerandaState(
       promo: promo ?? this.promo,
@@ -56,6 +77,7 @@ class JastipBerandaState {
       loadingInitial: loadingInitial ?? this.loadingInitial,
       loadingMore: loadingMore ?? this.loadingMore,
       error: clearError ? null : (error ?? this.error),
+      searchQuery: searchQuery ?? this.searchQuery,
     );
   }
 }
@@ -189,6 +211,13 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
     if (state.error != null) {
       state = state.copyWith(clearError: true);
     }
+  }
+
+  /// Update query pencarian client-side. Murni state update — no refetch,
+  /// no debounce (filter cuma jalan di-list yang udah ke-load, super murah).
+  void updateSearch(String q) {
+    if (state.searchQuery == q) return;
+    state = state.copyWith(searchQuery: q);
   }
 }
 

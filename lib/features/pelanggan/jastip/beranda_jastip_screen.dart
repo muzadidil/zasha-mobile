@@ -20,6 +20,7 @@ class BerandaJastipScreen extends ConsumerStatefulWidget {
 
 class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
   final ScrollController _scroll = ScrollController();
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -31,6 +32,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
   void dispose() {
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -96,6 +98,23 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
             else if (state.promo.isNotEmpty)
               SliverToBoxAdapter(child: _PromoRow(items: state.promo)),
 
+            // Search bar — client-side filter atas produk yang udah ke-load.
+            // Letakkan di atas filter sticky supaya scroll out bareng promo
+            // (gak makan ruang sticky header). Pagination + filter kategori
+            // jalan terpisah, search cuma narrow tampilan.
+            SliverToBoxAdapter(
+              child: _SearchBar(
+                controller: _searchCtrl,
+                onChanged: (q) => ref
+                    .read(jastipBerandaProvider.notifier)
+                    .updateSearch(q),
+                onClear: () {
+                  _searchCtrl.clear();
+                  ref.read(jastipBerandaProvider.notifier).updateSearch('');
+                },
+              ),
+            ),
+
             // Filter section — sticky di atas list (selalu visible).
             SliverPersistentHeader(
               pinned: true,
@@ -109,32 +128,51 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
               ),
             ),
 
-            // Produk list.
-            if (state.loadingInitial && state.produk.isEmpty)
-              const SliverToBoxAdapter(child: _ProdukListSkeleton())
-            else if (state.produk.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: _EmptyProduk(),
-              )
-            else
-              SliverPadding(
+            // Produk list. Pakai `filteredProduk` (client-side search atas
+            // server-paginated produk). Pagination spinner tetap pakai
+            // `state.produk.length` + `hasMore` — search tidak memengaruhi
+            // cursor backend.
+            Builder(builder: (_) {
+              final filtered = state.filteredProduk;
+              final hasQuery = state.searchQuery.trim().isNotEmpty;
+
+              if (state.loadingInitial && state.produk.isEmpty) {
+                return const SliverToBoxAdapter(child: _ProdukListSkeleton());
+              }
+              if (state.produk.isEmpty) {
+                return const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyProduk(),
+                );
+              }
+              if (hasQuery && filtered.isEmpty) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _SearchEmpty(query: state.searchQuery.trim()),
+                );
+              }
+              return SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 sliver: SliverList.separated(
-                  itemCount: state.produk.length + (state.hasMore ? 1 : 0),
+                  // Pagination loader hanya ditampilkan saat user TIDAK lagi
+                  // search — biar gak rancu (load page server tapi list
+                  // ke-filter client mungkin masih kosong).
+                  itemCount:
+                      filtered.length + (!hasQuery && state.hasMore ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
-                    if (i >= state.produk.length) {
+                    if (i >= filtered.length) {
                       return const _LoadMoreSpinner();
                     }
-                    final p = state.produk[i];
+                    final p = filtered[i];
                     return _ProdukTile(
                       produk: p,
                       onTap: () => context.push('/jastip/produk/${p.id}'),
                     );
                   },
                 ),
-              ),
+              );
+            }),
           ],
         ),
       ),
@@ -640,6 +678,132 @@ class _EmptyProduk extends StatelessWidget {
               'Coba filter kategori lain atau refresh halaman.',
               textAlign: TextAlign.center,
               style: TextStyle(
+                fontSize: 12,
+                color: AppColors.slate600,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Search bar (client-side filter) ─────────────────────────────────────
+
+class _SearchBar extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  const _SearchBar({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (_, value, _) {
+          final hasText = value.text.isNotEmpty;
+          return Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.slate200),
+            ),
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.slate800,
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Cari produk...',
+                hintStyle: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.slate400,
+                  fontWeight: FontWeight.w500,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: AppColors.navy,
+                  size: 20,
+                ),
+                suffixIcon: hasText
+                    ? IconButton(
+                        icon: const Icon(
+                          Icons.close,
+                          color: AppColors.slate400,
+                          size: 18,
+                        ),
+                        onPressed: onClear,
+                        tooltip: 'Hapus pencarian',
+                      )
+                    : null,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SearchEmpty extends StatelessWidget {
+  final String query;
+  const _SearchEmpty({required this.query});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: AppColors.gold.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.search_off_rounded,
+                size: 36,
+                color: AppColors.gold,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Produk tidak ditemukan',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Tidak ada hasil untuk "$query" di kategori ini.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.slate600,
                 height: 1.5,
