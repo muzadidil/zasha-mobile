@@ -128,39 +128,39 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
               ),
             ),
 
-            // Produk list. Pakai `filteredProduk` (client-side search atas
-            // server-paginated produk). Pagination spinner tetap pakai
-            // `state.produk.length` + `hasMore` — search tidak memengaruhi
-            // cursor backend.
-            Builder(builder: (_) {
-              final filtered = state.filteredProduk;
-              final hasQuery = state.searchQuery.trim().isNotEmpty;
-
-              if (state.loadingInitial && state.produk.isEmpty) {
-                return const SliverToBoxAdapter(child: _ProdukListSkeleton());
-              }
-              if (state.produk.isEmpty) {
-                return const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _EmptyProduk(),
-                );
-              }
-              if (hasQuery && filtered.isEmpty) {
-                return SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _SearchEmpty(query: state.searchQuery.trim()),
-                );
-              }
-              return SliverPadding(
+            // Produk list — INLINE collection-if (BUKAN Builder wrapper).
+            // Builder di dalam `slivers:` silent-fail di Flutter Web karena
+            // viewport expect direct Sliver children, bukan StatelessWidget
+            // pass-through. Inline if/else guarantee setiap branch produce
+            // langsung sebuah Sliver.
+            //
+            // Pagination loader (`_LoadMoreSpinner`) hanya ditampilkan saat
+            // user TIDAK lagi search — biar gak rancu (load page server tapi
+            // list ke-filter client mungkin masih kosong).
+            if (state.loadingInitial && state.produk.isEmpty)
+              const SliverToBoxAdapter(child: _ProdukListSkeleton())
+            else if (state.produk.isEmpty)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: _EmptyProduk(),
+              )
+            else if (state.searchQuery.trim().isNotEmpty &&
+                state.filteredProduk.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _SearchEmpty(query: state.searchQuery.trim()),
+              )
+            else
+              SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 sliver: SliverList.separated(
-                  // Pagination loader hanya ditampilkan saat user TIDAK lagi
-                  // search — biar gak rancu (load page server tapi list
-                  // ke-filter client mungkin masih kosong).
-                  itemCount:
-                      filtered.length + (!hasQuery && state.hasMore ? 1 : 0),
+                  itemCount: state.filteredProduk.length +
+                      (state.searchQuery.trim().isEmpty && state.hasMore
+                          ? 1
+                          : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
+                    final filtered = state.filteredProduk;
                     if (i >= filtered.length) {
                       return const _LoadMoreSpinner();
                     }
@@ -171,8 +171,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                     );
                   },
                 ),
-              );
-            }),
+              ),
           ],
         ),
       ),
