@@ -55,13 +55,23 @@ class ApiEndpoints {
   static const String home = '/v1/home';
 
   // Notifikasi pelanggan (Layer 1 backend). Pagination 20/page.
+  // ID = UUID String (default Laravel Notifications), bukan integer.
   static const String pelangganNotifications = '/v1/pelanggan/notifications';
-  static String pelangganNotificationMarkRead(int id) =>
+  static String pelangganNotificationMarkRead(String id) =>
       '/v1/pelanggan/notifications/$id/read';
   static const String pelangganNotificationsReadAll =
       '/v1/pelanggan/notifications/read-all';
   static const String pelangganNotificationsUnreadCount =
       '/v1/pelanggan/notifications/unread-count';
+
+  // DELETE per-item. Backend privacy guard (scope ke $pelanggan->notifications()).
+  static String pelangganNotificationDelete(String id) =>
+      '/v1/pelanggan/notifications/$id';
+  // DELETE semua notif yang sudah dibaca. PENTING urutan route di backend:
+  // `/read` ditaruh SEBELUM `/{id}` supaya Laravel router gak resolve "read"
+  // jadi ID. Response: { message, count }.
+  static const String pelangganNotificationsDeleteRead =
+      '/v1/pelanggan/notifications/read';
 
   // Riwayat order pelanggan (paginate 20)
   static const String pelangganOrders = '/v1/pelanggan/orders';

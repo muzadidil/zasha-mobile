@@ -14,35 +14,66 @@ class NotificationRepository {
   final Dio _dio = ApiClient.createDio();
 
   /// GET /v1/pelanggan/notifications?page={page}
-  /// Response shape: { data: [NotifItem...], pagination?: {...} } atau langsung
-  /// list. Parsing defensif supaya tahan terhadap variasi minor.
+  /// Response shape (tolerant — backend bisa kirim beberapa variant):
+  ///   1. List datar `[...]`
+  ///   2. `{ data: [...] }` (flat envelope — original spec)
+  ///   3. `{ data: { data: [...], links, meta } }` (Laravel paginated nested)
+  ///   4. `{ notifications: [...] }`
+  ///   5. `{ data: { notifications: [...] } }`
+  ///
+  /// Item yang parse-fail individu (mis. shape rusak) di-skip dgn log,
+  /// tidak fail seluruh list — supaya 1 item nyeleneh gak nge-block
+  /// puluhan notif valid lainnya.
   Future<List<NotifItem>> fetchList({int page = 1}) async {
     try {
       final response = await _dio.get(
         ApiEndpoints.pelangganNotifications,
         queryParameters: page > 1 ? {'page': page} : null,
       );
-      final raw = response.data;
-      final List items;
-      if (raw is List) {
-        items = raw;
-      } else if (raw is Map<String, dynamic>) {
-        final dataNode = raw['data'];
-        items = dataNode is List ? dataNode : const [];
-      } else {
-        items = const [];
+      final items = _extractItems(response.data);
+      final parsed = <NotifItem>[];
+      for (final raw in items) {
+        if (raw is! Map<String, dynamic>) continue;
+        try {
+          parsed.add(NotifItem.fromJson(raw));
+        } catch (e) {
+          // Skip item rusak — log untuk diagnosis tanpa kill seluruh list.
+          // ignore: avoid_print
+          print('[NotificationRepository] skip parse: $e | raw=$raw');
+        }
       }
-      return items
-          .whereType<Map<String, dynamic>>()
-          .map(NotifItem.fromJson)
-          .toList(growable: false);
+      return List.unmodifiable(parsed);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat notifikasi.');
+    } catch (e) {
+      // Catch-all (mis. response.data shape sama sekali tak terduga) —
+      // bungkus ke ApiException biar UI dapat pesan jelas, bukan TypeError.
+      throw ApiException('Format respons notifikasi tidak dikenali: $e');
     }
   }
 
-  /// POST /v1/pelanggan/notifications/{id}/read
-  Future<void> markRead(int id) async {
+  /// Cari list item dari berbagai variant envelope (Laravel paginate vs
+  /// flat). Return empty list kalau gak ketemu — bukan throw.
+  List<dynamic> _extractItems(dynamic raw) {
+    if (raw is List) return raw;
+    if (raw is! Map<String, dynamic>) return const [];
+    // Cek beberapa key umum berurutan.
+    for (final key in const ['data', 'notifications', 'items']) {
+      final node = raw[key];
+      if (node is List) return node;
+      // Nested Laravel paginate: { data: { data: [...], meta } }
+      if (node is Map<String, dynamic>) {
+        for (final innerKey in const ['data', 'notifications', 'items']) {
+          final inner = node[innerKey];
+          if (inner is List) return inner;
+        }
+      }
+    }
+    return const [];
+  }
+
+  /// POST /v1/pelanggan/notifications/{id}/read — id = UUID String.
+  Future<void> markRead(String id) async {
     try {
       await _dio.post(ApiEndpoints.pelangganNotificationMarkRead(id));
     } on DioException catch (e) {
@@ -56,6 +87,40 @@ class NotificationRepository {
       await _dio.post(ApiEndpoints.pelangganNotificationsReadAll);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal menandai semua notifikasi.');
+    }
+  }
+
+  /// DELETE /v1/pelanggan/notifications/{id} — id = UUID String.
+  /// Hapus satu notifikasi (privacy guard backend: hanya milik user login).
+  /// Response: `{ message: "Notifikasi dihapus." }`.
+  Future<void> deleteOne(String id) async {
+    try {
+      await _dio.delete(ApiEndpoints.pelangganNotificationDelete(id));
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menghapus notifikasi.');
+    }
+  }
+
+  /// DELETE /v1/pelanggan/notifications/read
+  /// Hapus semua notifikasi yang sudah dibaca milik user.
+  /// Response: `{ message: "...", count: N }`. Return jumlah yg dihapus
+  /// supaya UI bisa tampilkan "5 notif dihapus".
+  Future<int> deleteAllRead() async {
+    try {
+      final res = await _dio.delete(
+        ApiEndpoints.pelangganNotificationsDeleteRead,
+      );
+      final raw = res.data;
+      if (raw is Map<String, dynamic>) {
+        final c = raw['count'];
+        if (c is num) return c.toInt();
+      }
+      return 0;
+    } on DioException catch (e) {
+      throw _toApiException(
+        e,
+        fallback: 'Gagal menghapus notifikasi yang sudah dibaca.',
+      );
     }
   }
 
