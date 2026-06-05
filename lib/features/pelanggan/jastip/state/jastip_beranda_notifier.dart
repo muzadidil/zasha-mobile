@@ -97,29 +97,40 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
   Future<void> _bootstrap() async {
     state = state.copyWith(loadingInitial: true, clearError: true);
     final repo = _ref.read(jastipRepositoryProvider);
-    // Promo + produk page 1 paralel — independen, gak saling block.
-    try {
-      final results = await Future.wait([
-        repo.produkPromo(),
-        repo.produkList(kategori: state.kategori, sort: state.sort),
-      ]);
-      final promo = results[0] as List<JastipProduk>;
-      final page = results[1] as JastipProdukPage;
-      state = state.copyWith(
-        promo: promo,
-        produk: page.items,
-        currentPage: page.currentPage,
-        lastPage: page.lastPage,
-        loadingInitial: false,
-      );
-    } on ApiException catch (e) {
-      state = state.copyWith(loadingInitial: false, error: e.message);
-    } catch (e) {
-      state = state.copyWith(
-        loadingInitial: false,
-        error: userFriendlyError(e),
-      );
+
+    // Fetch promo + produk INDEPENDEN — Future.wait fail-fast bikin
+    // salah satu fail = data lainnya hilang (mis. produk endpoint 500,
+    // promo "ikut hilang" walau /promo sukses). Pakai .then().catchError()
+    // per call supaya partial success tetap tampil di state.
+    String? firstError;
+    void recordError(Object e) {
+      firstError ??= e is ApiException ? e.message : userFriendlyError(e);
     }
+
+    final promoFuture =
+        repo.produkPromo().then<List<JastipProduk>?>((v) => v).catchError((e) {
+      recordError(e);
+      return null;
+    });
+    final produkFuture = repo
+        .produkList(kategori: state.kategori, sort: state.sort)
+        .then<JastipProdukPage?>((v) => v)
+        .catchError((e) {
+      recordError(e);
+      return null;
+    });
+
+    final promo = await promoFuture;
+    final page = await produkFuture;
+
+    state = state.copyWith(
+      promo: promo ?? state.promo,
+      produk: page?.items ?? state.produk,
+      currentPage: page?.currentPage ?? state.currentPage,
+      lastPage: page?.lastPage ?? state.lastPage,
+      loadingInitial: false,
+      error: firstError,
+    );
   }
 
   /// Refresh promo + produk dari awal (page 1) dgn filter saat ini.

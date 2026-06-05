@@ -140,15 +140,23 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
             if (state.loadingInitial && state.produk.isEmpty)
               const SliverToBoxAdapter(child: _ProdukListSkeleton())
             else if (state.produk.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: _EmptyProduk(),
+              const SliverToBoxAdapter(
+                // SliverFillRemaining(hasScrollBody: false) + pinned header
+                // di atasnya bikin Flutter Web crash layout silent → seluruh
+                // viewport blank. SliverToBoxAdapter + SizedBox fixed-height
+                // bypass perhitungan "remaining space" yg fragile di Web.
+                child: SizedBox(
+                  height: 480,
+                  child: _EmptyProduk(),
+                ),
               )
             else if (state.searchQuery.trim().isNotEmpty &&
                 state.filteredProduk.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _SearchEmpty(query: state.searchQuery.trim()),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 480,
+                  child: _SearchEmpty(query: state.searchQuery.trim()),
+                ),
               )
             else
               SliverPadding(
@@ -214,7 +222,10 @@ class _PromoRow extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 170,
+            // Tinggi card = padding(8) + image(124) + gap(8) + nama(~17) +
+            // gap(2) + harga(~17) + padding(8) = ~184. Bump dari 170 ke
+            // 188 (margin 4px safety) supaya gak overflow 16 px.
+            height: 188,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(right: 16),
@@ -300,10 +311,17 @@ class _FilterHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.onToggleSort,
   });
 
+  // WAJIB match exact dgn tinggi widget di build() supaya
+  // SliverGeometry valid (layoutExtent ≤ paintExtent). Kalau widget
+  // di build() lebih pendek dari extent declared, framework hitung
+  // paintExtent = actual rendered height (~38px) tapi layoutExtent =
+  // maxExtent (58) → assertion `layoutExtent exceeds paintExtent` →
+  // CustomScrollView blank total.
   @override
-  double get minExtent => 58;
+  double get minExtent => _kExtent;
   @override
-  double get maxExtent => 58;
+  double get maxExtent => _kExtent;
+  static const double _kExtent = 58;
 
   @override
   bool shouldRebuild(covariant _FilterHeaderDelegate oldDelegate) {
@@ -312,31 +330,38 @@ class _FilterHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      color: AppColors.bgWash,
-      padding: const EdgeInsets.fromLTRB(0, 4, 16, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  for (final k in JastipKategori.values) ...[
-                    _KategoriChip(
-                      label: k.label,
-                      active: kategori == k,
-                      onTap: () => onKategori(k),
-                    ),
-                    const SizedBox(width: 8),
+    // SizedBox(height: _kExtent) paksa child render PERSIS sama dgn
+    // declared extent — gak boleh shorter, gak boleh taller. Container
+    // di dalamnya bebas pakai padding selama parent SizedBox punya
+    // explicit height.
+    return SizedBox(
+      height: _kExtent,
+      child: Container(
+        color: AppColors.bgWash,
+        padding: const EdgeInsets.fromLTRB(0, 4, 16, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    for (final k in JastipKategori.values) ...[
+                      _KategoriChip(
+                        label: k.label,
+                        active: kategori == k,
+                        onTap: () => onKategori(k),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          _SortToggle(sort: sort, onTap: onToggleSort),
-        ],
+            _SortToggle(sort: sort, onTap: onToggleSort),
+          ],
+        ),
       ),
     );
   }
