@@ -55,28 +55,111 @@ class JastipRepository {
   Future<JastipProduk> produkDetail(int id) async {
     try {
       final res = await _dio.get(ApiEndpoints.jastipProdukDetail(id));
-      final data = res.data;
-      // Backend bisa kirim `{data: {...}}` atau langsung object.
-      final json = data is Map<String, dynamic> && data['data'] is Map<String, dynamic>
-          ? data['data'] as Map<String, dynamic>
-          : (data as Map<String, dynamic>);
+      // Backend (JastipApiController::produkDetail) kirim shape:
+      //   { produk: {...field produk...} }
+      // BUKAN `{ data: {...} }`. Helper unwrap coba key 'produk' duluan,
+      // fallback ke 'data', terakhir return as-is kalau sudah flat.
+      // Tanpa unwrap yg tahu 'produk', json parse = envelope dgn cuma
+      // key 'produk' di-cast → semua field produk null → harga=0, stok=0
+      // (bug user-report: "Rp 0, stok kosong").
+      final json = _unwrapObject(
+        res.data,
+        wrapKeys: const ['produk', 'data'],
+        signatureKeys: const ['id', 'nama'],
+      );
+      if (json == null) {
+        throw ApiException('Respons detail produk tidak valid.');
+      }
       return JastipProduk.fromJson(json);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat detail produk.');
     }
   }
 
+  /// Detail toko + daftar produk-nya. Backend kirim shape:
+  ///   `{ toko: {id, nama_toko, lat, lng, tarif_per_km, ...},
+  ///      produks: [{...JastipProduk}, ...] }`
+  /// (produks tanpa nested `toko` karena sudah konteks parent — UI bisa
+  /// fabricate fallback toko reference dari `toko` field di luar kalau perlu.)
+  Future<({JastipToko toko, List<JastipProduk> produks})>
+      tokoDetailFull(int id) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipTokoDetail(id));
+      final raw = res.data;
+      if (raw is! Map<String, dynamic>) {
+        throw ApiException('Respons detail toko tidak valid.');
+      }
+      final tokoJson = raw['toko'];
+      if (tokoJson is! Map<String, dynamic>) {
+        throw ApiException('Data toko tidak ditemukan dalam respons.');
+      }
+      final toko = JastipToko.fromJson(tokoJson);
+      final produksRaw = raw['produks'];
+      final produks = produksRaw is List
+          ? produksRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipProduk.fromJson)
+              .toList(growable: false)
+          : const <JastipProduk>[];
+      return (toko: toko, produks: produks);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat detail toko.');
+    }
+  }
+
   Future<JastipToko> tokoDetail(int id) async {
     try {
       final res = await _dio.get(ApiEndpoints.jastipTokoDetail(id));
-      final data = res.data;
-      final json = data is Map<String, dynamic> && data['data'] is Map<String, dynamic>
-          ? data['data'] as Map<String, dynamic>
-          : (data as Map<String, dynamic>);
+      // Backend tokoDetail kirim: `{ toko: {...}, produks: [...] }`.
+      // Sama pattern — unwrap via 'toko' duluan.
+      final json = _unwrapObject(
+        res.data,
+        wrapKeys: const ['toko', 'data'],
+        signatureKeys: const ['id', 'nama_toko'],
+      );
+      if (json == null) {
+        throw ApiException('Respons detail toko tidak valid.');
+      }
       return JastipToko.fromJson(json);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat detail toko.');
     }
+  }
+
+  /// Unwrap envelope JSON sampai ketemu object dgn semua `signatureKeys`.
+  /// `wrapKeys` = daftar key yang mungkin dipakai backend buat bungkus
+  /// payload (urut prioritas — yang paling mungkin duluan). Backend
+  /// JastipApiController pakai:
+  ///   - produkDetail → `{ produk: {...} }`
+  ///   - tokoDetail   → `{ toko: {...}, produks: [...] }`
+  ///   - generic      → `{ data: {...} }` atau flat
+  ///
+  /// Algoritma: tiap level, kalau current sudah punya semua `signatureKeys`,
+  /// itu objek targetnya. Else coba unwrap via salah satu wrapKeys. Max
+  /// depth 4 — defensive terhadap recursion / wrap berlebihan.
+  Map<String, dynamic>? _unwrapObject(
+    dynamic raw, {
+    required List<String> wrapKeys,
+    required List<String> signatureKeys,
+  }) {
+    Map<String, dynamic>? current =
+        raw is Map<String, dynamic> ? raw : null;
+    for (var i = 0; i < 4 && current != null; i++) {
+      final allMatch = signatureKeys.every((k) => current!.containsKey(k));
+      if (allMatch) return current;
+      // Coba unwrap lewat salah satu wrapKey yang ke-detect.
+      Map<String, dynamic>? next;
+      for (final key in wrapKeys) {
+        final inner = current[key];
+        if (inner is Map<String, dynamic>) {
+          next = inner;
+          break;
+        }
+      }
+      if (next == null) break;
+      current = next;
+    }
+    return current;
   }
 
   /// Submit order jastip ke backend. Caller pass:

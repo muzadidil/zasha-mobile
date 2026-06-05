@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,11 +8,25 @@ import 'package:go_router/go_router.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
+import '../akun/data/alamat_repository.dart';
 import '../akun/widgets/alamat_picker_card.dart';
 import '../order/data/bidding_repository.dart';
 import 'data/jastip_repository.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_cart_notifier.dart';
+
+/// Hasil hitung ongkir — sealed-style via 3 status. Lebih jelas dari
+/// nullable int (yg ambigu: null = computing? gak bisa hitung? error?).
+class _OngkirEstimasi {
+  final int? value; // dalam Rupiah, null kalau belum/gak bisa
+  final bool computing;
+  final bool unavailable; // toko gak punya koord / tarif=0
+  const _OngkirEstimasi._({this.value, this.computing = false, this.unavailable = false});
+  const _OngkirEstimasi.computing() : this._(computing: true);
+  const _OngkirEstimasi.ready(int v) : this._(value: v);
+  const _OngkirEstimasi.unavailable() : this._(unavailable: true);
+  const _OngkirEstimasi.empty() : this._();
+}
 
 /// Layar keranjang jastip — list item + section checkout inline (alamat,
 /// catatan, ringkasan biaya, konfirmasi). Sebelumnya checkout halaman
@@ -35,6 +51,78 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
   /// True selama POST create order in-flight. UI: tombol disable + spinner
   /// + alamat picker non-interactive (cegah ganti mode mid-submit).
   bool _submitting = false;
+
+  /// State ongkir saat ini. Recompute tiap mode alamat ganti / alamat data
+  /// berubah (lihat ref.listen di build). Awal `.empty()` — recompute
+  /// post-frame supaya alamat picker provider sempat resolve.
+  _OngkirEstimasi _ongkir = const _OngkirEstimasi.empty();
+
+  /// Counter buat invalidate hasil compute stale. User toggle saved→gps
+  /// cepat, GPS path async — kalau gak ada ticket guard, hasil saved bisa
+  /// ke-override hasil gps lama yang baru selesai (atau sebaliknya).
+  int _ongkirTicket = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Post-frame: ref.read di initState OK, tapi alamatsProvider mungkin
+    // belum resolved → mode 'saved' tampil unavailable sementara. ref.listen
+    // di build handle update kalau data datang belakangan.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _recomputeOngkir();
+    });
+  }
+
+  /// Recompute ongkir berdasarkan mode alamat + koord toko + tarif.
+  /// Steps:
+  ///   1. Cek `cart.tokoAktif?.bisaHitungOngkir` — kalau false, `.unavailable()`
+  ///   2. Resolve koord pelanggan via AlamatPickerResult.resolveCoord
+  ///      (saved instan dari coord; gps async via Geolocator)
+  ///   3. Haversine(toko → pelanggan) × tarifPerKm, min Rp 10.000
+  ///   4. Ticket guard — hasil ke-discard kalau ada recompute baru lebih
+  ///      cepat selesai
+  Future<void> _recomputeOngkir() async {
+    final ticket = ++_ongkirTicket;
+    final cart = ref.read(jastipCartProvider);
+    final toko = cart.tokoAktif;
+    if (toko == null) {
+      if (!mounted || ticket != _ongkirTicket) return;
+      setState(() => _ongkir = const _OngkirEstimasi.empty());
+      return;
+    }
+    if (!toko.bisaHitungOngkir) {
+      if (!mounted || ticket != _ongkirTicket) return;
+      setState(() => _ongkir = const _OngkirEstimasi.unavailable());
+      return;
+    }
+    setState(() => _ongkir = const _OngkirEstimasi.computing());
+    try {
+      final picker = AlamatPickerResult.from(ref, _alamatMode);
+      // Saved tanpa koord → unavailable (warning sudah tampil di picker
+      // card). Submit harusnya juga di-block lewat _canSubmit.
+      if (picker.isMissingCoordForSaved) {
+        if (!mounted || ticket != _ongkirTicket) return;
+        setState(() => _ongkir = const _OngkirEstimasi.unavailable());
+        return;
+      }
+      final coord = await picker.resolveCoord();
+      if (!mounted || ticket != _ongkirTicket) return;
+      final jarakKm = _haversineKm(
+        toko.lat!, toko.lng!, coord.lat, coord.lng,
+      );
+      final raw = (jarakKm * toko.tarifPerKm!).round();
+      final ongkir = raw < 10000 ? 10000 : raw;
+      setState(() => _ongkir = _OngkirEstimasi.ready(ongkir));
+    } catch (_) {
+      if (!mounted || ticket != _ongkirTicket) return;
+      setState(() => _ongkir = const _OngkirEstimasi.unavailable());
+    }
+  }
+
+  void _onAlamatModeChanged(AlamatMode m) {
+    setState(() => _alamatMode = m);
+    _recomputeOngkir();
+  }
 
   @override
   void dispose() {
@@ -166,6 +254,20 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
     final cart = ref.watch(jastipCartProvider);
     final notifier = ref.read(jastipCartProvider.notifier);
 
+    // Recompute ongkir saat user tambah/hapus/edit alamat tersimpan di
+    // layar Profil dan balik ke sini — alamatsProvider data refresh,
+    // saved coord mungkin baru tersedia / berubah.
+    ref.listen(alamatsProvider, (_, _) {
+      if (mounted) _recomputeOngkir();
+    });
+    // Recompute juga saat cart berubah (mis. user ganti toko via dialog
+    // dari beranda — toko coord ganti, ongkir lama gak relevan).
+    ref.listen<JastipCartState>(jastipCartProvider, (prev, next) {
+      if (prev?.tokoAktif?.id != next.tokoAktif?.id) {
+        if (mounted) _recomputeOngkir();
+      }
+    });
+
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       appBar: AppBar(
@@ -205,13 +307,15 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
           : _CartContent(
               cart: cart,
               alamatMode: _alamatMode,
-              onAlamatModeChanged: (m) => setState(() => _alamatMode = m),
+              onAlamatModeChanged: _onAlamatModeChanged,
               catatanCtrl: _catatanCtrl,
+              ongkir: _ongkir,
             ),
       bottomNavigationBar: cart.isEmpty
           ? null
           : _SubmitBar(
               cart: cart,
+              ongkir: _ongkir,
               canSubmit: _canSubmit(),
               submitting: _submitting,
               onSubmit: _submit,
@@ -227,12 +331,14 @@ class _CartContent extends ConsumerWidget {
   final AlamatMode alamatMode;
   final ValueChanged<AlamatMode> onAlamatModeChanged;
   final TextEditingController catatanCtrl;
+  final _OngkirEstimasi ongkir;
 
   const _CartContent({
     required this.cart,
     required this.alamatMode,
     required this.onAlamatModeChanged,
     required this.catatanCtrl,
+    required this.ongkir,
   });
 
   @override
@@ -265,7 +371,7 @@ class _CartContent extends ConsumerWidget {
         const SizedBox(height: 18),
         const _SectionLabel('Ringkasan Biaya'),
         const SizedBox(height: 8),
-        _RingkasanBox(cart: cart),
+        _RingkasanBox(cart: cart, ongkir: ongkir),
       ],
     );
   }
@@ -593,14 +699,48 @@ class _CatatanField extends StatelessWidget {
   }
 }
 
-// ── Ringkasan biaya (subtotal + admin + ongkir placeholder + total) ───
+// ── Ringkasan biaya (subtotal + admin + ongkir + total) ───────────────
 
 class _RingkasanBox extends StatelessWidget {
   final JastipCartState cart;
-  const _RingkasanBox({required this.cart});
+  final _OngkirEstimasi ongkir;
+  const _RingkasanBox({required this.cart, required this.ongkir});
 
   @override
   Widget build(BuildContext context) {
+    // Total = cart.totalHarga (produk + admin) + ongkir kalau ready.
+    // Kalau ongkir computing / unavailable → tampil total tanpa ongkir
+    // (sesuai data tersedia saat itu).
+    final ongkirValue = ongkir.value ?? 0;
+    final totalDgnOngkir = cart.totalHarga + ongkirValue;
+
+    // Pilih widget tampilan ongkir berdasar status:
+    Widget ongkirRow;
+    if (ongkir.computing) {
+      ongkirRow = const _RingkasanRow(
+        label: 'Ongkir',
+        value: 'Menghitung…',
+        valueColor: AppColors.slate400,
+      );
+    } else if (ongkir.unavailable) {
+      ongkirRow = const _RingkasanRow(
+        label: 'Ongkir',
+        value: 'Belum bisa dihitung',
+        valueColor: AppColors.slate400,
+      );
+    } else if (ongkir.value != null) {
+      ongkirRow = _RingkasanRow(
+        label: 'Estimasi ongkir',
+        value: _formatRp(ongkir.value!),
+      );
+    } else {
+      ongkirRow = const _RingkasanRow(
+        label: 'Ongkir',
+        value: '—',
+        valueColor: AppColors.slate400,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -622,31 +762,37 @@ class _RingkasanBox extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 6),
-          // Ongkir placeholder — algoritma estimasi (haversine ke toko +
-          // tarif jastip) menyusul Bagian 3 saat backend order siap.
-          const _RingkasanRow(
-            label: 'Ongkir',
-            value: 'Menghitung…',
-            valueColor: AppColors.slate400,
-          ),
+          ongkirRow,
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10),
             child: Divider(height: 1, color: AppColors.slate200),
           ),
           _RingkasanRow(
             label: 'Total',
-            value: _formatRp(cart.totalHarga),
+            value: _formatRp(totalDgnOngkir),
             bold: true,
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Belum termasuk ongkir.',
-            style: TextStyle(
-              fontSize: 10,
-              color: AppColors.slate400,
-              fontStyle: FontStyle.italic,
+          if (ongkir.unavailable) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Total belum termasuk ongkir.',
+              style: TextStyle(
+                fontSize: 10,
+                color: AppColors.slate400,
+                fontStyle: FontStyle.italic,
+              ),
             ),
-          ),
+          ] else if (ongkir.value != null) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Ongkir di atas adalah estimasi.',
+              style: TextStyle(
+                fontSize: 10,
+                color: AppColors.slate400,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -695,11 +841,13 @@ class _RingkasanRow extends StatelessWidget {
 
 class _SubmitBar extends StatelessWidget {
   final JastipCartState cart;
+  final _OngkirEstimasi ongkir;
   final bool canSubmit;
   final bool submitting;
   final VoidCallback onSubmit;
   const _SubmitBar({
     required this.cart,
+    required this.ongkir,
     required this.canSubmit,
     required this.submitting,
     required this.onSubmit,
@@ -737,7 +885,10 @@ class _SubmitBar extends StatelessWidget {
                 ),
               ),
               Text(
-                _formatRp(cart.totalHarga),
+                // Total di submit bar konsisten dgn _RingkasanBox: kalau
+                // ongkir sudah ready, include; kalau belum/unavailable,
+                // tampil totalHarga saja (produk + admin).
+                _formatRp(cart.totalHarga + (ongkir.value ?? 0)),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
@@ -852,6 +1003,22 @@ class _EmptyCart extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Haversine — jarak great-circle dua koord (km). Asumsi bumi sferis
+/// (radius 6371 km). Cukup untuk estimasi ongkir city-scale (<50 km).
+double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
+  const earthRadiusKm = 6371.0;
+  double toRad(double deg) => deg * (math.pi / 180);
+  final dLat = toRad(lat2 - lat1);
+  final dLng = toRad(lng2 - lng1);
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(toRad(lat1)) *
+          math.cos(toRad(lat2)) *
+          math.sin(dLng / 2) *
+          math.sin(dLng / 2);
+  final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  return earthRadiusKm * c;
 }
 
 String _formatRp(int v) {

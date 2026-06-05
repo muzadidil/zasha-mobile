@@ -245,6 +245,13 @@ final jastipProdukDetailProvider =
   return ref.read(jastipRepositoryProvider).produkDetail(id);
 });
 
+/// Detail toko + produks per toko id. Record type supaya UI bisa pisah
+/// toko info (header) vs produks (grid section).
+final jastipTokoDetailProvider = FutureProvider.autoDispose
+    .family<({JastipToko toko, List<JastipProduk> produks}), int>((ref, id) {
+  return ref.read(jastipRepositoryProvider).tokoDetailFull(id);
+});
+
 /// Promo standalone — dipakai banner di beranda utama (home_screen).
 /// Sengaja standalone (BUKAN reuse `jastipBerandaProvider`) karena:
 /// - Beranda utama gak perlu state pagination + filter kategori.

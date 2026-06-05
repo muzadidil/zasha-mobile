@@ -13,6 +13,12 @@ class JastipToko {
   // dgn key berbeda) supaya tidak ada konflik nama; UI baru pakai
   // `alamatToko` per spek.
   final String? alamatToko;
+  // Koordinat toko + tarif per km — dipakai client-side haversine untuk
+  // estimasi ongkir di cart. Null = backend belum kirim (atau toko belum
+  // setup alamat). UI hide ongkir + tampil pesan unavailable.
+  final double? lat;
+  final double? lng;
+  final int? tarifPerKm;
 
   const JastipToko({
     required this.id,
@@ -20,6 +26,9 @@ class JastipToko {
     this.foto,
     this.alamat,
     this.alamatToko,
+    this.lat,
+    this.lng,
+    this.tarifPerKm,
   });
 
   factory JastipToko.fromJson(Map<String, dynamic> json) {
@@ -29,8 +38,16 @@ class JastipToko {
       foto: _nonEmptyString(json['foto']),
       alamat: _nonEmptyString(json['alamat']),
       alamatToko: _nonEmptyString(json['alamat_toko']),
+      lat: (json['lat'] as num?)?.toDouble(),
+      lng: (json['lng'] as num?)?.toDouble(),
+      tarifPerKm: (json['tarif_per_km'] as num?)?.toInt(),
     );
   }
+
+  /// True kalau toko punya koord + tarif valid untuk hitung ongkir.
+  /// Cek dipakai di cart screen sebelum panggil haversine.
+  bool get bisaHitungOngkir =>
+      lat != null && lng != null && (tarifPerKm ?? 0) > 0;
 
   static String? _nonEmptyString(dynamic v) {
     if (v is! String) return null;

@@ -9,6 +9,7 @@ import '../../../theme/colors.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
 import 'state/jastip_cart_notifier.dart';
+import 'widgets/cart_app_bar_action.dart';
 
 /// Detail produk jastip — foto besar, nama, harga, kategori, deskripsi,
 /// card toko (non-aktif sementara), CTA "Segera hadir" (keranjang Bagian 2).
@@ -38,6 +39,10 @@ class DetailProdukScreen extends ConsumerWidget {
             fontSize: 16,
           ),
         ),
+        actions: const [
+          CartAppBarAction(),
+          SizedBox(width: 4),
+        ],
       ),
       body: async.when(
         loading: () => const _DetailSkeleton(),
@@ -215,16 +220,8 @@ class _TokoCard extends StatelessWidget {
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        // Detail toko = Bagian 2. SnackBar info, jangan navigate.
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Detail toko segera hadir.'),
-              behavior: SnackBarBehavior.floating,
-              duration: Duration(milliseconds: 1500),
-            ),
-          );
-        },
+        // Push ke layar detail toko (foto + alamat + tarif + grid produk).
+        onTap: () => context.push('/jastip/toko/${toko.id}'),
         borderRadius: BorderRadius.circular(14),
         child: Container(
           padding: const EdgeInsets.all(12),
@@ -310,24 +307,36 @@ class _CtaBar extends ConsumerWidget {
   final JastipProduk produk;
   const _CtaBar({required this.produk});
 
-  /// Coba tambah ke cart. Logic identik dgn beranda grid card — single
-  /// source pakai `JastipCartNotifier.addItem` + dialog cross-toko +
-  /// SnackBar feedback.
-  Future<void> _tryAddToCart(BuildContext context, WidgetRef ref) async {
+  /// Coba tambah produk ke cart. Return `true` kalau berhasil masuk
+  /// (langsung atau via dialog ganti toko). Return `false` kalau user
+  /// batal dialog atau ada error. Caller pakai return value untuk decide
+  /// apakah langsung navigate (Beli Langsung) atau cuma kasih SnackBar
+  /// (Tambah ke Keranjang).
+  ///
+  /// `showSnack=true` → render SnackBar konfirm setelah sukses. `false` →
+  /// silent (caller mau navigate, gak butuh feedback toast).
+  Future<bool> _tryAddToCart(
+    BuildContext context,
+    WidgetRef ref, {
+    bool showSnack = true,
+  }) async {
     final cart = ref.read(jastipCartProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
     try {
       cart.addItem(produk);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('"${produk.nama}" ditambahkan ke keranjang'),
-          duration: const Duration(milliseconds: 1400),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (showSnack) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('"${produk.nama}" ditambahkan ke keranjang'),
+            duration: const Duration(milliseconds: 1400),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return true;
     } on CrossTokoError catch (e) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -350,16 +359,19 @@ class _CtaBar extends ConsumerWidget {
           ],
         ),
       );
-      if (ok != true) return;
+      if (ok != true) return false;
       cart.replaceWith(produk);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Keranjang diganti ke ${e.tokoBaru.namaToko}'),
-          duration: const Duration(milliseconds: 1400),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (showSnack) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Keranjang diganti ke ${e.tokoBaru.namaToko}'),
+            duration: const Duration(milliseconds: 1400),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return true;
     } catch (e) {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
@@ -369,7 +381,17 @@ class _CtaBar extends ConsumerWidget {
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return false;
     }
+  }
+
+  /// "Beli Langsung" — add ke cart (qty 1, sama logic dgn add biasa
+  /// termasuk dialog cross-toko), lalu navigate ke /jastip/keranjang.
+  /// Silent SnackBar — navigate ke keranjang sudah jadi feedback visual.
+  Future<void> _beliLangsung(BuildContext context, WidgetRef ref) async {
+    final ok = await _tryAddToCart(context, ref, showSnack: false);
+    if (!ok || !context.mounted) return;
+    context.push('/jastip/keranjang');
   }
 
   @override
@@ -391,30 +413,69 @@ class _CtaBar extends ConsumerWidget {
           ),
         ],
       ),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: isHabis ? null : () => _tryAddToCart(context, ref),
-          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-          label: Text(
-            isHabis ? 'Stok Habis' : 'Tambah ke Keranjang',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
+      child: Row(
+        children: [
+          // "Tambah ke Keranjang" — secondary action (outlined navy).
+          // Flex 10 vs flex 14 di primary → 10:14 ratio supaya "Beli
+          // Langsung" sedikit dominan tapi keduanya readable.
+          Expanded(
+            flex: 10,
+            child: OutlinedButton.icon(
+              onPressed:
+                  isHabis ? null : () => _tryAddToCart(context, ref),
+              icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+              label: const Text(
+                'Keranjang',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.navy,
+                side: BorderSide(
+                  color: isHabis ? AppColors.slate200 : AppColors.navy,
+                  width: 1.5,
+                ),
+                disabledForegroundColor: AppColors.slate400,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
             ),
           ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.gold,
-            foregroundColor: AppColors.navyDark,
-            disabledBackgroundColor: AppColors.slate200,
-            disabledForegroundColor: AppColors.slate600,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+          const SizedBox(width: 10),
+          // "Beli Langsung" — primary action (filled gold). Flex 1.4 supaya
+          // sedikit lebih lebar dari secondary — sinyal hierarki.
+          Expanded(
+            flex: 14,
+            child: ElevatedButton.icon(
+              onPressed:
+                  isHabis ? null : () => _beliLangsung(context, ref),
+              icon: const Icon(Icons.flash_on_rounded, size: 18),
+              label: Text(
+                isHabis ? 'Stok Habis' : 'Beli Langsung',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.navyDark,
+                disabledBackgroundColor: AppColors.slate200,
+                disabledForegroundColor: AppColors.slate600,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

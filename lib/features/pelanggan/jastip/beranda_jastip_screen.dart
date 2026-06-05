@@ -7,6 +7,7 @@ import '../../../theme/colors.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
 import 'state/jastip_cart_notifier.dart';
+import 'widgets/cart_app_bar_action.dart';
 
 /// Beranda jastip — GoFood-style katalog produk per toko.
 /// Pola: AppBar + section promo horizontal + chip filter + sort toggle +
@@ -86,7 +87,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
           ),
         ),
         actions: const [
-          _CartAppBarAction(),
+          CartAppBarAction(),
           SizedBox(width: 4),
         ],
       ),
@@ -176,7 +177,10 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    childAspectRatio: 0.62,
+                    // Naik dari 0.62 → 0.74 (lebih pendek). Sebelumnya
+                    // space kosong di bawah stok/terjual; ratio baru hugs
+                    // content lebih ketat tapi tetap kasih ruang nama 2-line.
+                    childAspectRatio: 0.74,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -467,55 +471,6 @@ class _SortToggle extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Cart action di AppBar (icon + badge jumlah item) ───────────────────
-
-/// Tombol cart di AppBar. Render icon `shopping_cart_outlined` putih +
-/// badge merah kecil di kanan-atas dgn `totalQty`. Tap → push ke
-/// `/jastip/keranjang`. Watch `jastipCartProvider` supaya badge auto-update
-/// pas state berubah (add/remove/clear).
-class _CartAppBarAction extends ConsumerWidget {
-  const _CartAppBarAction();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final qty = ref.watch(jastipCartProvider).totalQty;
-    return IconButton(
-      tooltip: 'Keranjang',
-      onPressed: () => context.push('/jastip/keranjang'),
-      icon: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          const Icon(Icons.shopping_cart_outlined, color: Colors.white),
-          if (qty > 0)
-            Positioned(
-              right: -6,
-              top: -4,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: AppColors.danger,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.navy, width: 1.5),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  qty > 99 ? '99+' : '$qty',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
