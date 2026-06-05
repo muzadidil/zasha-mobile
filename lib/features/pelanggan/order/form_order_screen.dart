@@ -2576,7 +2576,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
           // Opacity wrapper â€” radar pulse jadi semi-transparan biar map
           // kelihatan. Inner widget _RadarPulse SAMA SEKALI gak diubah.
           const Opacity(opacity: 0.7, child: _RadarPulse()),
-          const SizedBox(height: 20),
+          // 20 → 12: cover overflow 5 px di parent Column saat hasTimeout
+          // true (countdown chip + radar 120 + 2 text container kepenuhan
+          // 263 px viewport overlay).
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(
                 horizontal: 12, vertical: 8),

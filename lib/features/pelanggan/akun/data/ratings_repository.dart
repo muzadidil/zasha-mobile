@@ -12,10 +12,29 @@ class RatingStats {
 
   factory RatingStats.fromJson(Map<String, dynamic> json) {
     return RatingStats(
-      avg: (json['rating_avg'] as num?)?.toDouble() ?? 0,
-      total: (json['total_rating'] as num?)?.toInt() ?? 0,
+      avg: _toDouble(json['rating_avg']),
+      total: _toInt(json['total_rating']),
     );
   }
+}
+
+// ── Tolerant casts (shared) ─────────────────────────────────────────────
+// Backend Laravel sering serialize DECIMAL column ke String untuk preserve
+// precision (mis. rating_avg = "4.8333" bukan 4.8333). Cast langsung
+// `as num?` throw TypeError. Helper ini terima num, String, atau null.
+
+double _toDouble(dynamic v) {
+  if (v == null) return 0;
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v) ?? 0;
+  return 0;
+}
+
+int _toInt(dynamic v) {
+  if (v == null) return 0;
+  if (v is num) return v.toInt();
+  if (v is String) return int.tryParse(v) ?? double.tryParse(v)?.toInt() ?? 0;
+  return 0;
 }
 
 /// Satu rating yang diterima pelanggan (from mitra).
@@ -41,11 +60,13 @@ class ReceivedRating {
 
   factory ReceivedRating.fromJson(Map<String, dynamic> json) {
     return ReceivedRating(
-      id: (json['id'] as num).toInt(),
-      orderUuid: json['order_uuid'] as String?,
+      id: _toInt(json['id']),
+      orderUuid: json['order_uuid'] is String
+          ? json['order_uuid'] as String
+          : null,
       kategori: json['kategori'] is String ? json['kategori'] as String : null,
-      bintang: (json['bintang'] as num?)?.toInt() ?? 0,
-      komentar: json['komentar'] as String?,
+      bintang: _toInt(json['bintang']),
+      komentar: json['komentar'] is String ? json['komentar'] as String : null,
       createdAt: _parseDate(json['created_at']),
     );
   }
@@ -88,18 +109,32 @@ class RatingsRepository {
       final ratingsJson = (data['ratings'] as List? ?? const []);
       final pagJson =
           (data['pagination'] as Map?)?.cast<String, dynamic>() ?? const {};
+      final parsed = <ReceivedRating>[];
+      for (final raw in ratingsJson) {
+        if (raw is! Map<String, dynamic>) continue;
+        try {
+          parsed.add(ReceivedRating.fromJson(raw));
+        } catch (_) {
+          // Skip row rusak — jangan kill seluruh list cuma karena 1 item nyeleneh.
+        }
+      }
       return ReceivedRatingsPage(
         stats: RatingStats.fromJson(statsJson),
-        ratings: ratingsJson
-            .whereType<Map<String, dynamic>>()
-            .map(ReceivedRating.fromJson)
-            .toList(growable: false),
-        currentPage: (pagJson['current_page'] as num?)?.toInt() ?? 1,
-        lastPage: (pagJson['last_page'] as num?)?.toInt() ?? 1,
-        total: (pagJson['total'] as num?)?.toInt() ?? 0,
+        ratings: List.unmodifiable(parsed),
+        currentPage: _toInt(pagJson['current_page']) == 0
+            ? 1
+            : _toInt(pagJson['current_page']),
+        lastPage: _toInt(pagJson['last_page']) == 0
+            ? 1
+            : _toInt(pagJson['last_page']),
+        total: _toInt(pagJson['total']),
       );
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat rating kamu.');
+    } catch (e) {
+      // Catch-all (mis. response shape sama sekali tak terduga) → bungkus
+      // jadi ApiException biar UI dapet pesan jelas, bukan TypeError raw.
+      throw ApiException('Format respons rating tidak dikenali: $e');
     }
   }
 

@@ -42,16 +42,7 @@ class JastipRepository {
   Future<List<JastipProduk>> produkPromo() async {
     try {
       final res = await _dio.get(ApiEndpoints.jastipProdukPromo);
-      final raw = res.data;
-      final List items;
-      if (raw is List) {
-        items = raw;
-      } else if (raw is Map<String, dynamic>) {
-        final data = raw['data'];
-        items = data is List ? data : const [];
-      } else {
-        items = const [];
-      }
+      final items = _extractItems(res.data);
       return items
           .whereType<Map<String, dynamic>>()
           .map(JastipProduk.fromJson)
@@ -94,23 +85,58 @@ class JastipRepository {
         items: [], currentPage: 1, lastPage: 1, total: 0,
       );
     }
-    // Items: prioritas `data` (Laravel default). Fallback `items`.
-    final rawItems = raw['data'] is List
-        ? raw['data'] as List
-        : (raw['items'] is List ? raw['items'] as List : const []);
+    final rawItems = _extractItems(raw);
     final items = rawItems
         .whereType<Map<String, dynamic>>()
         .map(JastipProduk.fromJson)
         .toList(growable: false);
-    // Pagination: bisa flat di root atau di `meta`.
-    final metaSource =
-        raw['meta'] is Map<String, dynamic> ? raw['meta'] as Map<String, dynamic> : raw;
+    // Pagination metadata bisa di 3 lokasi:
+    //   1. Flat di root (Laravel `paginate()` langsung):
+    //      { data: [...], current_page, last_page, total }
+    //   2. Di `meta` (Laravel API Resource collection):
+    //      { data: [...], meta: { current_page, last_page, total } }
+    //   3. Nested di `data` (Resource wrap manual):
+    //      { data: { data: [...], current_page, last_page, total } }
+    final Map<String, dynamic> metaSource;
+    final nestedData = raw['data'];
+    if (raw['meta'] is Map<String, dynamic>) {
+      metaSource = raw['meta'] as Map<String, dynamic>;
+    } else if (nestedData is Map<String, dynamic> &&
+        nestedData['current_page'] != null) {
+      metaSource = nestedData;
+    } else {
+      metaSource = raw;
+    }
     return JastipProdukPage(
       items: items,
       currentPage: (metaSource['current_page'] as num?)?.toInt() ?? 1,
       lastPage: (metaSource['last_page'] as num?)?.toInt() ?? 1,
       total: (metaSource['total'] as num?)?.toInt() ?? items.length,
     );
+  }
+
+  /// Ekstrak list item dari envelope shape variabel:
+  ///   1. `[...]`                             (list datar)
+  ///   2. `{ data: [...] }`                   (flat envelope)
+  ///   3. `{ data: { data: [...], ... } }`    (Laravel Resource paginated nested)
+  ///   4. `{ items: [...] }`                  (alt key)
+  ///   5. `{ data: { items: [...] } }`        (nested alt)
+  ///
+  /// Returns const [] kalau gak ketemu — pemanggil tampil empty state.
+  List<dynamic> _extractItems(dynamic raw) {
+    if (raw is List) return raw;
+    if (raw is! Map<String, dynamic>) return const [];
+    for (final key in const ['data', 'items']) {
+      final node = raw[key];
+      if (node is List) return node;
+      if (node is Map<String, dynamic>) {
+        for (final innerKey in const ['data', 'items']) {
+          final inner = node[innerKey];
+          if (inner is List) return inner;
+        }
+      }
+    }
+    return const [];
   }
 
   ApiException _toApiException(DioException e, {required String fallback}) {
