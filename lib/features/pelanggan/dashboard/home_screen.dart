@@ -111,6 +111,17 @@ class _HeroHeaderState extends ConsumerState<_HeroHeader> {
       if (!mounted) return;
       try {
         await ref.read(authProvider.notifier).hydrateFromServer();
+      } on ApiException catch (e) {
+        // Token expired/invalid → logout + balik ke /login. Pindahan dari
+        // splash (splash sekarang langsung ke /home tanpa hydrate), jadi ini
+        // satu-satunya tempat 401-logout ke-handle sekarang. Error lain
+        // (offline / 5xx) → telan, fallback render ke "Pelanggan".
+        if (e.statusCode == 401) {
+          await ref.read(authProvider.notifier).logout();
+          if (!mounted) return;
+          context.go('/login');
+          return;
+        }
       } catch (_) {
         // Telan — fallback render handles UI state.
       }
@@ -772,6 +783,9 @@ class _PromoBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Decode foto seukuran tampil (124 logical px × DPR), bukan full-res, biar
+    // memori + waktu decode kecil. Global byte-cap di main.dart nutup sisanya.
+    final cacheW = (124 * MediaQuery.devicePixelRatioOf(context)).round();
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
@@ -797,6 +811,7 @@ class _PromoBannerCard extends StatelessWidget {
                       ? CachedNetworkImage(
                           imageUrl: produk.foto!,
                           fit: BoxFit.cover,
+                          memCacheWidth: cacheW,
                           placeholder: (_, _) =>
                               Container(color: AppColors.slate100),
                           errorWidget: (_, _, _) =>

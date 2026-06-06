@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/errors/api_exception.dart';
 import '../../../core/storage/auth_storage.dart';
-import '../../../shared/providers/auth_provider.dart';
 import '../../../theme/colors.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -51,50 +49,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       curve: Curves.easeOut,
     ));
 
-    _logoController.addStatusListener((status) {
-      if (status == AnimationStatus.completed && !_navTriggered) {
-        _navTriggered = true;
-        _resolveNextRoute();
-      }
-    });
-
     _logoController.forward();
     Future.delayed(const Duration(milliseconds: 250), () {
       if (mounted) _textController.forward();
     });
+
+    // Resolusi rute SECEPATNYA setelah frame pertama — JANGAN nunggu animasi
+    // 700ms selesai dan JANGAN block di GET profile. Cuma cek token lokal
+    // (cepat), terus langsung navigate. Animasi tetap jalan murni visual.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _resolveNextRoute();
+    });
   }
 
-  /// Setelah 2 detik animasi splash:
+  /// Resolusi rute awal — cepat & non-blocking:
   /// - no token → /login (login screen punya link ke /register)
-  /// - token ada → fetch /v1/pelanggan/profile untuk hydrate authProvider
-  ///   - sukses → /home (user terisi, dashboard gak tampil "Pelanggan")
-  ///   - 401 (token invalid/expired) → logout + /login
-  ///   - error lain (offline / 5xx) → tetap /home (jangan kunci user keluar
-  ///     gara2 jaringan blip — UI akan fallback ke 'Pelanggan' sampai
-  ///     berikutnya online, masih lebih baik daripada logout paksa).
+  /// - token ada → /home LANGSUNG (gak nunggu GET profile). Home punya
+  ///   self-healing hydrate (_HeroHeader) yang ngisi user di background; kalau
+  ///   token ternyata expired (401), home yang nge-handle logout → /login.
   Future<void> _resolveNextRoute() async {
-    if (!mounted) return;
+    if (_navTriggered || !mounted) return;
+    _navTriggered = true;
     final token = await AuthStorage.getToken();
     if (!mounted) return;
     if (token == null || token.isEmpty) {
       context.go('/login');
-      return;
-    }
-    try {
-      await ref.read(authProvider.notifier).hydrateFromServer();
-      if (!mounted) return;
-      context.go('/home');
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.statusCode == 401) {
-        await ref.read(authProvider.notifier).logout();
-        if (!mounted) return;
-        context.go('/login');
-      } else {
-        context.go('/home');
-      }
-    } catch (_) {
-      if (!mounted) return;
+    } else {
       context.go('/home');
     }
   }
