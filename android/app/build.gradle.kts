@@ -9,9 +9,7 @@ plugins {
 android {
     namespace = "online.zasha.zasha_mobile"
     compileSdk = flutter.compileSdkVersion
-    // jni (transitive dari path_provider_android 2.3.1) REQUIRE NDK 28.
-    // Pin eksplisit supaya Flutter SDK default (yang lebih lama) gak override.
-    ndkVersion = "28.2.13676358"
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
