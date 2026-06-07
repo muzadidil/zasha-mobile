@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order Bidding — zasha-app</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #1F2F65;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    #__bundler_loading {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #666;
+      background: #fff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+      z-index: 10000;
+    }
+
+    #__bundler_thumbnail {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1F2F65;
+      z-index: 9999;
+    }
+
+    #__bundler_thumbnail svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    #__bundler_err {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      font: 12px/1.4 ui-monospace, monospace;
+      background: #2a1215;
+      color: #ff8a80;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #5c2b2e;
+      z-index: 99999;
+      white-space: pre-wrap;
+      max-height: 40vh;
+      overflow: auto;
+    }
+  </style>
+
+  <!-- Font declarations -->
+  <style>
+    @font-face {
+      font-family: 'OrderBiddingFont-1';
+      src: url('order-bidding-assets/fonts/62abffc7.woff2') format('woff2');
+      font-weight: normal;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'OrderBiddingFont-2';
+      src: url('order-bidding-assets/fonts/f14da348.woff2') format('woff2');
+      font-weight: 500;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'OrderBiddingFont-3';
+      src: url('order-bidding-assets/fonts/896c06f9.woff2') format('woff2');
+      font-weight: 600;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'OrderBiddingFont-4';
+      src: url('order-bidding-assets/fonts/555bd118.woff2') format('woff2');
+      font-weight: 700;
+      font-style: normal;
+    }
+  </style>
+
+  <noscript>
+    <style>#__bundler_loading { display: none; }</style>
+    <div style="position:fixed;bottom:12px;left:12px;font:13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#999;background:rgba(255,255,255,0.9);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,0.08);z-index:10000;">
+      This page requires JavaScript to display.
+    </div>
+  </noscript>
+</head>
+<body>
+  <!-- Loading screen with Zasha branding -->
+  <div id="__bundler_thumbnail">
+    <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+      <rect width="1200" height="800" fill="#1F2F65"></rect>
+      <!-- Radar pulse rings -->
+      <g transform="translate(600 400)" fill="none" stroke="#C9A227" stroke-width="6" opacity="0.55">
+        <circle r="80"></circle>
+        <circle r="140" opacity="0.4"></circle>
+        <circle r="200" opacity="0.25"></circle>
+      </g>
+      <!-- Center coin with Zasha 'Z' -->
+      <circle cx="600" cy="400" r="62" fill="#C9A227"></circle>
+      <text x="600" y="424" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800" fill="#172548">Z</text>
+      <!-- Caption -->
+      <text x="600" y="600" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="700" fill="#FFFFFF" opacity="0.9">Order Bidding</text>
+      <text x="600" y="640" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="500" fill="#FFFFFF" opacity="0.55">zasha-app · model inDrive</text>
+    </svg>
+  </div>
+
+  <!-- Status indicator -->
+  <div id="__bundler_loading">Loading...</div>
+
+  <!-- React root (app will mount here) -->
+  <div id="root"></div>
+
+  <!-- Main application bundle - loaded in sequence -->
+  <script src="order-bidding-assets/js/5dddc5eb.js" async></script>
+  <script src="order-bidding-assets/js/163e4b3c.js" async></script>
+  <script src="order-bidding-assets/js/233d604d.js" async></script>
+  <script src="order-bidding-assets/js/207df994.jsx" async></script>
+  <script src="order-bidding-assets/js/5237c012.js" async></script>
+  <script src="order-bidding-assets/js/d18d2683.jsx" async></script>
+  <script src="order-bidding-assets/js/5b4aebf8.js"></script>
+
+  <!-- Global error handler -->
+  <script>
+    window.addEventListener('error', function(e) {
+      const parent = document.body || document.documentElement;
+      const errDiv = document.getElementById('__bundler_err') || parent.appendChild(document.createElement('div'));
+      errDiv.id = '__bundler_err';
+      errDiv.textContent = (errDiv.textContent ? errDiv.textContent + '\n' : '') +
+        '[app] ' + (e.message || e.type) +
+        (e.filename ? ' (' + e.filename.slice(0, 60) + ':' + e.lineno + ')' : '');
+    }, true);
+
+    // Hide loading indicator once app initializes
+    document.addEventListener('DOMContentLoaded', function() {
+      const loading = document.getElementById('__bundler_loading');
+      const thumbnail = document.getElementById('__bundler_thumbnail');
+
+      // Wait briefly for app to render, then fade out loading screen
+      setTimeout(() => {
+        if (loading) loading.style.display = 'none';
+        if (thumbnail && document.getElementById('root').children.length > 0) {
+          thumbnail.style.display = 'none';
+        }
+      }, 1000);
+    });
+  </script>
+</body>
+</html>

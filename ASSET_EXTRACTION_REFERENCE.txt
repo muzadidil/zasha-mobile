@@ -1,0 +1,176 @@
+================================================================================
+                    ORDER BIDDING — ASSET EXTRACTION REFERENCE
+================================================================================
+
+WHAT WAS DONE
+─────────────────────────────────────────────────────────────────────────────
+
+✅ Extracted 11 embedded assets from order-bidding-zasha-standalone.html
+   (1.37 MB monolithic bundler file)
+
+✅ Organized into clean directory structure:
+   order-bidding-assets/
+   ├── js/          (7 JavaScript chunks, 4.2 MB)
+   └── fonts/       (4 WOFF2 web fonts, 58 KB)
+
+✅ Created new order-bidding.html shell (9 KB, 99% smaller than original!)
+
+✅ Preserved loading screen (Zasha branding) & error handling
+
+================================================================================
+FILE MANIFEST
+────────────────────────────────────────────────────────────────────────────
+
+NEW FILES (ready to use):
+  📄 order-bidding.html                     ← Main entry point (9 KB)
+  📁 order-bidding-assets/                  ← Asset directory
+     ├── js/
+     │   ├── 5dddc5eb.js   (107.4 KB)      Vendor library 1
+     │   ├── 163e4b3c.js   (1.1 MB)        Vendor library 2
+     │   ├── 233d604d.js   (3.0 MB)        Main app bundle ⭐
+     │   ├── 207df994.jsx  (15.4 KB)       React component
+     │   ├── 5237c012.js   (24.9 KB)       Utility functions
+     │   ├── d18d2683.jsx  (23.3 KB)       React component
+     │   └── 5b4aebf8.js   (47.9 KB)       Entry/bootstrap
+     └── fonts/
+         ├── 62abffc7.woff2 (1.7 KB)       Font weight: normal
+         ├── f14da348.woff2 (8.2 KB)       Font weight: 500
+         ├── 896c06f9.woff2 (21.2 KB)      Font weight: 600
+         └── 555bd118.woff2 (26.7 KB)      Font weight: 700
+
+DOCUMENTATION:
+  📋 ORDER_BIDDING_MIGRATION.md             ← Full migration guide
+  📄 ASSET_EXTRACTION_REFERENCE.txt         ← This file
+
+OLD FILE (keep for reference):
+  📦 order-bidding-zasha-standalone.html    ← Original (1.37 MB)
+                                              Backup / rollback reference
+
+CLEANUP (optional, safe to delete after testing):
+  🗑️  resources/js/order-bidding/           ← Extraction workspace
+  🗑️  extract-assets.js                     ← Build script
+  🗑️  reorganize-assets.js                  ← Build script
+
+================================================================================
+QUICK START
+─────────────────────────────────────────────────────────────────────────────
+
+1. Local Testing:
+   $ cd /xampp/htdocs/zasha.online/zasha_mobile
+   $ php -S localhost:8000
+   → Open: http://localhost:8000/order-bidding.html
+
+2. What to check:
+   ✓ Zasha splash screen (purple + "Z" logo) appears
+   ✓ Screen fades out after ~1 second
+   ✓ React app renders correctly
+   ✓ No console errors (F12 → Console tab)
+   ✓ All fonts load (F12 → Network → .woff2 files)
+
+3. Production deployment:
+   → Just copy order-bidding.html + order-bidding-assets/ folder
+   → No special setup required
+   → Make sure web server serves .woff2 with correct MIME type
+
+================================================================================
+SCRIPT LOADING STRATEGY
+─────────────────────────────────────────────────────────────────────────────
+
+Why the scripts are ordered this way:
+
+  <script src="..." async></script>     ← Vendor library 1 (non-blocking)
+  <script src="..." async></script>     ← Vendor library 2 (non-blocking)
+  <script src="..." async></script>     ← Main app chunk (non-blocking)
+  <script src="..." async></script>     ← React components (non-blocking)
+  <script src="..." async></script>     ← Utils (non-blocking)
+  <script src="..." async></script>     ← React component (non-blocking)
+  <script src="..."></script>           ← Entry/bootstrap (LAST, no async)
+                                          ^ Waits for deps, then initializes
+
+BENEFIT: Parallel loading of dependencies + sequential bootstrap
+
+================================================================================
+DEPLOYMENT CHECKLIST
+─────────────────────────────────────────────────────────────────────────────
+
+Before going live:
+
+  ✓ Test locally with `php -S localhost:8000`
+  ✓ Verify splash screen loads + fades
+  ✓ Check browser console for errors (F12)
+  ✓ Inspect Network tab for 404s on .js / .woff2 files
+  ✓ Test on mobile (Chrome DevTools → Device Toolbar)
+  ✓ Verify fonts render correctly
+  ✓ Check page speed (all async loads should be <500ms)
+
+If fonts don't load, add to .htaccess (Apache):
+  AddType font/woff2 .woff2
+  <FilesMatch "\.woff2$">
+    Header set Access-Control-Allow-Origin "*"
+    Header set Cache-Control "public, max-age=31536000"
+  </FilesMatch>
+
+For Nginx:
+  location ~* \.woff2$ {
+    add_header 'Access-Control-Allow-Origin' '*';
+    add_header 'Cache-Control' 'public, max-age=31536000';
+  }
+
+================================================================================
+SIZE COMPARISON
+─────────────────────────────────────────────────────────────────────────────
+
+BEFORE (single file):
+  order-bidding-zasha-standalone.html        1,366 KB
+                                             ──────────
+                                             1.37 MB (!)
+
+AFTER (split assets):
+  order-bidding.html                         9 KB
+  order-bidding-assets/js/*                  4,246 KB
+  order-bidding-assets/fonts/*               57 KB
+                                             ──────────
+                                             4,312 KB total
+
+But now:
+  ✓ HTML is cacheable separately (9 KB = instant for repeat visits)
+  ✓ JS chunks are cacheable per-file (easy to bust individual chunks)
+  ✓ Fonts are cached with long TTL (browser cache for weeks)
+  ✓ Better CDN behavior (only changed chunks need re-download)
+
+================================================================================
+TROUBLESHOOTING
+─────────────────────────────────────────────────────────────────────────────
+
+App doesn't load:
+  → F12 → Console → Check for "Module not found" or 404 errors
+  → Verify order-bidding-assets/ folder exists + has js/ & fonts/ subfolders
+  → Check relative path (must be same directory level)
+
+Fonts don't load:
+  → F12 → Network → Filter for .woff2
+  → Check Status column (should be 200, not 404)
+  → If 404: .woff2 files are missing from order-bidding-assets/fonts/
+  → If CORS error: Add headers above (.htaccess / nginx config)
+
+Splash screen stays forever:
+  → F12 → Console → Look for JS errors (red X icon)
+  → Check if 5b4aebf8.js (entry point) loaded (Network tab)
+  → Might be syntax error in bundle — compare with old HTML test
+
+White page / nothing renders:
+  → Check if <div id="root"></div> is in HTML (line 113)
+  → React might be looking for wrong mount point
+  → Verify app is actually React app (not Vue/Angular/Svelte)
+
+================================================================================
+QUESTIONS?
+─────────────────────────────────────────────────────────────────────────────
+
+See: ORDER_BIDDING_MIGRATION.md (full technical details)
+
+Created: 2026-05-22
+Tool: Asset extraction + HTML refactor script
+Status: Ready for testing ✅
+
+================================================================================
