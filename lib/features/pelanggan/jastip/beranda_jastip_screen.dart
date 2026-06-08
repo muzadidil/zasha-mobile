@@ -751,7 +751,10 @@ class _ProdukTile extends ConsumerWidget {
                   children: [
                     Text(
                       produk.nama,
-                      maxLines: 2,
+                      // maxLines 1 (sebelumnya 2): nama 2-baris bikin info
+                      // block meluber dari tinggi card (childAspectRatio
+                      // 0.74). Ellipsis tetap kasih sinyal nama terpotong.
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12.5,
