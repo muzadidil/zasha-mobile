@@ -9,9 +9,15 @@ import 'state/jastip_beranda_notifier.dart';
 import 'state/jastip_cart_notifier.dart';
 import 'widgets/cart_app_bar_action.dart';
 
-/// Beranda jastip — GoFood-style katalog produk per toko.
-/// Pola: AppBar + section promo horizontal + chip filter + sort toggle +
-/// list produk vertikal (paginated, infinite scroll).
+/// Beranda jastip — katalog produk gaya grocery app.
+/// Struktur (atas→bawah): AppBar + Search bar (+ tombol menu/sort) +
+/// Promo banner + Explore Categories (horizontal) + Popular Dishes
+/// (grid 4-kolom, paginated infinite scroll).
+///
+/// Catatan data: rating, jumlah review, badge vegetarian, dan gambar
+/// kategori TIDAK ada di model `JastipProduk`/`JastipKategori`, jadi
+/// elemen2 itu sengaja tidak dirender (aturan no-dummy). Yang dirender
+/// hanya data nyata: foto, nama, harga, hargaPromo (→ %diskon), stok.
 class BerandaJastipScreen extends ConsumerStatefulWidget {
   const BerandaJastipScreen({super.key});
 
@@ -68,6 +74,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bgWash,
+      // 1. Header — navy, back putih + judul "Jastip" + icon keranjang.
       appBar: AppBar(
         backgroundColor: AppColors.navy,
         foregroundColor: Colors.white,
@@ -81,8 +88,8 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
           'Jastip',
           style: TextStyle(
             color: Colors.white,
-            fontWeight: FontWeight.w800,
-            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
             letterSpacing: 0.2,
           ),
         ),
@@ -98,19 +105,16 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // Promo row — render hanya kalau ada item / sedang loading.
-            if (state.loadingInitial && state.promo.isEmpty)
-              const SliverToBoxAdapter(child: _PromoRowSkeleton())
-            else if (state.promo.isNotEmpty)
-              SliverToBoxAdapter(child: _PromoRow(items: state.promo)),
-
-            // Search bar — client-side filter atas produk yang udah ke-load.
-            // Letakkan di atas filter sticky supaya scroll out bareng promo
-            // (gak makan ruang sticky header). Pagination + filter kategori
-            // jalan terpisah, search cuma narrow tampilan.
+            // 2. Search bar + tombol menu (☰) gold yang trigger toggle sort.
+            //    Fungsi search (client-side filter) & sort lama tetap kepakai
+            //    — sort gak punya slot lain di struktur baru, jadi dipindah
+            //    ke tombol menu ini.
             SliverToBoxAdapter(
               child: _SearchBar(
                 controller: _searchCtrl,
+                sort: state.sort,
+                onToggleSort: () =>
+                    ref.read(jastipBerandaProvider.notifier).toggleSort(),
                 onChanged: (q) => ref
                     .read(jastipBerandaProvider.notifier)
                     .updateSearch(q),
@@ -121,66 +125,61 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
               ),
             ),
 
-            // Filter section — sticky di atas list (selalu visible).
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _FilterHeaderDelegate(
-                kategori: state.kategori,
-                sort: state.sort,
+            // Promo banner — fitur existing, dipertahankan (bukan bagian
+            // struktur baru tapi gak dibuang supaya fitur promo gak hilang).
+            if (state.loadingInitial && state.promo.isEmpty)
+              const SliverToBoxAdapter(child: _PromoRowSkeleton())
+            else if (state.promo.isNotEmpty)
+              SliverToBoxAdapter(child: _PromoRow(items: state.promo)),
+
+            // 3. Explore Categories — horizontal scroll. Kategori = enum
+            //    tanpa gambar, jadi pakai icon tile (bukan foto). Tap =
+            //    setKategori (fungsi filter lama).
+            SliverToBoxAdapter(
+              child: _ExploreCategories(
+                active: state.kategori,
                 onKategori: (k) =>
                     ref.read(jastipBerandaProvider.notifier).setKategori(k),
-                onToggleSort: () =>
-                    ref.read(jastipBerandaProvider.notifier).toggleSort(),
               ),
             ),
 
-            // Produk list — INLINE collection-if (BUKAN Builder wrapper).
-            // Builder di dalam `slivers:` silent-fail di Flutter Web karena
-            // viewport expect direct Sliver children, bukan StatelessWidget
-            // pass-through. Inline if/else guarantee setiap branch produce
-            // langsung sebuah Sliver.
-            //
-            // Pagination loader (`_LoadMoreSpinner`) hanya ditampilkan saat
-            // user TIDAK lagi search — biar gak rancu (load page server tapi
-            // list ke-filter client mungkin masih kosong).
+            // 4. Popular Dishes — header section di atas grid.
+            const SliverToBoxAdapter(child: _PopularDishesHeader()),
+
+            // Grid produk / state (skeleton, empty, search-empty).
+            // INLINE collection-if — tiap branch produce langsung 1 Sliver
+            // (Builder wrapper silent-fail di Flutter Web).
             if (state.loadingInitial && state.produk.isEmpty)
               const SliverToBoxAdapter(child: _ProdukListSkeleton())
             else if (state.produk.isEmpty)
               const SliverToBoxAdapter(
-                // SliverFillRemaining(hasScrollBody: false) + pinned header
-                // di atasnya bikin Flutter Web crash layout silent → seluruh
-                // viewport blank. SliverToBoxAdapter + SizedBox fixed-height
-                // bypass perhitungan "remaining space" yg fragile di Web.
-                child: SizedBox(
-                  height: 480,
-                  child: _EmptyProduk(),
-                ),
+                child: SizedBox(height: 420, child: _EmptyProduk()),
               )
             else if (state.searchQuery.trim().isNotEmpty &&
                 state.filteredProduk.isEmpty)
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 480,
+                  height: 420,
                   child: _SearchEmpty(query: state.searchQuery.trim()),
                 ),
               )
             else ...[
-              // Grid 2-kolom. Aspect ratio < 1 = card lebih tinggi dari
-              // lebar — foto square (1 col width) + info di bawah (nama +
-              // harga + stok/terjual + toko).
+              // Grid 4-kolom (sesuai brief). Card SANGAT compact (~80px):
+              // foto + nama 1-baris + harga (+ %diskon). Rating/review/badge
+              // vegetarian + nama toko/stok/deskripsi sengaja DIHILANGKAN —
+              // gak ada di data (no-dummy) dan gak muat di lebar segini.
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 sliver: SliverGrid(
                   gridDelegate:
                       const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    // 0.65: foto square + nama + harga + stok/terjual + toko
-                    // + deskripsi 2-baris ngisi tinggi card pas (gak overflow,
-                    // gak kebanyakan ruang kosong). Info section di-Flexible
-                    // (lihat _ProdukTile) sebagai backstop kalau masih mepet.
-                    childAspectRatio: 0.65,
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 8,
+                    // Ratio kecil = card tinggi. ~80px lebar perlu ruang buat
+                    // foto square + nama + 2 baris harga promo. Info section
+                    // di-Flexible (lihat _ProdukTile) sbg backstop overflow.
+                    childAspectRatio: 0.56,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -194,8 +193,8 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                   ),
                 ),
               ),
-              // Load-more spinner di bawah grid (1 row penuh) — hanya saat
-              // tidak sedang search (search = client-side filter, no paginate).
+              // Load-more spinner — hanya saat TIDAK search (search =
+              // client-side filter, no paginate).
               if (state.searchQuery.trim().isEmpty && state.hasMore)
                 const SliverToBoxAdapter(child: _LoadMoreSpinner()),
               const SliverPadding(
@@ -209,12 +208,11 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
   }
 }
 
-// ── Promo row (horizontal) ──────────────────────────────────────────────
+// ── Promo banner carousel ───────────────────────────────────────────────
 
 /// Promo banner carousel — PageView wide-banner (foto kiri + info kanan)
-/// dengan page-indicator dots di bawah. Auto-resize via viewportFraction
-/// supaya banner berikut "ngintip" di tepi (gaya grocery app). Data &
-/// navigasi sama persis dgn versi lama (push ke detail produk).
+/// dengan page-indicator dots di bawah. Data & navigasi sama dgn list
+/// produk (push ke detail produk).
 class _PromoRow extends StatefulWidget {
   final List<JastipProduk> items;
   const _PromoRow({required this.items});
@@ -238,7 +236,7 @@ class _PromoRowState extends State<_PromoRow> {
   Widget build(BuildContext context) {
     final items = widget.items;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -310,7 +308,7 @@ class _PromoRowState extends State<_PromoRow> {
 }
 
 /// Banner promo lebar — foto kiri (square) + nama/harga kanan. Rounded 16
-/// + shadow halus (gaya banner grocery). Tap → detail produk.
+/// + shadow halus. Tap → detail produk.
 class _PromoCard extends StatelessWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
@@ -422,178 +420,238 @@ class _PromoCard extends StatelessWidget {
   }
 }
 
-// ── Filter header (sticky) ──────────────────────────────────────────────
+// ── Explore Categories (horizontal) ─────────────────────────────────────
 
-class _FilterHeaderDelegate extends SliverPersistentHeaderDelegate {
-  final JastipKategori kategori;
-  final JastipSortHarga sort;
+/// Section "Explore Categories" — judul + subjudul + link "More" + baris
+/// kategori horizontal scroll. Kategori dari enum `JastipKategori` (data
+/// nyata yang ada); karena enum tidak punya gambar, tiap kategori dirender
+/// sebagai icon tile (bukan foto). Tap = filter kategori.
+class _ExploreCategories extends StatelessWidget {
+  final JastipKategori active;
   final ValueChanged<JastipKategori> onKategori;
-  final VoidCallback onToggleSort;
-
-  _FilterHeaderDelegate({
-    required this.kategori,
-    required this.sort,
-    required this.onKategori,
-    required this.onToggleSort,
-  });
-
-  // WAJIB match exact dgn tinggi widget di build() supaya
-  // SliverGeometry valid (layoutExtent ≤ paintExtent). Kalau widget
-  // di build() lebih pendek dari extent declared, framework hitung
-  // paintExtent = actual rendered height (~38px) tapi layoutExtent =
-  // maxExtent (58) → assertion `layoutExtent exceeds paintExtent` →
-  // CustomScrollView blank total.
-  @override
-  double get minExtent => _kExtent;
-  @override
-  double get maxExtent => _kExtent;
-  static const double _kExtent = 58;
+  const _ExploreCategories({required this.active, required this.onKategori});
 
   @override
-  bool shouldRebuild(covariant _FilterHeaderDelegate oldDelegate) {
-    return oldDelegate.kategori != kategori || oldDelegate.sort != sort;
-  }
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    // SizedBox(height: _kExtent) paksa child render PERSIS sama dgn
-    // declared extent — gak boleh shorter, gak boleh taller. Container
-    // di dalamnya bebas pakai padding selama parent SizedBox punya
-    // explicit height.
-    return SizedBox(
-      height: _kExtent,
-      child: Container(
-        color: AppColors.bgWash,
-        padding: const EdgeInsets.fromLTRB(0, 4, 16, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    for (final k in JastipKategori.values) ...[
-                      _KategoriChip(
-                        label: k.label,
-                        active: kategori == k,
-                        onTap: () => onKategori(k),
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 0, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(
+                              text: 'Explore ',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.navy,
+                              ),
+                            ),
+                            TextSpan(
+                              text: 'Categories',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.gold,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Temukan makanan favorit by cuisine',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.slate400,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+                // "More ›" — dekoratif. Semua kategori sudah tampil di row
+                // bawah & tidak ada layar "all categories" terpisah, jadi
+                // sengaja non-tappable (bukan link mati ke navigasi fiktif).
+                const Padding(
+                  padding: EdgeInsets.only(top: 2, left: 8),
+                  child: Text(
+                    'More ›',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            _SortToggle(sort: sort, onTap: onToggleSort),
-          ],
-        ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 98,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 16),
+              itemCount: JastipKategori.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (_, i) {
+                final k = JastipKategori.values[i];
+                return _CategoryTile(
+                  kategori: k,
+                  active: k == active,
+                  onTap: () => onKategori(k),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _KategoriChip extends StatelessWidget {
-  final String label;
+/// Tile kategori: icon bulat-rounded 72px + label. Active = navy filled.
+class _CategoryTile extends StatelessWidget {
+  final JastipKategori kategori;
   final bool active;
   final VoidCallback onTap;
-  const _KategoriChip({
-    required this.label,
+  const _CategoryTile({
+    required this.kategori,
     required this.active,
     required this.onTap,
   });
 
+  // Icon representatif per kategori (data kategori = enum tanpa gambar).
+  IconData get _icon {
+    switch (kategori) {
+      case JastipKategori.semua:
+        return Icons.apps_rounded;
+      case JastipKategori.makanan:
+        return Icons.restaurant_rounded;
+      case JastipKategori.minuman:
+        return Icons.local_cafe_rounded;
+      case JastipKategori.snack:
+        return Icons.bakery_dining_rounded;
+      case JastipKategori.sembako:
+        return Icons.shopping_basket_rounded;
+      case JastipKategori.lainnya:
+        return Icons.category_rounded;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-          decoration: BoxDecoration(
-            // Aktif: navy solid + teks putih. Non-aktif: outline navy tipis
-            // + teks navy (bukan abu) — sesuai spec restyle pill.
-            color: active ? AppColors.navy : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: active
-                  ? AppColors.navy
-                  : AppColors.navy.withValues(alpha: 0.3),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: active ? AppColors.navy : AppColors.slate50,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: active ? AppColors.navy : AppColors.slate200,
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+            alignment: Alignment.center,
+            child: Icon(
+              _icon,
+              size: 30,
               color: active ? Colors.white : AppColors.navy,
             ),
           ),
-        ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: 72,
+            child: Text(
+              kategori.label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: active ? AppColors.navy : AppColors.slate600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _SortToggle extends StatelessWidget {
-  final JastipSortHarga sort;
-  final VoidCallback onTap;
-  const _SortToggle({required this.sort, required this.onTap});
+// ── Popular Dishes header ───────────────────────────────────────────────
+
+class _PopularDishesHeader extends StatelessWidget {
+  const _PopularDishesHeader();
 
   @override
   Widget build(BuildContext context) {
-    final asc = sort == JastipSortHarga.hargaAsc;
-    return Material(
-      color: AppColors.gold.withValues(alpha: 0.15),
-      borderRadius: BorderRadius.circular(100),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(100),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(100),
-            border: Border.all(
-              color: AppColors.gold.withValues(alpha: 0.4),
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Popular ',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                  TextSpan(
+                    text: 'Dishes',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.gold,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                asc ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                size: 14,
-                color: AppColors.goldDark,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                sort.label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.goldDark,
-                ),
-              ),
-            ],
+          // "See All ›" — dekoratif. Grid di bawah sudah seluruh produk +
+          // infinite scroll, jadi non-tappable (bukan navigasi fiktif).
+          Text(
+            'See All ›',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navy,
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-// ── Produk card (grid 2-kolom: foto atas, info bawah) ──────────────────
+// ── Produk card (grid 4-kolom: foto + nama + harga) ─────────────────────
 //
-// Layout per spec Bagian 2:
-//   - Foto square (top, full width)
-//   - Nama (max 2 line)
-//   - Harga: kalau ada hargaPromo → harga asli dicoret + harga promo bold
-//            kalau gak ada promo → harga normal bold
-//   - Stok: "Stok: X" (>0) atau badge "Habis" (=0)
-//   - Terjual: "Terjual: X" (>0), hide kalau 0
-//   - Alamat toko (1 line, ellipsis)
+// Compact untuk 4-kolom. Konten: foto square (overlay badge Habis +
+// tombol add-to-cart), nama 1-baris, harga (+ %diskon kalau promo).
 class _ProdukTile extends ConsumerWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
@@ -668,9 +726,6 @@ class _ProdukTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isHabis = produk.stok <= 0;
-    // Nama toko di bawah harga (gaya grocery card). Fallback alamat kalau
-    // toko null tapi alamat ada (jarang).
-    final namaToko = produk.toko?.namaToko;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
@@ -681,26 +736,25 @@ class _ProdukTile extends ConsumerWidget {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.slate100),
             boxShadow: [
               BoxShadow(
-                color: AppColors.navy.withValues(alpha: 0.06),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+                color: AppColors.navy.withValues(alpha: 0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Foto square ratio — pakai AspectRatio biar konsisten lintas
-              // device width (grid col bisa 160-220px). Stack untuk overlay
-              // badge "Habis" di pojok kalau stok=0, dan tombol add-to-cart
-              // di pojok kanan-atas.
+              // Foto square + overlay (badge Habis kiri-atas, tombol
+              // add-to-cart kanan-atas).
               Stack(
                 children: [
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(12),
+                      top: Radius.circular(10),
                     ),
                     child: AspectRatio(
                       aspectRatio: 1,
@@ -709,12 +763,12 @@ class _ProdukTile extends ConsumerWidget {
                   ),
                   if (isHabis)
                     Positioned(
-                      top: 8,
-                      left: 8,
+                      top: 6,
+                      left: 6,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
+                          horizontal: 6,
+                          vertical: 2,
                         ),
                         decoration: BoxDecoration(
                           color: AppColors.danger,
@@ -723,19 +777,16 @@ class _ProdukTile extends ConsumerWidget {
                         child: const Text(
                           'Habis',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 9,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
                         ),
                       ),
                     ),
-                  // Tombol add-to-cart — pojok kanan-atas foto. Disable kalau
-                  // habis (warna mati + onTap null). Tap dgn produk dari
-                  // toko berbeda → dialog confirm via _tryAddToCart.
                   Positioned(
-                    top: 6,
-                    right: 6,
+                    top: 4,
+                    right: 4,
                     child: _AddToCartBubble(
                       enabled: !isHabis,
                       onTap: () => _tryAddToCart(context, ref, produk),
@@ -743,76 +794,28 @@ class _ProdukTile extends ConsumerWidget {
                   ),
                 ],
               ),
-              // Info section — Flexible backstop: kalau tinggi card masih
-              // kurang dari konten, Column ini yang nge-shrink (teks ellipsis)
-              // bukan meluber keluar (RenderFlex overflow). mainAxisSize.min
-              // supaya gak maksa ngambil semua sisa tinggi.
+              // Info — Flexible + mainAxisSize.min: backstop kalau tinggi
+              // card kurang, teks shrink/ellipsis bukan overflow.
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(7, 6, 7, 7),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                    Text(
-                      produk.nama,
-                      // Ratio card sekarang 0.60 (lebih tinggi) → nama boleh
-                      // 2 baris lagi. Ellipsis backstop kalau nama panjang.
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.slate800,
-                        height: 1.25,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    _PriceBlock(produk: produk),
-                    const SizedBox(height: 4),
-                    _StokTerjualRow(produk: produk, isHabis: isHabis),
-                    if (namaToko != null) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.storefront_outlined,
-                            size: 11,
-                            color: AppColors.slate400,
-                          ),
-                          const SizedBox(width: 3),
-                          Expanded(
-                            child: Text(
-                              namaToko,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppColors.slate400,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    // Deskripsi singkat — isi ruang kosong bawah card. Hide
-                    // kalau null/kosong. 2 baris + ellipsis, abu kecil.
-                    if (produk.deskripsi != null &&
-                        produk.deskripsi!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
                       Text(
-                        produk.deskripsi!,
-                        maxLines: 2,
+                        produk.nama,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.slate400,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navy,
+                          height: 1.2,
                         ),
                       ),
-                    ],
+                      const SizedBox(height: 4),
+                      _PriceBlock(produk: produk),
                     ],
                   ),
                 ),
@@ -825,7 +828,9 @@ class _ProdukTile extends ConsumerWidget {
   }
 }
 
-/// Harga: render strikethrough kalau ada promo, plus harga promo bold.
+/// Harga card. Promo → harga lama dicoret (abu) di atas, harga baru (navy
+/// bold) + %diskon (merah) di bawah. Tanpa promo → harga normal navy bold.
+/// %diskon dihitung dari data (harga vs hargaFinal), bukan dummy.
 class _PriceBlock extends StatelessWidget {
   final JastipProduk produk;
   const _PriceBlock({required this.produk});
@@ -833,44 +838,65 @@ class _PriceBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (produk.hasPromo) {
-      // Promo: harga final (bold merah) + harga asli dicoret SEJAJAR 1 baris
-      // — hemat tinggi vertikal supaya card grid gak overflow. Harga asli
-      // di-Flexible biar kalau sempit ke-ellipsis, bukan meluber.
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      final pct =
+          (((produk.harga - produk.hargaFinal) / produk.harga) * 100).round();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            _formatRp(produk.hargaFinal),
+            _formatRp(produk.harga),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: AppColors.danger,
+              fontSize: 9,
+              fontWeight: FontWeight.w500,
+              color: AppColors.slate400,
+              decoration: TextDecoration.lineThrough,
+              decorationColor: AppColors.slate400,
               height: 1,
             ),
           ),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              _formatRp(produk.harga),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                color: AppColors.slate400,
-                decoration: TextDecoration.lineThrough,
-                decorationColor: AppColors.slate400,
-                height: 1,
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Text(
+                  _formatRp(produk.hargaFinal),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navy,
+                    height: 1,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 3),
+              Text(
+                '-$pct%',
+                style: const TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w800,
+                  // Brief minta merah #DC2626, tapi aturan "pakai AppColors,
+                  // jangan warna baru" → pakai AppColors.danger.
+                  color: AppColors.danger,
+                  height: 1,
+                ),
+              ),
+            ],
           ),
         ],
       );
     }
     return Text(
       _formatRp(produk.harga),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: const TextStyle(
-        fontSize: 14,
+        fontSize: 12,
         fontWeight: FontWeight.w800,
         color: AppColors.navy,
         height: 1,
@@ -879,54 +905,8 @@ class _PriceBlock extends StatelessWidget {
   }
 }
 
-/// Baris "Stok: X · Terjual: Y" — masing-masing chip kecil, hide kalau 0
-/// (kecuali Habis sudah ditangani via badge di foto overlay).
-class _StokTerjualRow extends StatelessWidget {
-  final JastipProduk produk;
-  final bool isHabis;
-  const _StokTerjualRow({required this.produk, required this.isHabis});
-
-  @override
-  Widget build(BuildContext context) {
-    final parts = <Widget>[];
-    if (!isHabis) {
-      parts.add(Text(
-        'Stok: ${produk.stok}',
-        style: const TextStyle(
-          fontSize: 10,
-          color: AppColors.slate600,
-          fontWeight: FontWeight.w600,
-        ),
-      ));
-    }
-    if (produk.terjual > 0) {
-      if (parts.isNotEmpty) {
-        parts.add(const SizedBox(width: 6));
-        parts.add(const Text(
-          '·',
-          style: TextStyle(fontSize: 10, color: AppColors.slate400),
-        ));
-        parts.add(const SizedBox(width: 6));
-      }
-      parts.add(Text(
-        'Terjual ${produk.terjual}',
-        style: const TextStyle(
-          fontSize: 10,
-          color: AppColors.slate600,
-          fontWeight: FontWeight.w600,
-        ),
-      ));
-    }
-    if (parts.isEmpty) {
-      // Reserve 1 line height tetap supaya grid card tidak shrink-shift.
-      return const SizedBox(height: 14);
-    }
-    return Row(children: parts);
-  }
-}
-
-/// Circular icon button overlay di pojok kanan-atas foto. Gold filled
-/// (terlihat di atas foto warna apapun) saat enabled; abu-abu saat habis.
+/// Circular icon button overlay di pojok kanan-atas foto. Gold filled saat
+/// enabled; abu-abu saat habis. Compact untuk grid 4-kolom.
 class _AddToCartBubble extends StatelessWidget {
   final bool enabled;
   final VoidCallback onTap;
@@ -944,16 +924,16 @@ class _AddToCartBubble extends StatelessWidget {
         onTap: enabled ? onTap : null,
         customBorder: const CircleBorder(),
         child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Icon(Icons.add_shopping_cart_rounded, size: 16, color: fg),
+          padding: const EdgeInsets.all(5),
+          child: Icon(Icons.add_shopping_cart_rounded, size: 14, color: fg),
         ),
       ),
     );
   }
 }
 
-/// Image untuk card grid — sama dgn `_SquareImage` (square placeholder)
-/// tapi tanpa border radius (parent ClipRRect handle top-only radius).
+/// Image untuk card grid — square placeholder, tanpa border radius (parent
+/// ClipRRect handle top-only radius).
 class _ProdukImage extends StatelessWidget {
   final String? url;
   const _ProdukImage({required this.url});
@@ -965,7 +945,7 @@ class _ProdukImage extends StatelessWidget {
       alignment: Alignment.center,
       child: const Icon(
         Icons.image_outlined,
-        size: 36,
+        size: 28,
         color: AppColors.slate400,
       ),
     );
@@ -979,7 +959,7 @@ class _ProdukImage extends StatelessWidget {
   }
 }
 
-// ── Shared image widget ─────────────────────────────────────────────────
+// ── Shared image widget (promo card) ────────────────────────────────────
 
 class _SquareImage extends StatelessWidget {
   final String? url;
@@ -1022,7 +1002,7 @@ class _PromoRowSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Container(
         height: 130,
         decoration: BoxDecoration(
@@ -1039,19 +1019,22 @@ class _ProdukListSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Skeleton grid 4-kolom (8 placeholder kotak).
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      child: GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 4,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 8,
+        childAspectRatio: 0.56,
         children: List.generate(
-          6,
-          (i) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Container(
-              height: 100,
-              decoration: BoxDecoration(
-                color: AppColors.slate100,
-                borderRadius: BorderRadius.circular(14),
-              ),
+          8,
+          (_) => Container(
+            decoration: BoxDecoration(
+              color: AppColors.slate100,
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
         ),
@@ -1129,77 +1112,113 @@ class _EmptyProduk extends StatelessWidget {
   }
 }
 
-// ── Search bar (client-side filter) ─────────────────────────────────────
+// ── Search bar (client-side filter) + tombol menu/sort ──────────────────
 
 class _SearchBar extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+  final JastipSortHarga sort;
+  final VoidCallback onToggleSort;
 
   const _SearchBar({
     required this.controller,
     required this.onChanged,
     required this.onClear,
+    required this.sort,
+    required this.onToggleSort,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      child: ValueListenableBuilder<TextEditingValue>(
-        valueListenable: controller,
-        builder: (_, value, _) {
-          final hasText = value.text.isNotEmpty;
-          return Container(
-            decoration: BoxDecoration(
-              // Background abu muda + rounded penuh (pill 24) — gaya search
-              // grocery app modern. Tanpa border keras; cukup fill kontras
-              // tipis dari bgWash.
-              color: AppColors.slate100,
-              borderRadius: BorderRadius.circular(24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (_, value, _) {
+                final hasText = value.text.isNotEmpty;
+                return Container(
+                  decoration: BoxDecoration(
+                    // Background abu muda + border tipis + rounded 12 (spec).
+                    color: AppColors.slate50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.slate200),
+                  ),
+                  child: TextField(
+                    controller: controller,
+                    onChanged: onChanged,
+                    textInputAction: TextInputAction.search,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.slate800,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Cari restoran, makanan, cuisine...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.slate400,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        color: AppColors.navy,
+                        size: 20,
+                      ),
+                      suffixIcon: hasText
+                          ? IconButton(
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.slate400,
+                                size: 18,
+                              ),
+                              onPressed: onClear,
+                              tooltip: 'Hapus pencarian',
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              textInputAction: TextInputAction.search,
-              style: const TextStyle(
-                fontSize: 14,
-                color: AppColors.slate800,
-                fontWeight: FontWeight.w600,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Cari produk...',
-                hintStyle: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.slate400,
-                  fontWeight: FontWeight.w500,
-                ),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: AppColors.navy,
-                  size: 20,
-                ),
-                suffixIcon: hasText
-                    ? IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: AppColors.slate400,
-                          size: 18,
-                        ),
-                        onPressed: onClear,
-                        tooltip: 'Hapus pencarian',
-                      )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
+          ),
+          const SizedBox(width: 10),
+          // Tombol menu (☰) gold — di kanan input. Fungsi: toggle sort
+          // harga (Termurah/Termahal). Tooltip kasih tahu state sekarang.
+          Material(
+            color: AppColors.slate50,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: onToggleSort,
+              borderRadius: BorderRadius.circular(12),
+              child: Tooltip(
+                message: 'Urutkan: ${sort.label}',
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.slate200),
+                  ),
+                  child: const Icon(
+                    Icons.menu_rounded,
+                    color: AppColors.gold,
+                    size: 22,
+                  ),
                 ),
               ),
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }
