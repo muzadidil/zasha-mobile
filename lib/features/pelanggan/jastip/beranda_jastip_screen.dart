@@ -176,11 +176,11 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    // Turun 0.74 → 0.60 supaya card lebih TINGGI: foto square
-                    // makan ~1 col width, sisanya cukup buat 4 baris info
-                    // tanpa overflow. Info section juga di-Flexible (lihat
-                    // _ProdukTile) sebagai backstop kalau masih mepet.
-                    childAspectRatio: 0.60,
+                    // 0.65: foto square + nama + harga + stok/terjual + toko
+                    // + deskripsi 2-baris ngisi tinggi card pas (gak overflow,
+                    // gak kebanyakan ruang kosong). Info section di-Flexible
+                    // (lihat _ProdukTile) sebagai backstop kalau masih mepet.
+                    childAspectRatio: 0.65,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -794,6 +794,23 @@ class _ProdukTile extends ConsumerWidget {
                             ),
                           ),
                         ],
+                      ),
+                    ],
+                    // Deskripsi singkat — isi ruang kosong bawah card. Hide
+                    // kalau null/kosong. 2 baris + ellipsis, abu kecil.
+                    if (produk.deskripsi != null &&
+                        produk.deskripsi!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        produk.deskripsi!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.slate400,
+                          fontWeight: FontWeight.w500,
+                          height: 1.3,
+                        ),
                       ),
                     ],
                     ],
