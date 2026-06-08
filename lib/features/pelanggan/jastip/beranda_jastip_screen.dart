@@ -165,10 +165,9 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                 ),
               )
             else ...[
-              // Grid 2-kolom. Aspect ratio 0.62 = card lebih tinggi dari
-              // lebar — cukup buat foto kotak di atas + 4-5 baris info di
-              // bawah (nama 2-line + harga + stok + terjual + alamat).
-              // Tweak ratio kalau konten makin padat.
+              // Grid 2-kolom. Aspect ratio < 1 = card lebih tinggi dari
+              // lebar — foto square (1 col width) + info di bawah (nama +
+              // harga + stok/terjual + toko).
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
                 sliver: SliverGrid(
@@ -177,10 +176,11 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    // Naik dari 0.62 → 0.74 (lebih pendek). Sebelumnya
-                    // space kosong di bawah stok/terjual; ratio baru hugs
-                    // content lebih ketat tapi tetap kasih ruang nama 2-line.
-                    childAspectRatio: 0.74,
+                    // Turun 0.74 → 0.60 supaya card lebih TINGGI: foto square
+                    // makan ~1 col width, sisanya cukup buat 4 baris info
+                    // tanpa overflow. Info section juga di-Flexible (lihat
+                    // _ProdukTile) sebagai backstop kalau masih mepet.
+                    childAspectRatio: 0.60,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -743,18 +743,22 @@ class _ProdukTile extends ConsumerWidget {
                   ),
                 ],
               ),
-              // Info section.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+              // Info section — Flexible backstop: kalau tinggi card masih
+              // kurang dari konten, Column ini yang nge-shrink (teks ellipsis)
+              // bukan meluber keluar (RenderFlex overflow). mainAxisSize.min
+              // supaya gak maksa ngambil semua sisa tinggi.
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                     Text(
                       produk.nama,
-                      // maxLines 1 (sebelumnya 2): nama 2-baris bikin info
-                      // block meluber dari tinggi card (childAspectRatio
-                      // 0.74). Ellipsis tetap kasih sinyal nama terpotong.
-                      maxLines: 1,
+                      // Ratio card sekarang 0.60 (lebih tinggi) → nama boleh
+                      // 2 baris lagi. Ellipsis backstop kalau nama panjang.
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12.5,
@@ -792,7 +796,8 @@ class _ProdukTile extends ConsumerWidget {
                         ],
                       ),
                     ],
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -811,21 +816,12 @@ class _PriceBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (produk.hasPromo) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      // Promo: harga final (bold merah) + harga asli dicoret SEJAJAR 1 baris
+      // — hemat tinggi vertikal supaya card grid gak overflow. Harga asli
+      // di-Flexible biar kalau sempit ke-ellipsis, bukan meluber.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            _formatRp(produk.harga),
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: AppColors.slate400,
-              decoration: TextDecoration.lineThrough,
-              decorationColor: AppColors.slate400,
-              height: 1,
-            ),
-          ),
-          const SizedBox(height: 2),
           Text(
             _formatRp(produk.hargaFinal),
             style: const TextStyle(
@@ -833,6 +829,22 @@ class _PriceBlock extends StatelessWidget {
               fontWeight: FontWeight.w800,
               color: AppColors.danger,
               height: 1,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              _formatRp(produk.harga),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: AppColors.slate400,
+                decoration: TextDecoration.lineThrough,
+                decorationColor: AppColors.slate400,
+                height: 1,
+              ),
             ),
           ),
         ],
