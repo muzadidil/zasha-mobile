@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_client.dart';
 import '../../../../core/api/endpoints.dart';
 import '../../../../core/errors/api_exception.dart';
+import '../../jastip/data/jastip_repository.dart';
 import '../domain/home_stats.dart';
 
 class HomeStatsRepository {
@@ -46,4 +47,48 @@ final homeStatsRepositoryProvider = Provider<HomeStatsRepository>((ref) {
 
 final homeStatsProvider = FutureProvider<HomeStats>((ref) {
   return ref.read(homeStatsRepositoryProvider).fetchHomeStats();
+});
+
+/// Jumlah "seller aktif" untuk stat chip di home — diturunkan client-side
+/// dari katalog jastip: jumlah toko UNIK yang punya minimal 1 produk di
+/// GET /v1/jastip/produk. Backend belum punya field khusus seller-count,
+/// jadi frontend page through semua halaman lalu hitung `toko.id` distinct.
+///
+/// CATATAN akurasi:
+///  - Ini turunan dari daftar produk, bukan angka resmi dari backend.
+///  - Toko yang TIDAK punya produk sama sekali tidak terhitung.
+///  - Produk habis tetap dihitung (toko tetap "ada" di katalog). Kalau mau
+///    cuma toko dgn stok > 0, filter `p.stok > 0` di loop.
+///  - Page di-cap 30 (safety) supaya gak hammer kalau katalog membesar;
+///    di atas itu undercount — tapi untuk skala sekarang aman.
+///
+/// FutureProvider non-autoDispose → dihitung sekali per sesi (cached),
+/// async/non-blocking jadi gak nahan render home.
+final sellerAktifCountProvider = FutureProvider<int>((ref) async {
+  final repo = ref.read(jastipRepositoryProvider);
+  final tokoIds = <int>{};
+
+  final first = await repo.produkList(page: 1);
+  for (final p in first.items) {
+    final id = p.toko?.id;
+    if (id != null && id > 0) tokoIds.add(id);
+  }
+
+  // Page sisanya paralel. Cap 30 halaman.
+  final lastPage = first.lastPage < 1
+      ? 1
+      : (first.lastPage > 30 ? 30 : first.lastPage);
+  if (lastPage >= 2) {
+    final rest = await Future.wait([
+      for (var page = 2; page <= lastPage; page++) repo.produkList(page: page),
+    ]);
+    for (final pg in rest) {
+      for (final p in pg.items) {
+        final id = p.toko?.id;
+        if (id != null && id > 0) tokoIds.add(id);
+      }
+    }
+  }
+
+  return tokoIds.length;
 });

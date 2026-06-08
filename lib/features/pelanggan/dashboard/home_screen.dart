@@ -603,6 +603,7 @@ class _StatChips extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(homeStatsProvider);
     final kategoriList = ref.watch(kategoriListProvider);
+    final sellerCount = ref.watch(sellerAktifCountProvider);
 
     final mitraValue = stats.maybeWhen(
       data: (s) => s.mitraAktif.toString(),
@@ -612,8 +613,10 @@ class _StatChips extends ConsumerWidget {
       data: (list) => list.length.toString(),
       orElse: () => '—',
     );
-    final terdaftarValue = stats.maybeWhen(
-      data: (s) => s.totalTerdaftar.toString(),
+    // Seller aktif = jumlah toko unik yang punya produk di katalog jastip
+    // (diturunkan client-side dari /v1/jastip/produk — lihat provider).
+    final sellerValue = sellerCount.maybeWhen(
+      data: (n) => n.toString(),
       orElse: () => '—',
     );
 
@@ -624,7 +627,7 @@ class _StatChips extends ConsumerWidget {
         Expanded(child: _StatChip(value: kategoriValue, label: 'Kategori')),
         const SizedBox(width: 8),
         Expanded(
-          child: _StatChip(value: terdaftarValue, label: 'Zasha terdaftar'),
+          child: _StatChip(value: sellerValue, label: 'Seller aktif'),
         ),
       ],
     );
