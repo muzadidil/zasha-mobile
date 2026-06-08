@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
@@ -76,27 +77,56 @@ class _DetailBody extends StatelessWidget {
                   children: [
                     _KategoriBadge(kategori: produk.kategori),
                     const SizedBox(height: 10),
-                    Text(
-                      produk.nama,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.slate800,
-                        height: 1.3,
-                      ),
+                    // Nama + tombol share sejajar. Share pakai share_plus →
+                    // teks "{nama} — Rp {harga} di {toko}. Pesan via Zasha!".
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            produk.nama,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.slate800,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _ShareButton(produk: produk),
+                      ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
+                    // Harga: kalau ada promo → harga promo jadi utama (navy
+                    // gede) + harga asli dicoret abu kecil di sampingnya.
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          _formatRp(produk.harga),
+                          _formatRp(produk.hargaFinal),
                           style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
                             color: AppColors.navy,
                           ),
                         ),
+                        if (produk.hasPromo) ...[
+                          const SizedBox(width: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 3),
+                            child: Text(
+                              _formatRp(produk.harga),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.slate400,
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: AppColors.slate400,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 8),
                         if (!produk.isTersedia)
                           Container(
@@ -116,6 +146,20 @@ class _DetailBody extends StatelessWidget {
                             ),
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 6),
+                    // Stok tersedia (data sudah ada di model).
+                    Text(
+                      produk.stok > 0
+                          ? 'Stok: ${produk.stok} tersedia'
+                          : 'Stok habis',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: produk.stok > 0
+                            ? AppColors.slate600
+                            : AppColors.danger,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (produk.deskripsi != null) ...[
@@ -303,9 +347,20 @@ class _TokoCard extends StatelessWidget {
       );
 }
 
-class _CtaBar extends ConsumerWidget {
+class _CtaBar extends ConsumerStatefulWidget {
   final JastipProduk produk;
   const _CtaBar({required this.produk});
+
+  @override
+  ConsumerState<_CtaBar> createState() => _CtaBarState();
+}
+
+class _CtaBarState extends ConsumerState<_CtaBar> {
+  // Qty dipilih di detail sebelum add. Min 1, max = stok. Flow add tetap
+  // pakai cart.addItem(qty:) yg sudah ada — cuma teruskan jumlah terpilih.
+  int _qty = 1;
+
+  JastipProduk get produk => widget.produk;
 
   /// Coba tambah produk ke cart. Return `true` kalau berhasil masuk
   /// (langsung atau via dialog ganti toko). Return `false` kalau user
@@ -316,14 +371,13 @@ class _CtaBar extends ConsumerWidget {
   /// `showSnack=true` → render SnackBar konfirm setelah sukses. `false` →
   /// silent (caller mau navigate, gak butuh feedback toast).
   Future<bool> _tryAddToCart(
-    BuildContext context,
-    WidgetRef ref, {
+    BuildContext context, {
     bool showSnack = true,
   }) async {
     final cart = ref.read(jastipCartProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      cart.addItem(produk);
+      cart.addItem(produk, qty: _qty);
       if (showSnack) {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
@@ -360,7 +414,7 @@ class _CtaBar extends ConsumerWidget {
         ),
       );
       if (ok != true) return false;
-      cart.replaceWith(produk);
+      cart.replaceWith(produk, qty: _qty);
       if (showSnack) {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
@@ -388,17 +442,20 @@ class _CtaBar extends ConsumerWidget {
   /// "Beli Langsung" — add ke cart (qty 1, sama logic dgn add biasa
   /// termasuk dialog cross-toko), lalu navigate ke /jastip/keranjang.
   /// Silent SnackBar — navigate ke keranjang sudah jadi feedback visual.
-  Future<void> _beliLangsung(BuildContext context, WidgetRef ref) async {
-    final ok = await _tryAddToCart(context, ref, showSnack: false);
+  Future<void> _beliLangsung(BuildContext context) async {
+    final ok = await _tryAddToCart(context, showSnack: false);
     if (!ok || !context.mounted) return;
     context.push('/jastip/keranjang');
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     // Disable kalau stok habis — backstop terhadap data refresh (badge
     // "Habis" sudah ada di header, ini guard tombolnya).
     final isHabis = produk.stok <= 0;
+    // Clamp qty kalau stok berkurang via refresh (mis. dari 5 → 2).
+    final maxQty = produk.stok;
+    if (_qty > maxQty && maxQty > 0) _qty = maxQty;
     return Container(
       padding: EdgeInsets.fromLTRB(
         16, 12, 16, 12 + MediaQuery.of(context).viewPadding.bottom,
@@ -413,8 +470,39 @@ class _CtaBar extends ConsumerWidget {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
+          // Qty selector — hanya saat stok ada. Pola sama dgn stepper cart.
+          if (!isHabis)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  const Text(
+                    'Jumlah',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate800,
+                    ),
+                  ),
+                  const Spacer(),
+                  _QtyStepper(
+                    qty: _qty,
+                    maxQty: maxQty,
+                    onDec: _qty > 1
+                        ? () => setState(() => _qty--)
+                        : null,
+                    onInc: _qty < maxQty
+                        ? () => setState(() => _qty++)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
           // "Tambah ke Keranjang" — secondary action (outlined navy).
           // Flex 10 vs flex 14 di primary → 10:14 ratio supaya "Beli
           // Langsung" sedikit dominan tapi keduanya readable.
@@ -422,7 +510,7 @@ class _CtaBar extends ConsumerWidget {
             flex: 10,
             child: OutlinedButton.icon(
               onPressed:
-                  isHabis ? null : () => _tryAddToCart(context, ref),
+                  isHabis ? null : () => _tryAddToCart(context),
               icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
               label: const Text(
                 'Keranjang',
@@ -453,7 +541,7 @@ class _CtaBar extends ConsumerWidget {
             flex: 14,
             child: ElevatedButton.icon(
               onPressed:
-                  isHabis ? null : () => _beliLangsung(context, ref),
+                  isHabis ? null : () => _beliLangsung(context),
               icon: const Icon(Icons.flash_on_rounded, size: 18),
               label: Text(
                 isHabis ? 'Stok Habis' : 'Beli Langsung',
@@ -475,7 +563,111 @@ class _CtaBar extends ConsumerWidget {
               ),
             ),
           ),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Tombol share di header — share_plus share teks produk.
+class _ShareButton extends StatelessWidget {
+  final JastipProduk produk;
+  const _ShareButton({required this.produk});
+
+  void _share() {
+    final namaToko = produk.toko?.namaToko ?? 'Zasha';
+    final teks =
+        '${produk.nama} — ${_formatRp(produk.hargaFinal)} di $namaToko. '
+        'Pesan via Zasha!';
+    Share.share(teks);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.navy.withValues(alpha: 0.06),
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: _share,
+        customBorder: const CircleBorder(),
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.share_outlined, size: 20, color: AppColors.navy),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stepper qty [-] n [+] — pola sama dgn _QtyStepper di cart screen.
+/// Tombol disable (onTap null) saat di batas min/max.
+class _QtyStepper extends StatelessWidget {
+  final int qty;
+  final int maxQty;
+  final VoidCallback? onDec;
+  final VoidCallback? onInc;
+  const _QtyStepper({
+    required this.qty,
+    required this.maxQty,
+    required this.onDec,
+    required this.onInc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _QtyBtn(icon: Icons.remove_rounded, onTap: onDec),
+          Container(
+            constraints: const BoxConstraints(minWidth: 36),
+            alignment: Alignment.center,
+            child: Text(
+              '$qty',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
+              ),
+            ),
+          ),
+          _QtyBtn(icon: Icons.add_rounded, onTap: onInc),
+        ],
+      ),
+    );
+  }
+}
+
+class _QtyBtn extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  const _QtyBtn({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Material(
+      color: enabled ? AppColors.navy : AppColors.slate100,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(11),
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(
+            icon,
+            size: 18,
+            color: enabled ? Colors.white : AppColors.slate400,
+          ),
+        ),
       ),
     );
   }

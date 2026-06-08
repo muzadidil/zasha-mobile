@@ -211,14 +211,34 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
 
 // ── Promo row (horizontal) ──────────────────────────────────────────────
 
-class _PromoRow extends StatelessWidget {
+/// Promo banner carousel — PageView wide-banner (foto kiri + info kanan)
+/// dengan page-indicator dots di bawah. Auto-resize via viewportFraction
+/// supaya banner berikut "ngintip" di tepi (gaya grocery app). Data &
+/// navigasi sama persis dgn versi lama (push ke detail produk).
+class _PromoRow extends StatefulWidget {
   final List<JastipProduk> items;
   const _PromoRow({required this.items});
 
   @override
+  State<_PromoRow> createState() => _PromoRowState();
+}
+
+class _PromoRowState extends State<_PromoRow> {
+  late final PageController _pageCtrl =
+      PageController(viewportFraction: 0.9);
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final items = widget.items;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 0, 14),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -242,30 +262,55 @@ class _PromoRow extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           SizedBox(
-            // Tinggi card = padding(8) + image(124) + gap(8) + nama(~17) +
-            // gap(2) + harga(~17) + padding(8) = ~184. Bump dari 170 ke
-            // 188 (margin 4px safety) supaya gak overflow 16 px.
-            height: 188,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(right: 16),
+            height: 130,
+            child: PageView.builder(
+              controller: _pageCtrl,
               itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => _PromoCard(
-                produk: items[i],
-                onTap: () => GoRouter.of(context)
-                    .push('/jastip/produk/${items[i].id}'),
+              padEnds: false,
+              onPageChanged: (i) => setState(() => _page = i),
+              itemBuilder: (_, i) => Padding(
+                padding: EdgeInsets.only(
+                  right: i == items.length - 1 ? 0 : 10,
+                ),
+                child: _PromoCard(
+                  produk: items[i],
+                  onTap: () => GoRouter.of(context)
+                      .push('/jastip/produk/${items[i].id}'),
+                ),
               ),
             ),
           ),
+          if (items.length > 1) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (int i = 0; i < items.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _page ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i == _page
+                          ? AppColors.navy
+                          : AppColors.navy.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
+/// Banner promo lebar — foto kiri (square) + nama/harga kanan. Rounded 16
+/// + shadow halus (gaya banner grocery). Tap → detail produk.
 class _PromoCard extends StatelessWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
@@ -275,39 +320,98 @@ class _PromoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
+      elevation: 0,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          width: 140,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.slate200),
-          ),
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _SquareImage(url: produk.foto, side: 124),
-              const SizedBox(height: 8),
-              Text(
-                produk.nama,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.slate800,
-                ),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.navy.withValues(alpha: 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
-              const SizedBox(height: 2),
-              Text(
-                _formatRp(produk.harga),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
+            ],
+          ),
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              _SquareImage(url: produk.foto, side: 110),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'PROMO',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.goldDark,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      produk.nama,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate800,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    if (produk.hasPromo)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            _formatRp(produk.hargaFinal),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.navy,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _formatRp(produk.harga),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.slate400,
+                              decoration: TextDecoration.lineThrough,
+                              decorationColor: AppColors.slate400,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        _formatRp(produk.harga),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.navy,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -405,14 +509,18 @@ class _KategoriChip extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(100),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
+            // Aktif: navy solid + teks putih. Non-aktif: outline navy tipis
+            // + teks navy (bukan abu) — sesuai spec restyle pill.
             color: active ? AppColors.navy : Colors.white,
-            borderRadius: BorderRadius.circular(100),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: active ? AppColors.navy : AppColors.slate200,
+              color: active
+                  ? AppColors.navy
+                  : AppColors.navy.withValues(alpha: 0.3),
             ),
           ),
           child: Text(
@@ -420,7 +528,7 @@ class _KategoriChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: active ? Colors.white : AppColors.slate800,
+              color: active ? Colors.white : AppColors.navy,
             ),
           ),
         ),
@@ -560,17 +668,26 @@ class _ProdukTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isHabis = produk.stok <= 0;
-    final alamat = produk.toko?.alamatToko ?? produk.toko?.alamat;
+    // Nama toko di bawah harga (gaya grocery card). Fallback alamat kalau
+    // toko null tapi alamat ada (jarang).
+    final namaToko = produk.toko?.namaToko;
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.slate200),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.navy.withValues(alpha: 0.06),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -583,7 +700,7 @@ class _ProdukTile extends ConsumerWidget {
                 children: [
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(14),
+                      top: Radius.circular(12),
                     ),
                     child: AspectRatio(
                       aspectRatio: 1,
@@ -647,19 +764,19 @@ class _ProdukTile extends ConsumerWidget {
                     _PriceBlock(produk: produk),
                     const SizedBox(height: 4),
                     _StokTerjualRow(produk: produk, isHabis: isHabis),
-                    if (alamat != null) ...[
+                    if (namaToko != null) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
                           const Icon(
-                            Icons.place_outlined,
+                            Icons.storefront_outlined,
                             size: 11,
                             color: AppColors.slate400,
                           ),
                           const SizedBox(width: 3),
                           Expanded(
                             child: Text(
-                              alamat,
+                              namaToko,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -873,21 +990,12 @@ class _PromoRowSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 0, 14),
-      child: SizedBox(
-        height: 170,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(right: 16),
-          itemCount: 4,
-          separatorBuilder: (_, _) => const SizedBox(width: 10),
-          itemBuilder: (_, _) => Container(
-            width: 140,
-            decoration: BoxDecoration(
-              color: AppColors.slate100,
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Container(
+        height: 130,
+        decoration: BoxDecoration(
+          color: AppColors.slate100,
+          borderRadius: BorderRadius.circular(16),
         ),
       ),
     );
@@ -1012,9 +1120,11 @@ class _SearchBar extends StatelessWidget {
           final hasText = value.text.isNotEmpty;
           return Container(
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.slate200),
+              // Background abu muda + rounded penuh (pill 24) — gaya search
+              // grocery app modern. Tanpa border keras; cukup fill kontras
+              // tipis dari bgWash.
+              color: AppColors.slate100,
+              borderRadius: BorderRadius.circular(24),
             ),
             child: TextField(
               controller: controller,
