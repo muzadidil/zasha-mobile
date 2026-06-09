@@ -950,9 +950,19 @@ class _ProdukImage extends StatelessWidget {
       ),
     );
     if (url == null || url!.isEmpty) return placeholder;
+    // Decode seukuran sel grid (~(lebar layar-56)/4 × DPR), bukan full-res.
+    // Grid 4-kolom infinite-scroll = layar paling berat foto; tanpa ini tiap
+    // foto produk (1000-2000px) di-decode penuh untuk sel ~80px → jank +
+    // memori (penyebab utama "lemot"). Pola sama dgn home_screen
+    // _PromoBannerCard. Byte-cap global di main.dart nutup sisanya.
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final screenW = MediaQuery.sizeOf(context).width;
+    // Grid: padding H 16×2 = 32, crossAxisSpacing 8×3 gap = 24.
+    final cacheW = (((screenW - 56) / 4) * dpr).round();
     return CachedNetworkImage(
       imageUrl: url!,
       fit: BoxFit.cover,
+      memCacheWidth: cacheW > 0 ? cacheW : null,
       placeholder: (_, _) => placeholder,
       errorWidget: (_, _, _) => placeholder,
     );
@@ -980,6 +990,8 @@ class _SquareImage extends StatelessWidget {
           size: side * 0.4, color: AppColors.slate400),
     );
     if (url == null || url!.isEmpty) return placeholder;
+    // Decode seukuran kotak tampil (side × DPR), bukan full-res.
+    final cacheW = (side * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: CachedNetworkImage(
@@ -987,6 +999,7 @@ class _SquareImage extends StatelessWidget {
         width: side,
         height: side,
         fit: BoxFit.cover,
+        memCacheWidth: cacheW > 0 ? cacheW : null,
         placeholder: (_, _) => placeholder,
         errorWidget: (_, _, _) => placeholder,
       ),

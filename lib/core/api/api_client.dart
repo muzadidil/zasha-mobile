@@ -5,7 +5,18 @@ import 'endpoints.dart';
 class ApiClient {
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
 
-  static Dio createDio() {
+  // Satu Dio dipakai bersama semua repository. Sebelumnya tiap repo bikin Dio
+  // sendiri → tiap instance punya HttpClient + connection-pool terpisah, jadi
+  // keep-alive gak ke-reuse antar-repo. Saat home cold-start nembak ~4 repo
+  // beda sekaligus, itu = handshake TLS ekstra per repo ke host yang sama →
+  // nambah latency. Aman di-share: token dibaca per-request di onRequest (gak
+  // ada Authorization yang ke-bake), base URL tunggal, gak ada call-site yang
+  // mutasi options/interceptors per-instance.
+  static Dio? _shared;
+
+  static Dio createDio() => _shared ??= _build();
+
+  static Dio _build() {
     // Timeout di-naikin dari 15s → cover cold-start Hostinger shared
     // (Laravel boot + opcache miss bisa 6-16 detik di first hit).
     // - connectTimeout 20s: TCP handshake + TLS, jarang butuh lebih

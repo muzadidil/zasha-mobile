@@ -397,7 +397,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
   // ── Actions ───────────────────────────────────────────────────────────
 
   void _onTapCard(BiddingOrder o) {
-    // Routing per status:
+    // Routing per status (order biasa):
     //   sepakat / berjalan / selesai → /orders/matched (MatchedScreen — PIN,
     //     tracking, rating). Same screen sebagai post flow pasca-match.
     //   mencari / nego / batal / expired → /orders/detail (read-only +
@@ -405,18 +405,22 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     // BiddingOrder di-pass via state.extra — object berat, gak realistic
     // di-encode lewat path/query.
     //
-    // Jastip: rincian berupa List → order jastip. Status mencari/nego/sepakat
-    // diarahkan ke JastipOrderScreen (lifecycle ongkir + PIN).
-    final isJastip = o.rincian is List;
+    // Jastip → JastipOrderScreen untuk SEMUA status (layar itu handle
+    // mencari/nego/sepakat/berjalan/selesai/batal). Pembeda jastip: item
+    // rincian bawa key produk (nama/harga/qty/produk_id). `rincian is List`
+    // SAJA salah — order biasa pun bisa punya rincian List berupa tabel biaya
+    // {keterangan, nominal} → akan salah-rute ke layar jastip.
+    final rincian = o.rincian;
+    final isJastip = rincian is List &&
+        rincian.any((e) =>
+            e is Map &&
+            (e.containsKey('produk_id') ||
+                e.containsKey('qty') ||
+                e.containsKey('nama') ||
+                e.containsKey('harga')));
     if (isJastip) {
-      final s = o.status;
-      if (s == BiddingOrder.statusMencari ||
-          s == BiddingOrder.statusNego ||
-          s == BiddingOrder.statusSepakat ||
-          s == BiddingOrder.statusBerjalan) {
-        context.push('/jastip/order/${o.uuid}');
-        return;
-      }
+      context.push('/jastip/order/${o.uuid}');
+      return;
     }
 
     final kind = _kindOf(o.status);

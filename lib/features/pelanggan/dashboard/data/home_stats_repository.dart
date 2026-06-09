@@ -74,15 +74,19 @@ final sellerAktifCountProvider = FutureProvider<int>((ref) async {
     if (id != null && id > 0) tokoIds.add(id);
   }
 
-  // Page sisanya paralel. Cap 30 halaman.
+  // Page sisanya — batch konkurensi 3 (bukan semua paralel sekaligus). Saat
+  // home cold-start, request ini kontensi connection-pool shared-host dgn
+  // homeStats/kategori/promo; firing 29 GET serempak bikin app kerasa lemot di
+  // entry. Batch kecil bound in-flight ke 3 tapi tetap akurat. Cap 30 halaman.
   final lastPage = first.lastPage < 1
       ? 1
       : (first.lastPage > 30 ? 30 : first.lastPage);
-  if (lastPage >= 2) {
-    final rest = await Future.wait([
-      for (var page = 2; page <= lastPage; page++) repo.produkList(page: page),
+  for (var start = 2; start <= lastPage; start += 3) {
+    final end = (start + 2 <= lastPage) ? start + 2 : lastPage;
+    final batch = await Future.wait([
+      for (var page = start; page <= end; page++) repo.produkList(page: page),
     ]);
-    for (final pg in rest) {
+    for (final pg in batch) {
       for (final p in pg.items) {
         final id = p.toko?.id;
         if (id != null && id > 0) tokoIds.add(id);

@@ -535,6 +535,8 @@ class _ItemImage extends StatelessWidget {
           size: 26, color: AppColors.slate400),
     );
     if (url == null || url!.isEmpty) return placeholder;
+    // Decode seukuran tampil (64 × DPR), bukan full-res.
+    final cacheW = (64 * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: CachedNetworkImage(
@@ -542,6 +544,7 @@ class _ItemImage extends StatelessWidget {
         width: 64,
         height: 64,
         fit: BoxFit.cover,
+        memCacheWidth: cacheW,
         placeholder: (_, _) => placeholder,
         errorWidget: (_, _, _) => placeholder,
       ),

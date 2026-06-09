@@ -388,6 +388,8 @@ class _ProfileHeader extends StatelessWidget {
         width: 56,
         height: 56,
         fit: BoxFit.cover,
+        // Avatar kecil 56px → cap decode ~168px (56×3), bukan full-res.
+        memCacheWidth: 168,
         placeholder: (_, _) => _placeholderTint(),
         errorWidget: (_, _, _) => _initialText(),
       );

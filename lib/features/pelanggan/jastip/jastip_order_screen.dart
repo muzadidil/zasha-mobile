@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -30,6 +31,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   BiddingOrder? _order;
   bool _loading = true;
   String? _error;
+
+  // Generation token: _fetchStatus dipanggil dari banyak sumber tak
+  // terkoordinasi (poll, Pusher event, resume, pull-refresh, aksi). Tanpa
+  // guard, response lambat yg datang belakangan bisa overwrite status yg lebih
+  // baru (UI mundur sepakat→nego sekejap). Hanya request ter-akhir-issued yg
+  // boleh menulis state.
+  int _fetchSeq = 0;
 
   bool _accepting = false;
   bool _rejecting = false;
@@ -59,6 +67,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pusherSub?.cancel();
+    // Decrement ref-count channel di PusherService (ref-counted per-uuid).
+    // Tanpa ini channel private-order.{uuid} + sub per-event + controller
+    // bocor seumur app session. Sama pola dgn matched_screen.
+    PusherService.instance.unsubscribeOrder(widget.uuid);
     _pollTimer?.cancel();
     _komentarCtrl.dispose();
     super.dispose();
@@ -78,11 +90,14 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   }
 
   Future<void> _fetchStatus() async {
+    final reqId = ++_fetchSeq;
     try {
       final result = await ref
           .read(biddingRepositoryProvider)
           .getStatus(widget.uuid);
-      if (!mounted) return;
+      // Hanya request terbaru yg boleh menulis state — drop kalau ada fetch
+      // lain yg di-issue setelah ini (last-issued-wins, monoton maju).
+      if (!mounted || reqId != _fetchSeq) return;
       setState(() {
         _order = result.order;
         _loading = false;
@@ -94,13 +109,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         _stopPoll();
       }
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqId != _fetchSeq) return;
       setState(() {
         _loading = false;
         _error = e.message;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqId != _fetchSeq) return;
       setState(() {
         _loading = false;
         _error = userFriendlyError(e);
@@ -112,6 +127,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     try {
       final stream =
           await PusherService.instance.subscribeOrder(widget.uuid);
+      if (!mounted) {
+        // Race: dispose() jalan selama await. dispose sudah unsubscribe sekali,
+        // tapi subscribeOrder ini baru increment ref SETELAH itu → kompensasi
+        // decrement biar refCount balance (sama pola matched_screen).
+        PusherService.instance.unsubscribeOrder(widget.uuid);
+        return;
+      }
       _pusherSub = stream.listen(_onRealtimeEvent);
     } catch (_) {
       // Pusher gagal → poll saja
@@ -124,8 +146,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       case OrderStatusChangedEvent():
         _fetchStatus();
       case OrderSepakatEvent():
+        // JANGAN stop poll di sini: PIN bisa belum ter-persist saat event
+        // sampai (race read-after-write). Poll low-freq lanjut sampai status
+        // final (selesai/batal/expired) — biar PIN telat ke-fetch otomatis,
+        // sesuai janji teks _PinUnavailableNotice ("akan otomatis diperbarui").
         _fetchStatus();
-        _stopPoll();
       case OrderBerjalanEvent():
         _fetchStatus();
       default:
@@ -135,7 +160,12 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   void _startPollFallback() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    // Interval fallback adaptif (AppConfig): 15s saat Pusher configured (cuma
+    // rekonsiliasi event yang ke-miss), 5s saat tidak. JANGAN gate ke
+    // realtimeAvailable — subscribeOrder return empty-stream (bukan throw) saat
+    // gagal & _isConnected sering masih false di tengah handshake, jadi
+    // realtime bisa drop diam-diam → fallback HARUS tetap jalan.
+    _pollTimer = Timer.periodic(AppConfig.pollingFallbackInterval, (_) {
       if (mounted) _fetchStatus();
     });
   }
@@ -181,7 +211,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   Future<void> _batalkan() async {
     final confirmed = await _confirmCancel();
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
     setState(() => _cancelling = true);
     try {
       await ref
@@ -262,8 +292,14 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   static String _dioError(DioException e, String fallback) {
     final data = e.response?.data;
-    if (data is Map && data['message'] is String) {
-      return data['message'] as String;
+    if (data is Map) {
+      // Laravel validator: { errors: { field: [msg] } } — ambil pesan pertama.
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) return first.first.toString();
+      }
+      if (data['message'] is String) return data['message'] as String;
     }
     return fallback;
   }
@@ -272,16 +308,28 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bgWash,
-      appBar: AppBar(
-        backgroundColor: AppColors.navyDark,
-        foregroundColor: Colors.white,
-        title: const Text('Order Jastip',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        elevation: 0,
+    // Layar ini bisa dimasuki via push (dari riwayat → stack utuh, back pop
+    // balik ke riwayat) ATAU via go (dari cart → stack collapse 1 elemen,
+    // back default = exit app). PopScope: kalau bisa pop, biarkan pop natural;
+    // kalau stack collapsed, redirect ke /jastip (bukan keluar app).
+    final canPop = context.canPop();
+    return PopScope(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        context.go('/jastip');
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bgWash,
+        appBar: AppBar(
+          backgroundColor: AppColors.navyDark,
+          foregroundColor: Colors.white,
+          title: const Text('Order Jastip',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          elevation: 0,
+        ),
+        body: _buildBody(),
       ),
-      body: _buildBody(),
     );
   }
 

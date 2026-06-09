@@ -179,6 +179,9 @@ class _TokoHeroHeader extends StatelessWidget {
                       ? CachedNetworkImage(
                           imageUrl: toko.foto!,
                           fit: BoxFit.cover,
+                          memCacheWidth:
+                              (72 * MediaQuery.devicePixelRatioOf(context))
+                                  .round(),
                           placeholder: (_, _) => _fallback(),
                           errorWidget: (_, _, _) => _fallback(),
                         )
@@ -451,9 +454,12 @@ class _ProdukMiniCard extends ConsumerWidget {
           size: 32, color: AppColors.slate400),
     );
     if (produk.foto == null || produk.foto!.isEmpty) return placeholder;
+    // Grid produk: cap decode ~360px (cukup untuk sel grid toko-detail di DPR
+    // umum) supaya gak decode full-res. Tanpa context di sini → konstanta.
     return CachedNetworkImage(
       imageUrl: produk.foto!,
       fit: BoxFit.cover,
+      memCacheWidth: 360,
       placeholder: (_, _) => placeholder,
       errorWidget: (_, _, _) => placeholder,
     );

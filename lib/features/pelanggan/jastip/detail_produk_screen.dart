@@ -214,11 +214,16 @@ class _HeroImage extends StatelessWidget {
       ),
     );
     if (url == null || url!.isEmpty) return fallback;
+    // Hero full-width: decode selebar layar × DPR, bukan full-res.
+    final cacheW =
+        (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
+            .round();
     return CachedNetworkImage(
       imageUrl: url!,
       width: double.infinity,
       height: 260,
       fit: BoxFit.cover,
+      memCacheWidth: cacheW > 0 ? cacheW : null,
       placeholder: (_, _) => fallback,
       errorWidget: (_, _, _) => fallback,
     );
