@@ -137,7 +137,7 @@ class BiddingOrder {
       ),
       title: json['title'] as String?,
       deskripsi: json['deskripsi'] as String?,
-      rincian: json['rincian'],
+      rincian: json['rincian'] ?? json['jastip_items'],
       hargaAjuan: (json['harga_ajuan'] as num).toInt(),
       hargaSepakat: (json['harga_sepakat'] as num?)?.toInt(),
       komisi: _toDouble(json['komisi']),

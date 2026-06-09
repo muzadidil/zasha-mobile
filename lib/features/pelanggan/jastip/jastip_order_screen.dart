@@ -299,9 +299,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     if (_ratingDone) return _buildRatingDoneView();
     if (status == 'selesai') return _buildRatingView();
     if (status == 'batal' || status == 'expired') return _buildBatalView(order);
-    if (status == 'sepakat' || status == 'berjalan') {
-      return _buildSepakatView(order);
-    }
+    if (status == 'berjalan') return _buildBerjalanView(order);
+    if (status == 'sepakat') return _buildSepakatView(order);
     if (status == 'nego') return _buildNegoView(order);
     return _buildMencariView(order);
   }
@@ -507,7 +506,51 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     );
   }
 
-  // ── sepakat / berjalan ────────────────────────────────────────────────────
+  // ── berjalan ──────────────────────────────────────────────────────────────
+
+  Widget _buildBerjalanView(BiddingOrder order) {
+    return RefreshIndicator(
+      onRefresh: _fetchStatus,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SizedBox(height: 24),
+          Center(
+            child: Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: AppColors.navyDark.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.shopping_bag_rounded,
+                  color: AppColors.navyDark, size: 44),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Mitra sedang belanja',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Mitra sedang belanja pesananmu.\nMohon tunggu sebentar.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.slate400),
+          ),
+          const SizedBox(height: 28),
+          _buildOrderSummaryCard(order),
+        ],
+      ),
+    );
+  }
+
+  // ── sepakat ───────────────────────────────────────────────────────────────
 
   Widget _buildSepakatView(BiddingOrder order) {
     final pin = order.pin;
