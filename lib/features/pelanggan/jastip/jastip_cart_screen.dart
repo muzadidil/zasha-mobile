@@ -10,7 +10,6 @@ import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/alamat_repository.dart';
 import '../akun/widgets/alamat_picker_card.dart';
-import '../order/data/bidding_repository.dart';
 import 'data/jastip_repository.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_cart_notifier.dart';
@@ -177,29 +176,8 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
       // badge cart sudah reset (gak ada item leftover).
       ref.read(jastipCartProvider.notifier).clear();
 
-      // Try fetch BiddingOrder via biddingStatus(uuid) → push ke
-      // /orders/matched (MatchedScreen — PIN, tracking, rating yang sama
-      // dgn order kategori lain). Kalau fetch gagal (backend belum expose
-      // jastip uuid di endpoint bidding/status), fallback ke /riwayat
-      // supaya user tetap dapat path lihat order-nya.
-      try {
-        final status = await ref
-            .read(biddingRepositoryProvider)
-            .getStatus(uuid);
-        if (!mounted) return;
-        router.go('/orders/matched', extra: status.order);
-      } catch (_) {
-        if (!mounted) return;
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Order berhasil dibuat. Cek riwayat untuk lihat status.'),
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(milliseconds: 2000),
-          ),
-        );
-        router.go('/riwayat');
-      }
+      if (!mounted) return;
+      router.go('/jastip/order/$uuid');
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);

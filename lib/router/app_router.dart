@@ -20,6 +20,7 @@ import '../features/pelanggan/jastip/beranda_jastip_screen.dart';
 import '../features/pelanggan/jastip/detail_produk_screen.dart';
 import '../features/pelanggan/jastip/detail_toko_screen.dart';
 import '../features/pelanggan/jastip/jastip_cart_screen.dart';
+import '../features/pelanggan/jastip/jastip_order_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/domain/bidding_order.dart';
 import '../features/pelanggan/order/form_order_screen.dart';
@@ -145,6 +146,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/jastip/keranjang',
         builder: (context, state) => const JastipCartScreen(),
+      ),
+      GoRoute(
+        path: '/jastip/order/:uuid',
+        builder: (context, state) {
+          final uuid = state.pathParameters['uuid'] ?? '';
+          return JastipOrderScreen(uuid: uuid);
+        },
       ),
       GoRoute(
         path: '/akun',
