@@ -404,6 +404,21 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     //     opsi batal/order-lagi sesuai status).
     // BiddingOrder di-pass via state.extra — object berat, gak realistic
     // di-encode lewat path/query.
+    //
+    // Jastip: rincian berupa List → order jastip. Status mencari/nego/sepakat
+    // diarahkan ke JastipOrderScreen (lifecycle ongkir + PIN).
+    final isJastip = o.rincian is List;
+    if (isJastip) {
+      final s = o.status;
+      if (s == BiddingOrder.statusMencari ||
+          s == BiddingOrder.statusNego ||
+          s == BiddingOrder.statusSepakat ||
+          s == BiddingOrder.statusBerjalan) {
+        context.push('/jastip/order/${o.uuid}');
+        return;
+      }
+    }
+
     final kind = _kindOf(o.status);
     final isActive = kind == _StatusKind.sepakat ||
         kind == _StatusKind.berjalan ||
