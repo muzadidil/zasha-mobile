@@ -124,6 +124,13 @@ class ApiEndpoints {
   // Response 201: { data: { uuid, status, ... } } (BiddingOrder-shape).
   static const String pelangganJastipOrderCreate = '/v1/pelanggan/orders/jastip';
 
+  // Jastip — terima/tolak ongkir dari toko (status nego → sepakat / nego→mencari).
+  // POST tanpa body. Response: { order: {...} } (BiddingOrder-shape).
+  static String jastipTerimaOngkir(String uuid) =>
+      '/v1/pelanggan/jastip/orders/$uuid/terima-ongkir';
+  static String jastipTolakOngkir(String uuid) =>
+      '/v1/pelanggan/jastip/orders/$uuid/tolak-ongkir';
+
   // Bidding (pelanggan)
   static const String biddingOrders = '/v1/bidding/orders';
   static String biddingStatus(String uuid) => '/v1/bidding/orders/$uuid/status';

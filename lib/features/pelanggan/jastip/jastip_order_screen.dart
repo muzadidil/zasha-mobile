@@ -1,0 +1,1107 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/api/api_client.dart';
+import '../../../core/api/endpoints.dart';
+import '../../../core/errors/api_exception.dart';
+import '../../../core/errors/user_friendly_error.dart';
+import '../../../core/realtime/pusher_service.dart';
+import '../../../theme/colors.dart';
+import '../order/data/bidding_repository.dart';
+import '../order/domain/bidding_order.dart';
+
+// ─── Screen ──────────────────────────────────────────────────────────────────
+
+class JastipOrderScreen extends ConsumerStatefulWidget {
+  final String uuid;
+
+  const JastipOrderScreen({super.key, required this.uuid});
+
+  @override
+  ConsumerState<JastipOrderScreen> createState() => _JastipOrderScreenState();
+}
+
+class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
+    with WidgetsBindingObserver {
+  BiddingOrder? _order;
+  bool _loading = true;
+  String? _error;
+
+  bool _accepting = false;
+  bool _rejecting = false;
+  bool _cancelling = false;
+
+  // Rating state
+  int _bintang = 0;
+  final _komentarCtrl = TextEditingController();
+  bool _submittingRating = false;
+  bool _ratingDone = false;
+  String? _ratingError;
+
+  StreamSubscription<OrderRealtimeEvent>? _pusherSub;
+  Timer? _pollTimer;
+
+  // Dio instance untuk endpoint jastip terima/tolak ongkir
+  final Dio _dio = ApiClient.createDio();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadAndSubscribe();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pusherSub?.cancel();
+    _pollTimer?.cancel();
+    _komentarCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _fetchStatus();
+  }
+
+  // ─── Data ────────────────────────────────────────────────────────────────
+
+  Future<void> _loadAndSubscribe() async {
+    await _fetchStatus();
+    _subscribeRealtime();
+    _startPollFallback();
+  }
+
+  Future<void> _fetchStatus() async {
+    try {
+      final result = await ref
+          .read(biddingRepositoryProvider)
+          .getStatus(widget.uuid);
+      if (!mounted) return;
+      setState(() {
+        _order = result.order;
+        _loading = false;
+        _error = null;
+      });
+      if (result.order.status == 'selesai' ||
+          result.order.status == 'batal' ||
+          result.order.status == 'expired') {
+        _stopPoll();
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = userFriendlyError(e);
+      });
+    }
+  }
+
+  void _subscribeRealtime() async {
+    try {
+      final stream =
+          await PusherService.instance.subscribeOrder(widget.uuid);
+      _pusherSub = stream.listen(_onRealtimeEvent);
+    } catch (_) {
+      // Pusher gagal → poll saja
+    }
+  }
+
+  void _onRealtimeEvent(OrderRealtimeEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case OrderStatusChangedEvent():
+        _fetchStatus();
+      case OrderSepakatEvent():
+        _fetchStatus();
+        _stopPoll();
+      case OrderBerjalanEvent():
+        _fetchStatus();
+      default:
+        break;
+    }
+  }
+
+  void _startPollFallback() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) _fetchStatus();
+    });
+  }
+
+  void _stopPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  // ─── Aksi ────────────────────────────────────────────────────────────────
+
+  Future<void> _terimaOngkir() async {
+    setState(() => _accepting = true);
+    try {
+      await _dio.post(ApiEndpoints.jastipTerimaOngkir(widget.uuid));
+      await _fetchStatus();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      _showError(_dioError(e, 'Gagal menerima ongkir.'));
+    } catch (e) {
+      if (!mounted) return;
+      _showError(userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _accepting = false);
+    }
+  }
+
+  Future<void> _tolakOngkir() async {
+    setState(() => _rejecting = true);
+    try {
+      await _dio.post(ApiEndpoints.jastipTolakOngkir(widget.uuid));
+      await _fetchStatus();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      _showError(_dioError(e, 'Gagal menolak ongkir.'));
+    } catch (e) {
+      if (!mounted) return;
+      _showError(userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _rejecting = false);
+    }
+  }
+
+  Future<void> _batalkan() async {
+    final confirmed = await _confirmCancel();
+    if (!confirmed) return;
+    setState(() => _cancelling = true);
+    try {
+      await ref
+          .read(biddingRepositoryProvider)
+          .cancelOrder(widget.uuid, 'Dibatalkan pelanggan');
+      await _fetchStatus();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showError(e.message);
+    } catch (e) {
+      if (!mounted) return;
+      _showError(userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
+  Future<void> _submitRating() async {
+    if (_bintang == 0) return;
+    setState(() {
+      _submittingRating = true;
+      _ratingError = null;
+    });
+    try {
+      await ref.read(biddingRepositoryProvider).rateOrder(
+            widget.uuid,
+            bintang: _bintang,
+            komentar: _komentarCtrl.text.trim().isEmpty
+                ? null
+                : _komentarCtrl.text.trim(),
+          );
+      if (!mounted) return;
+      setState(() => _ratingDone = true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _ratingError = e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _ratingError = userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _submittingRating = false);
+    }
+  }
+
+  Future<bool> _confirmCancel() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Batalkan order?',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        content: const Text('Order yang dibatalkan tidak bisa dipulihkan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tidak'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, batalkan',
+                style: TextStyle(color: AppColors.danger)),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: AppColors.danger,
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  static String _dioError(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map && data['message'] is String) {
+      return data['message'] as String;
+    }
+    return fallback;
+  }
+
+  // ─── Build ───────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      appBar: AppBar(
+        backgroundColor: AppColors.navyDark,
+        foregroundColor: Colors.white,
+        title: const Text('Order Jastip',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        elevation: 0,
+      ),
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _order == null) {
+      return _buildErrorState();
+    }
+
+    final order = _order!;
+    final status = order.status;
+
+    if (_ratingDone) return _buildRatingDoneView();
+    if (status == 'selesai') return _buildRatingView();
+    if (status == 'batal' || status == 'expired') return _buildBatalView(order);
+    if (status == 'sepakat' || status == 'berjalan') {
+      return _buildSepakatView(order);
+    }
+    if (status == 'nego') return _buildNegoView(order);
+    return _buildMencariView(order);
+  }
+
+  // ── mencari ───────────────────────────────────────────────────────────────
+
+  Widget _buildMencariView(BiddingOrder order) {
+    return RefreshIndicator(
+      onRefresh: _fetchStatus,
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 32),
+          const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
+          const SizedBox(height: 24),
+          const Text(
+            'Menghubungi toko…',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Toko sedang menyiapkan ongkir untuk ordermu.\nMohon tunggu sebentar.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.slate400),
+          ),
+          const SizedBox(height: 40),
+          _buildOrderSummaryCard(order),
+          const SizedBox(height: 24),
+          _CancelButton(loading: _cancelling, onTap: _batalkan),
+        ],
+      ),
+    );
+  }
+
+  // ── nego ──────────────────────────────────────────────────────────────────
+
+  Widget _buildNegoView(BiddingOrder order) {
+    final ongkir = order.hargaAjuan;
+    final produkTotal = _extractProdukTotal(order);
+    final total = produkTotal != null ? produkTotal + ongkir : null;
+
+    return RefreshIndicator(
+      onRefresh: _fetchStatus,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SizedBox(height: 8),
+          _buildOrderSummaryCard(order),
+          const SizedBox(height: 16),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: AppColors.gold.withValues(alpha: 0.5)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.local_shipping_rounded,
+                        color: AppColors.gold, size: 18),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Ongkir dari toko',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Ongkos kirim',
+                        style: TextStyle(
+                            fontSize: 13, color: AppColors.slate600)),
+                    Text(
+                      _rupiahFormat(ongkir),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                  ],
+                ),
+                if (produkTotal != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Harga produk',
+                          style: TextStyle(
+                              fontSize: 13, color: AppColors.slate600)),
+                      Text(_rupiahFormat(produkTotal),
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.slate600)),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Total',
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navyDark)),
+                      Text(
+                        _rupiahFormat(total!),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _rejecting || _accepting ? null : _tolakOngkir,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.danger),
+                    foregroundColor: AppColors.danger,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: _rejecting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.danger),
+                        )
+                      : const Text('Tolak',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: _accepting || _rejecting ? null : _terimaOngkir,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.success,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                  ),
+                  child: _accepting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Terima Ongkir',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 15)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: _cancelling ? null : _batalkan,
+              child: const Text('Batalkan order',
+                  style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── sepakat / berjalan ────────────────────────────────────────────────────
+
+  Widget _buildSepakatView(BiddingOrder order) {
+    final pin = order.pin;
+    final hasPinData = pin != null && pin.isNotEmpty;
+
+    return RefreshIndicator(
+      onRefresh: _fetchStatus,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SizedBox(height: 16),
+          Center(
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_circle_rounded,
+                  color: AppColors.success, size: 44),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Order disepakati!',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Mitra sedang menuju toko untuk mengambil produkmu.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.slate400),
+          ),
+          const SizedBox(height: 24),
+          if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
+          const SizedBox(height: 16),
+          _buildOrderSummaryCard(order),
+        ],
+      ),
+    );
+  }
+
+  // ── selesai → form rating ─────────────────────────────────────────────────
+
+  Widget _buildRatingView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SizedBox(height: 16),
+        Center(
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: AppColors.gold.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.star_rounded,
+                color: AppColors.gold, size: 44),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Order selesai!',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.navyDark,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Beri rating untuk mitra kamu.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.slate400),
+        ),
+        const SizedBox(height: 28),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(5, (i) {
+            final filled = i < _bintang;
+            return GestureDetector(
+              onTap: () => setState(() => _bintang = i + 1),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Icon(
+                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                  color: AppColors.gold,
+                  size: 40,
+                ),
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: _komentarCtrl,
+          maxLines: 3,
+          maxLength: 500,
+          decoration: InputDecoration(
+            hintText: 'Komentar (opsional)',
+            hintStyle:
+                TextStyle(color: AppColors.slate400.withValues(alpha: 0.7)),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.slate200),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.slate200),
+            ),
+          ),
+        ),
+        if (_ratingError != null) ...[
+          const SizedBox(height: 8),
+          Text(_ratingError!,
+              style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+        ],
+        const SizedBox(height: 16),
+        ElevatedButton(
+          onPressed: (_bintang == 0 || _submittingRating) ? null : _submitRating,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.navyDark,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12)),
+            elevation: 0,
+          ),
+          child: _submittingRating
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Kirim Rating',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 15)),
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () => context.go('/riwayat'),
+          child: const Text('Lewati'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRatingDoneView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.favorite_rounded,
+                color: AppColors.danger, size: 64),
+            const SizedBox(height: 16),
+            const Text(
+              'Terima kasih!',
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Ratingmu membantu mitra berkembang.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.slate600),
+            ),
+            const SizedBox(height: 32),
+            ElevatedButton(
+              onPressed: () => context.go('/home'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyDark,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 32, vertical: 14),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Kembali ke Beranda',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── batal / expired ───────────────────────────────────────────────────────
+
+  Widget _buildBatalView(BiddingOrder order) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cancel_rounded,
+                color: AppColors.danger, size: 64),
+            const SizedBox(height: 16),
+            Text(
+              order.status == 'expired'
+                  ? 'Order expired'
+                  : 'Order dibatalkan',
+              style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark),
+            ),
+            if (order.batalReason != null &&
+                order.batalReason!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                order.batalReason!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: AppColors.slate600, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 32),
+            ElevatedButton(
+              onPressed: () => context.go('/jastip'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyDark,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 32, vertical: 14),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Pesan lagi',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── error state ───────────────────────────────────────────────────────────
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded,
+                color: AppColors.slate400, size: 48),
+            const SizedBox(height: 16),
+            Text(
+              _error ?? 'Gagal memuat status order.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.slate600),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () {
+                setState(() {
+                  _loading = true;
+                  _error = null;
+                });
+                _loadAndSubscribe();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyDark,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Coba lagi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── ringkasan order ───────────────────────────────────────────────────────
+
+  Widget _buildOrderSummaryCard(BiddingOrder order) {
+    final items = _extractItems(order);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.shopping_bag_rounded,
+                  color: AppColors.navyDark, size: 16),
+              SizedBox(width: 8),
+              Text(
+                'Ringkasan Pesanan',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (items.isNotEmpty)
+            ...items.map((item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${item.qty}× ${item.nama}',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.navyDark),
+                        ),
+                      ),
+                      Text(
+                        _rupiahFormat(item.harga * item.qty),
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.slate600),
+                      ),
+                    ],
+                  ),
+                ))
+          else if (order.deskripsi != null && order.deskripsi!.isNotEmpty)
+            Text(
+              order.deskripsi!,
+              style: const TextStyle(
+                  fontSize: 13, color: AppColors.slate600),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          if (order.alamat.isNotEmpty) ...[
+            const Divider(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.location_on_rounded,
+                    color: AppColors.slate400, size: 14),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    order.alamat,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.slate600),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ─── Helpers ─────────────────────────────────────────────────────────────
+
+  List<_ItemVm> _extractItems(BiddingOrder order) {
+    try {
+      final rincian = order.rincian;
+      if (rincian is List) {
+        return rincian
+            .whereType<Map<String, dynamic>>()
+            .map((m) => _ItemVm(
+                  nama: (m['nama'] as String?) ??
+                      (m['name'] as String?) ??
+                      '—',
+                  harga: (m['harga'] as num?)?.toInt() ??
+                      (m['price'] as num?)?.toInt() ??
+                      0,
+                  qty: (m['qty'] as num?)?.toInt() ?? 1,
+                ))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  int? _extractProdukTotal(BiddingOrder order) {
+    final items = _extractItems(order);
+    if (items.isEmpty) return null;
+    return items.fold<int>(0, (sum, i) => sum + i.harga * i.qty);
+  }
+
+  static String _rupiahFormat(int amount) {
+    final s = amount.toString();
+    final buf = StringBuffer('Rp ');
+    final mod = s.length % 3;
+    for (int i = 0; i < s.length; i++) {
+      if (i != 0 && (i - mod) % 3 == 0) buf.write('.');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+}
+
+// ─── Reusable Widgets ─────────────────────────────────────────────────────────
+
+class _PulsingIcon extends StatefulWidget {
+  final IconData icon;
+  const _PulsingIcon({required this.icon});
+
+  @override
+  State<_PulsingIcon> createState() => _PulsingIconState();
+}
+
+class _PulsingIconState extends State<_PulsingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _scale = Tween<double>(begin: 0.85, end: 1.15).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleTransition(
+      scale: _scale,
+      child: Container(
+        width: 88,
+        height: 88,
+        decoration: BoxDecoration(
+          color: AppColors.navyDark.withValues(alpha: 0.08),
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(Icons.phone_in_talk_rounded,
+            color: AppColors.navyDark, size: 44),
+      ),
+    );
+  }
+}
+
+// PIN banner — identik dengan MatchedScreen
+class _PinBanner extends StatelessWidget {
+  final String pin;
+  const _PinBanner({required this.pin});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E2),
+        border: Border.all(color: AppColors.gold),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.vpn_key, color: AppColors.navyDark, size: 22),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'PIN KONFIRMASI',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: Color(0xFFA07700),
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Sebut ke mitra saat ketemu',
+                  style: TextStyle(
+                      fontSize: 11, color: Color(0xFF4B5680)),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            pin,
+            style: const TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              color: AppColors.navyDark,
+              letterSpacing: 4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinUnavailableNotice extends StatelessWidget {
+  const _PinUnavailableNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.slate100,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.info_outline_rounded,
+              color: AppColors.slate400, size: 18),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'PIN belum tersedia. Halaman akan otomatis diperbarui.',
+              style: TextStyle(fontSize: 12, color: AppColors.slate600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CancelButton extends StatelessWidget {
+  final bool loading;
+  final VoidCallback onTap;
+  const _CancelButton({required this.loading, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: loading ? null : onTap,
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppColors.danger),
+        foregroundColor: AppColors.danger,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: loading
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppColors.danger),
+            )
+          : const Text('Batalkan Order',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+// ─── Internal VM ─────────────────────────────────────────────────────────────
+
+class _ItemVm {
+  final String nama;
+  final int harga;
+  final int qty;
+  const _ItemVm(
+      {required this.nama, required this.harga, required this.qty});
+}
