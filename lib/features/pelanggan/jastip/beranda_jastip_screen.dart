@@ -808,9 +808,9 @@ class _ProdukTile extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.slate600,
                           height: 1.2,
                         ),
                       ),
@@ -844,49 +844,59 @@ class _PriceBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            _formatRp(produk.harga),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w500,
-              color: AppColors.slate400,
-              decoration: TextDecoration.lineThrough,
-              decorationColor: AppColors.slate400,
-              height: 1,
-            ),
-          ),
-          const SizedBox(height: 2),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Flexible(
                 child: Text(
-                  _formatRp(produk.hargaFinal),
+                  _formatRp(produk.harga),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navy,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.slate400,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: AppColors.slate400,
                     height: 1,
                   ),
                 ),
               ),
-              const SizedBox(width: 3),
-              Text(
-                '-$pct%',
-                style: const TextStyle(
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w800,
-                  // Brief minta merah #DC2626, tapi aturan "pakai AppColors,
-                  // jangan warna baru" → pakai AppColors.danger.
-                  color: AppColors.danger,
-                  height: 1,
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 1,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '-$pct%',
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    // Brief minta merah #DC2626, tapi aturan "pakai
+                    // AppColors, jangan warna baru" → pakai AppColors.danger.
+                    color: AppColors.danger,
+                    height: 1.3,
+                  ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _formatRp(produk.hargaFinal),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.navy,
+              height: 1,
+            ),
           ),
         ],
       );
@@ -896,7 +906,7 @@ class _PriceBlock extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
-        fontSize: 12,
+        fontSize: 13.5,
         fontWeight: FontWeight.w800,
         color: AppColors.navy,
         height: 1,
