@@ -28,9 +28,12 @@ import '../features/pelanggan/order/matched_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
+final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
+    navigatorKey: rootNavigatorKey,
     routes: [
       GoRoute(
         path: '/',
