@@ -10,6 +10,11 @@
 	<string>Zasha butuh akses galeri untuk pilih foto profil kamu.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Aplikasi memerlukan lokasi kamu untuk menampilkan jasa terdekat dan mempermudah pengisian alamat.</string>
+	<!-- Google Maps SDK API key — nilai asli diisi via ios/Flutter/Secrets.xcconfig
+	     (copy dari Secrets.xcconfig.example, sudah gitignored). JANGAN hardcode
+	     key di sini langsung. -->
+	<key>GoogleMapsApiKey</key>
+	<string>$(GOOGLE_MAPS_API_KEY)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

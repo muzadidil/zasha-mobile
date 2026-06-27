@@ -12,6 +12,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 import 'package:vibration/vibration.dart';
 import '../../../core/config/app_config.dart';
@@ -20,12 +21,12 @@ import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/alamat_repository.dart';
-import '../akun/pages/map_picker_screen.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
 import 'domain/bidding_order.dart';
 import 'domain/order_offer.dart';
+import 'google_pickup_map_picker_screen.dart';
 import 'matched_screen.dart';
 
 class _TabelRow {
@@ -1481,16 +1482,18 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   }
 
   // â”€â”€ Pickup (jastip) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  /// Buka layar MapPickerScreen (sama persis dgn picker di alamat akun).
-  /// Pelanggan bisa search autocomplete ATAU geser peta untuk pin manual.
-  /// Result: alamat (reverse geocoded / formatted) + lat/lng.
+  /// Buka layar GooglePickupMapPickerScreen (Google Maps — khusus pickup
+  /// jastip, terpisah dari MapPickerScreen OSM yang dipakai "Alamat
+  /// Tersimpan"). Pelanggan bisa search autocomplete ATAU geser peta untuk
+  /// pin manual. Result: alamat (reverse geocoded / formatted) + lat/lng.
   Future<void> _pickPickupLocation() async {
     final initial = (_pickupLat != null && _pickupLng != null)
-        ? LatLng(_pickupLat!, _pickupLng!)
+        ? gmaps.LatLng(_pickupLat!, _pickupLng!)
         : null;
-    final result = await Navigator.of(context).push<MapPickerResult>(
+    final result =
+        await Navigator.of(context).push<GooglePickupMapPickerResult>(
       MaterialPageRoute(
-        builder: (_) => MapPickerScreen(initial: initial),
+        builder: (_) => GooglePickupMapPickerScreen(initial: initial),
       ),
     );
     if (result == null || !mounted) return;

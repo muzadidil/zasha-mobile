@@ -124,16 +124,15 @@ class PusherService {
       // Pola canonical dari SDK example: subscribeIfNotUnsubscribed() akan
       // re-trigger auth POST + send pusher:subscribe lagi (private_channel.dart
       // override subscribe()).
+      //
+      // Sengaja DISERIALKAN (bukan loop sinkron fire-all-at-once): tiap
+      // re-subscribe trigger POST /broadcasting/auth baru. Kalau ada banyak
+      // channel cache (mis. tracking order + chat dibuka bersamaan) dan socket
+      // reconnect, loop sinkron bikin semua auth POST nembak nyaris bersamaan
+      // → backend rate-limit ("too many attempts" / 429). Delay kecil antar
+      // channel meratakan beban request tanpa bikin reconnect kerasa lambat.
       _reconnectSub = client.onConnectionEstablished.listen((_) {
-        for (final entry in _channels.values) {
-          try {
-            entry.channel.subscribeIfNotUnsubscribed();
-          } catch (e) {
-            if (kDebugMode) {
-              debugPrint('[PusherService] re-subscribe failed: $e');
-            }
-          }
-        }
+        unawaited(_resubscribeAllSerially());
       });
 
       await client.connect();
@@ -318,6 +317,35 @@ class PusherService {
   }
 
   // ── Internal ──────────────────────────────────────────────────────────
+
+  /// Re-subscribe semua channel cache satu per satu (bukan concurrent) saat
+  /// socket reconnect, dengan jeda kecil antar channel supaya POST
+  /// /broadcasting/auth tidak membanjiri backend bersamaan. Channel >10
+  /// diproses per-batch (5 channel/batch) dengan jeda lebih panjang antar
+  /// batch, supaya total waktu re-subscribe tidak terlalu lama kalau cache
+  /// channel banyak.
+  static const _resubscribeDelay = Duration(milliseconds: 200);
+  static const _resubscribeBatchSize = 5;
+  static const _resubscribeBatchDelay = Duration(milliseconds: 400);
+
+  Future<void> _resubscribeAllSerially() async {
+    final entries = _channels.values.toList(growable: false);
+    for (var i = 0; i < entries.length; i++) {
+      try {
+        entries[i].channel.subscribeIfNotUnsubscribed();
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[PusherService] re-subscribe failed: $e');
+        }
+      }
+      final isLast = i == entries.length - 1;
+      if (isLast) break;
+      final isBatchBoundary = (i + 1) % _resubscribeBatchSize == 0;
+      await Future.delayed(
+        isBatchBoundary ? _resubscribeBatchDelay : _resubscribeDelay,
+      );
+    }
+  }
 
   String _channelName(String uuid) => 'private-order.$uuid';
 

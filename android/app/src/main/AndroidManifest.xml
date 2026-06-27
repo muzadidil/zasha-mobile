@@ -4,10 +4,21 @@
     <!-- geolocator: lokasi pelanggan saat post order ("Lokasi saat ini") -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Wajib Android 13+ (API 33) — tanpa ini, notifikasi FCM/local TIDAK
+         PERNAH muncul di device meski runtime permission diminta. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="zasha.online"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
+        <!-- Google Maps SDK API key — nilai asli diisi via
+             android/local.properties (MAPS_API_KEY=...), di-inject lewat
+             manifestPlaceholders di android/app/build.gradle.kts. JANGAN
+             hardcode key di sini. -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${mapsApiKey}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

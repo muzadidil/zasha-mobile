@@ -14,6 +14,17 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+// Google Maps API key — dibaca dari android/local.properties (sudah
+// gitignored, lihat android/.gitignore). JANGAN hardcode key di
+// AndroidManifest.xml. Isi MAPS_API_KEY=<key-asli-kamu> di
+// android/local.properties (buat manual kalau belum ada filenya).
+val localProperties = Properties()
+val localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localProperties.load(FileInputStream(localPropertiesFile))
+}
+val mapsApiKey = localProperties.getProperty("MAPS_API_KEY") ?: ""
+
 android {
     namespace = "online.zasha.zasha_mobile"
     compileSdk = flutter.compileSdkVersion
@@ -35,6 +46,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["mapsApiKey"] = mapsApiKey
     }
 
     signingConfigs {
