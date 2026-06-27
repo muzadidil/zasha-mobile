@@ -20,7 +20,6 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
-import '../akun/data/alamat_repository.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
 import 'data/bidding_repository.dart';
@@ -85,7 +84,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   final List<_TabelRow> _tabelRows = <_TabelRow>[];
 
   int _budget = _budgetFloor;
-  String _alamatMode = 'saved'; // 'saved' | 'gps'
+  // Alamat tujuan SELALU dari GPS realtime â€” pilihan "alamat tersimpan"
+  // disembunyikan dari UI (data tetap dikirim ke backend dengan struktur
+  // sama, cuma sumbernya dikunci ke GPS, lihat _resolveLatLng()).
   final String _metodeBayar = 'cash';
   bool _submitting = false;
 
@@ -108,60 +109,22 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   // â”€â”€ Map header display state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Cuma untuk visual context â€” TIDAK mengubah _resolveLatLng() yang
-  // dipanggil di submit path. Map track koord yang sama yang bakal
-  // dikirim ke backend (default Gresik kalau saved, GPS kalau gps).
+  // dipanggil di submit path. Map track koord GPS yang sama yang bakal
+  // dikirim ke backend.
   final MapController _mapController = MapController();
   double? _displayLat;
   double? _displayLng;
   bool _resolvingDisplay = false;
-  // Counter buat invalidate response stale kalau user toggle cepet.
+  // Counter buat invalidate response stale.
   int _displayTicket = 0;
 
   int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
 
-  // Fallback koordinat Gresik â€” DIPAKAI HANYA untuk mode 'gps' saat
-  // permission denied / timeout. Untuk mode 'saved', tidak ada fallback â€”
-  // wajib pakai koord dari alamat tersimpan (lihat _savedAlamatCoord).
+  // Fallback koordinat Gresik â€” dipakai saat permission GPS denied / timeout.
   static const double _defaultLat = -7.1556;
   static const double _defaultLng = 112.6531;
 
   int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
-
-  /// Alamat default pelanggan dari API (bukan in-memory legacy). Null kalau
-  /// pelanggan belum punya alamat tersimpan atau provider belum loaded.
-  /// Pakai `ref.watch` supaya UI rebuild kalau user nambah/hapus alamat
-  /// dari layar Profil â†’ balik ke form.
-  AlamatPelanggan? get _savedAlamatDefault {
-    final list = ref.watch(alamatsProvider).value?.alamats ?? const [];
-    if (list.isEmpty) return null;
-    return list.firstWhere(
-      (a) => a.isDefault,
-      orElse: () => list.first,
-    );
-  }
-
-  /// Koord dari alamat default. Null kalau:
-  /// - belum ada alamat tersimpan, ATAU
-  /// - ada alamat tapi lokasi_lat/lng-nya null (alamat lama sebelum map
-  ///   picker â€” pelanggan harus edit ulang via Profil).
-  ({double lat, double lng})? get _savedAlamatCoord {
-    final a = _savedAlamatDefault;
-    if (a == null) return null;
-    final lat = a.lokasiLat;
-    final lng = a.lokasiLng;
-    if (lat == null || lng == null) return null;
-    return (lat: lat, lng: lng);
-  }
-
-  /// True kalau mode 'saved' tapi gak ada coord valid â†’ submit harus
-  /// di-block. Untuk mode 'gps' selalu true (GPS path punya fallback
-  /// sendiri).
-  bool get _savedAlamatMissingCoord =>
-      _alamatMode == 'saved' && _savedAlamatCoord == null;
-
-  String get _savedAlamatLabel => _savedAlamatDefault?.label ?? 'Belum ada';
-  String get _savedAlamatDetail =>
-      _savedAlamatDefault?.alamat ?? 'Tambahkan alamat dulu di menu Profil';
 
   @override
   void initState() {
@@ -178,8 +141,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   /// Resolve koord untuk visual map header. Pakai _resolveLatLng() yang
   /// SAMA dengan submit path â€” single source of truth. Ticket counter
-  /// invalidate response yang udah stale (mis. user toggle cepet dari
-  /// GPS â†’ saved sebelum GPS selesai).
+  /// invalidate response yang udah stale.
   Future<void> _refreshDisplayCoord() async {
     final ticket = ++_displayTicket;
     setState(() => _resolvingDisplay = true);
@@ -187,8 +149,8 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       final c = await _resolveLatLng();
       if (!mounted || ticket != _displayTicket) return;
       if (c == null) {
-        // mode 'saved' tapi gak ada alamat tersimpan valid â†’ map empty
-        // state. Submit di-block lewat _isFormValid.
+        // Defensif â€” _resolveLatLng() saat ini selalu return non-null
+        // (GPS atau fallback Gresik), tapi tetap di-handle.
         setState(() {
           _displayLat = null;
           _displayLng = null;
@@ -209,13 +171,6 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       if (!mounted || ticket != _displayTicket) return;
       setState(() => _resolvingDisplay = false);
     }
-  }
-
-  /// Wrapper buat toggle alamat â€” pertahankan setState mode + trigger
-  /// refresh map. Toggle behavior asli (switch mode) gak berubah.
-  void _onAlamatModeChanged(String mode) {
-    setState(() => _alamatMode = mode);
-    _refreshDisplayCoord();
   }
 
   // Resolve kategori awal dari list API. Cocokkan dengan initialKategoriId
@@ -261,9 +216,6 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   bool get _isFormValid {
     if (_selectedCategory == null) return false;
     if (_budget < _budgetMin) return false;
-    // Saat mode 'saved', alamat tersimpan WAJIB punya lat/lng. Tidak ada
-    // fallback Gresik â€” backend harus dapat koord beneran.
-    if (_savedAlamatMissingCoord) return false;
     // Jastip: kategori dgn butuh_alamat_pickup=true â†’ pickup wajib di-set.
     if ((_selectedCategory?.butuhAlamatPickup ?? false)) {
       if (_pickupLat == null || _pickupLng == null) return false;
@@ -271,9 +223,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     return true;
   }
 
-  String get _alamatLabel => _alamatMode == 'gps'
-      ? 'Lokasi saat ini (GPS)'
-      : '$_savedAlamatLabel â€” $_savedAlamatDetail';
+  String get _alamatLabel => 'Lokasi saat ini (GPS)';
 
   void _onPlus() {
     if (_budget < _budgetMax) {
@@ -336,17 +286,10 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     }
   }
 
-  /// Single source of truth untuk koord submit + display.
-  ///
-  /// - mode 'saved' â†’ koord dari alamat default pelanggan. Null kalau
-  ///   belum ada alamat tersimpan / lat/lng-nya null (TIDAK fallback ke
-  ///   Gresik â€” submit harus di-block lewat `_isFormValid`).
-  /// - mode 'gps'   â†’ posisi GPS sekarang. Fallback ke Gresik default
-  ///   kalau permission denied / timeout (perilaku lama dipertahankan).
+  /// Single source of truth untuk koord submit + display â€” selalu GPS
+  /// realtime. Fallback ke Gresik default kalau permission denied / timeout
+  /// (perilaku lama dipertahankan).
   Future<({double lat, double lng})?> _resolveLatLng() async {
-    if (_alamatMode != 'gps') {
-      return _savedAlamatCoord;
-    }
     try {
       var perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
@@ -395,19 +338,14 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     try {
       final coord = await _resolveLatLng();
       if (coord == null) {
-        // Defensive â€” _isFormValid harusnya udah block submit, tapi kalau
-        // race (mis. alamat dihapus dari layar lain) tetap di-handle.
+        // Defensive â€” _resolveLatLng() saat ini selalu return non-null
+        // (GPS atau fallback Gresik), tapi tetap di-handle kalau berubah.
         if (!mounted) return;
         setState(() => _submitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Tambahkan alamat di Profil dulu'),
+          const SnackBar(
+            content: Text('Gagal mendapatkan lokasi. Coba lagi.'),
             backgroundColor: AppColors.danger,
-            action: SnackBarAction(
-              label: 'Ke Profil',
-              textColor: Colors.white,
-              onPressed: () => context.push('/akun/alamat'),
-            ),
           ),
         );
         return;
@@ -725,7 +663,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                         size: 36, color: AppColors.slate600),
                     SizedBox(height: 8),
                     Text(
-                      'Pilih alamat di Profil dulu â†“',
+                      'Mendeteksi lokasi GPSâ€¦',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
@@ -821,8 +759,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   }
 
   // â”€â”€ Card: Alamat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // Selalu GPS realtime â€” toggle "alamat tersimpan" disembunyikan dari UI.
+  // Tampilan cuma info read-only, tanpa aksi pilih apapun.
   Widget _buildAlamatCard() {
-    final showWarning = _savedAlamatMissingCoord;
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -837,140 +776,45 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _alamatOption(
-                  selected: _alamatMode == 'saved',
-                  icon: Icons.location_on_outlined,
-                  title: 'Alamat tersimpan',
-                  subtitle: _savedAlamatLabel,
-                  onTap: () => _onAlamatModeChanged('saved'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _alamatOption(
-                  selected: _alamatMode == 'gps',
-                  icon: Icons.gps_fixed,
-                  title: 'Lokasi saat ini',
-                  subtitle: 'GPS aktif',
-                  onTap: () => _onAlamatModeChanged('gps'),
-                ),
-              ),
-            ],
-          ),
-          if (showWarning) ...[
-            const SizedBox(height: 10),
-            _buildAlamatWarning(),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// Inline warning saat saved-mode tapi gak ada alamat tersimpan dgn
-  /// koord valid. Submit auto-disabled lewat _isFormValid; warning ini
-  /// kasih CTA ke layar Profil supaya user tau cara fix-nya.
-  Widget _buildAlamatWarning() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.danger.withValues(alpha: 0.08),
-        border: Border.all(color: AppColors.danger.withValues(alpha: 0.3)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.error_outline,
-              color: AppColors.danger, size: 18),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              'Tambahkan alamat dulu di Profil â€” pilih lokasi di peta.',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.danger,
-                fontWeight: FontWeight.w700,
-              ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.navy,
+              border: Border.all(color: AppColors.navy, width: 1.5),
+              borderRadius: BorderRadius.circular(14),
             ),
-          ),
-          const SizedBox(width: 6),
-          GestureDetector(
-            onTap: () => context.push('/akun/alamat'),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.danger,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                'Ke Profil',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+            child: Row(
+              children: [
+                const Icon(Icons.gps_fixed, size: 20, color: AppColors.gold),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Text(
+                        'Lokasi saat ini',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'GPS aktif',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xBFFFFFFF),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _alamatOption({
-    required bool selected,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.navy : Colors.white,
-          border: Border.all(
-            color: selected ? AppColors.navy : AppColors.slate200,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: selected ? AppColors.gold : AppColors.navy,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : const Color(0xFF1A2240),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                color: selected
-                    ? Colors.white.withValues(alpha: 0.75)
-                    : const Color(0xFF8892B0),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

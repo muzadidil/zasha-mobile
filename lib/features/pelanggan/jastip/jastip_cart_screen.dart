@@ -8,8 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../theme/colors.dart';
-import '../akun/data/alamat_repository.dart';
-import '../akun/widgets/alamat_picker_card.dart';
+import '../akun/widgets/alamat_picker_card.dart' show AlamatMode, AlamatPickerResult;
 import 'data/jastip_repository.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_cart_notifier.dart';
@@ -41,42 +40,36 @@ class JastipCartScreen extends ConsumerStatefulWidget {
 }
 
 class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
-  // Mode alamat ('saved' / 'gps') — sama pattern dgn form_order_screen.
-  // Default 'saved' — kebanyakan user punya alamat tersimpan default; GPS
-  // mode kalau user lagi keluar rumah / mau dianter ke lokasi sekarang.
-  AlamatMode _alamatMode = AlamatMode.saved;
+  // Alamat tujuan SELALU dari GPS realtime — picker UI saved/gps
+  // disembunyikan (lihat AlamatPickerResult.from di bawah; data yang
+  // dikirim ke backend tetap lat/lng/alamat text, cuma sumbernya GPS).
+  static const AlamatMode _alamatMode = AlamatMode.gps;
   final TextEditingController _catatanCtrl = TextEditingController();
 
   /// True selama POST create order in-flight. UI: tombol disable + spinner
   /// + alamat picker non-interactive (cegah ganti mode mid-submit).
   bool _submitting = false;
 
-  /// State ongkir saat ini. Recompute tiap mode alamat ganti / alamat data
-  /// berubah (lihat ref.listen di build). Awal `.empty()` — recompute
-  /// post-frame supaya alamat picker provider sempat resolve.
+  /// State ongkir saat ini. Recompute saat cart/toko berubah (lihat
+  /// ref.listen di build). Awal `.empty()` — recompute post-frame.
   _OngkirEstimasi _ongkir = const _OngkirEstimasi.empty();
 
-  /// Counter buat invalidate hasil compute stale. User toggle saved→gps
-  /// cepat, GPS path async — kalau gak ada ticket guard, hasil saved bisa
-  /// ke-override hasil gps lama yang baru selesai (atau sebaliknya).
+  /// Counter buat invalidate hasil compute stale (GPS path async, recompute
+  /// baru bisa selesai lebih cepat dari yang lama).
   int _ongkirTicket = 0;
 
   @override
   void initState() {
     super.initState();
-    // Post-frame: ref.read di initState OK, tapi alamatsProvider mungkin
-    // belum resolved → mode 'saved' tampil unavailable sementara. ref.listen
-    // di build handle update kalau data datang belakangan.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _recomputeOngkir();
     });
   }
 
-  /// Recompute ongkir berdasarkan mode alamat + koord toko + tarif.
+  /// Recompute ongkir berdasarkan koord GPS pelanggan + toko + tarif.
   /// Steps:
   ///   1. Cek `cart.tokoAktif?.bisaHitungOngkir` — kalau false, `.unavailable()`
-  ///   2. Resolve koord pelanggan via AlamatPickerResult.resolveCoord
-  ///      (saved instan dari coord; gps async via Geolocator)
+  ///   2. Resolve koord GPS pelanggan via AlamatPickerResult.resolveCoord
   ///   3. Haversine(toko → pelanggan) × tarifPerKm, min Rp 10.000
   ///   4. Ticket guard — hasil ke-discard kalau ada recompute baru lebih
   ///      cepat selesai
@@ -97,13 +90,6 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
     setState(() => _ongkir = const _OngkirEstimasi.computing());
     try {
       final picker = AlamatPickerResult.from(ref, _alamatMode);
-      // Saved tanpa koord → unavailable (warning sudah tampil di picker
-      // card). Submit harusnya juga di-block lewat _canSubmit.
-      if (picker.isMissingCoordForSaved) {
-        if (!mounted || ticket != _ongkirTicket) return;
-        setState(() => _ongkir = const _OngkirEstimasi.unavailable());
-        return;
-      }
       final coord = await picker.resolveCoord();
       if (!mounted || ticket != _ongkirTicket) return;
       final jarakKm = _haversineKm(
@@ -118,41 +104,30 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
     }
   }
 
-  void _onAlamatModeChanged(AlamatMode m) {
-    setState(() => _alamatMode = m);
-    _recomputeOngkir();
-  }
-
   @override
   void dispose() {
     _catatanCtrl.dispose();
     super.dispose();
   }
 
-  /// Submit syarat:
-  ///   - Mode saved → harus ada alamat default dgn koord valid
-  ///   - Mode gps  → selalu OK (GPS path punya fallback Gresik)
-  ///   - Tidak sedang submit
-  /// Cek pakai `AlamatPickerResult.isMissingCoordForSaved` (sama logic dgn
-  /// `_savedAlamatMissingCoord` di form_order_screen).
+  /// Submit syarat: alamat tujuan selalu GPS (fallback Gresik kalau
+  /// permission denied/timeout, lihat `resolveCoord()`), jadi cuma perlu
+  /// cek tidak sedang submit.
   bool _canSubmit() {
-    if (_submitting) return false;
-    final r = AlamatPickerResult.from(ref, _alamatMode);
-    return !r.isMissingCoordForSaved;
+    return !_submitting;
   }
 
   Future<void> _submit() async {
     final cart = ref.read(jastipCartProvider);
     if (cart.isEmpty || cart.tokoAktif == null) return;
     final picker = AlamatPickerResult.from(ref, _alamatMode);
-    if (picker.isMissingCoordForSaved) return; // defensive
 
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
     setState(() => _submitting = true);
     try {
-      // Resolve koord (saved → savedCoord langsung; gps → Geolocator dgn
-      // fallback Gresik). Async — bisa makan beberapa detik di GPS path.
+      // Resolve koord GPS (fallback Gresik kalau permission denied/timeout).
+      // Async — bisa makan beberapa detik.
       final coord = await picker.resolveCoord();
       if (!mounted) return;
 
@@ -232,13 +207,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
     final cart = ref.watch(jastipCartProvider);
     final notifier = ref.read(jastipCartProvider.notifier);
 
-    // Recompute ongkir saat user tambah/hapus/edit alamat tersimpan di
-    // layar Profil dan balik ke sini — alamatsProvider data refresh,
-    // saved coord mungkin baru tersedia / berubah.
-    ref.listen(alamatsProvider, (_, _) {
-      if (mounted) _recomputeOngkir();
-    });
-    // Recompute juga saat cart berubah (mis. user ganti toko via dialog
+    // Recompute ongkir saat cart berubah (mis. user ganti toko via dialog
     // dari beranda — toko coord ganti, ongkir lama gak relevan).
     ref.listen<JastipCartState>(jastipCartProvider, (prev, next) {
       if (prev?.tokoAktif?.id != next.tokoAktif?.id) {
@@ -284,8 +253,6 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
           ? const _EmptyCart()
           : _CartContent(
               cart: cart,
-              alamatMode: _alamatMode,
-              onAlamatModeChanged: _onAlamatModeChanged,
               catatanCtrl: _catatanCtrl,
               ongkir: _ongkir,
             ),
@@ -306,15 +273,11 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
 
 class _CartContent extends ConsumerWidget {
   final JastipCartState cart;
-  final AlamatMode alamatMode;
-  final ValueChanged<AlamatMode> onAlamatModeChanged;
   final TextEditingController catatanCtrl;
   final _OngkirEstimasi ongkir;
 
   const _CartContent({
     required this.cart,
-    required this.alamatMode,
-    required this.onAlamatModeChanged,
     required this.catatanCtrl,
     required this.ongkir,
   });
@@ -331,16 +294,6 @@ class _CartContent extends ConsumerWidget {
           _CartItemTile(item: item),
           const SizedBox(height: 10),
         ],
-        const SizedBox(height: 8),
-
-        // ── Section checkout (inline, di bawah list produk) ──────────
-        // Pakai shared AlamatPickerCard (sama dgn form_order_screen) —
-        // pilihan saved/gps + warning kalau saved tapi koord missing.
-        AlamatPickerCard(
-          mode: alamatMode,
-          onModeChanged: onAlamatModeChanged,
-        ),
-
         const SizedBox(height: 18),
         const _SectionLabel('Catatan untuk Penjual (opsional)'),
         const SizedBox(height: 8),
