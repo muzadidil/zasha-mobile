@@ -210,14 +210,14 @@ class FcmService {
   /// Navigasi berdasarkan `data.type` saat notif di-tap.
   ///
   /// Route untuk:
-  ///   - `chat` → /order/{orderId}/chat (Detail order + chat)
+  ///   - `chat` → /orders/{orderId}/chat (Detail order + chat)
   void _routeByType(Map<String, dynamic> data) {
     final type = data['type']?.toString();
     if (type == 'chat') {
       final orderId = data['order_id'];
       if (orderId != null) {
         final orderIdStr = orderId.toString();
-        _navigate('/order/$orderIdStr/chat');
+        _navigate('/orders/$orderIdStr/chat');
       }
     }
   }
