@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
@@ -557,6 +558,14 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── berjalan ──────────────────────────────────────────────────────────────
 
   Widget _buildBerjalanView(BiddingOrder order) {
+    // PIN tetap WAJIB tampil di status berjalan — mitra baru minta PIN ke
+    // pelanggan saat serah barang DI status ini (sesuai flow jastip:
+    // sepakat → [Proses Belanja] → berjalan → [mitra minta PIN] → selesai).
+    // Backend OrderApiController::buildOrderPayload() sudah include field
+    // `pin` untuk status sepakat DAN berjalan — lihat perubahan terkait.
+    final pin = order.pin;
+    final hasPinData = pin != null && pin.isNotEmpty;
+
     return RefreshIndicator(
       onRefresh: _fetchStatus,
       child: ListView(
@@ -591,7 +600,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: AppColors.slate400),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
+          if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
+          const SizedBox(height: 16),
+          _KontakMitraButtons(order: order),
+          const SizedBox(height: 16),
           _buildOrderSummaryCard(order),
         ],
       ),
@@ -640,6 +653,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           ),
           const SizedBox(height: 24),
           if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
+          const SizedBox(height: 16),
+          _KontakMitraButtons(order: order),
           const SizedBox(height: 16),
           _buildOrderSummaryCard(order),
         ],
@@ -1069,6 +1084,85 @@ class _PulsingIconState extends State<_PulsingIcon>
         child: const Icon(Icons.phone_in_talk_rounded,
             color: AppColors.navyDark, size: 44),
       ),
+    );
+  }
+}
+
+// Tombol Chat & Telepon ke mitra — pola SAMA dengan MatchedScreen
+// (matched_screen.dart baris 568-623), di-extract jadi widget reusable
+// supaya bisa dipakai di _buildSepakatView DAN _buildBerjalanView tanpa
+// duplikasi. Data (order.zasha.hp, order.id) sudah tersedia di response
+// API jastip — TIDAK perlu perubahan backend.
+class _KontakMitraButtons extends StatelessWidget {
+  final BiddingOrder order;
+  const _KontakMitraButtons({required this.order});
+
+  Future<void> _telepon(BuildContext context) async {
+    final hp = order.zasha?.hp;
+    if (hp == null || hp.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Nomor mitra belum tersedia.'),
+      ));
+      return;
+    }
+    final uri = Uri.parse('tel:$hp');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Tidak bisa membuka aplikasi telepon.'),
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            // Chat in-app (Pusher cloud, terpisah dari Reverb). order.id
+            // wajib > 0; kalau 0 (backend tidak kirim) tombol disable.
+            onPressed: order.id > 0
+                ? () => context.push(
+                      '/orders/${order.id}/chat',
+                      extra: {
+                        'mitraNama': order.zasha?.nama,
+                        'kota': order.zasha?.kotaSnippet,
+                        'jarakKm': order.zasha?.jarakKm,
+                      },
+                    )
+                : null,
+            icon: const Icon(Icons.forum_outlined, size: 16),
+            label: const Text('Chat'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.navy,
+              backgroundColor: AppColors.bgWash,
+              side: const BorderSide(color: AppColors.slate200),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ElevatedButton.icon(
+            onPressed: () => _telepon(context),
+            icon: const Icon(Icons.call, size: 16),
+            label: const Text('Telepon'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navy,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
