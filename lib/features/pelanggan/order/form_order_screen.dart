@@ -15,7 +15,6 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 import 'package:vibration/vibration.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -468,8 +467,6 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                       child: Column(
                         children: [
                           _buildKategoriCard(cat, list),
-                          const SizedBox(height: 14),
-                          _buildAlamatCard(),
                           if (cat.butuhAlamatPickup) ...[
                             const SizedBox(height: 14),
                             _buildPickupCard(),
@@ -758,68 +755,10 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Card: Alamat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Selalu GPS realtime â€” toggle "alamat tersimpan" disembunyikan dari UI.
-  // Tampilan cuma info read-only, tanpa aksi pilih apapun.
-  Widget _buildAlamatCard() {
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'ALAMAT TUJUAN',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF8892B0),
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.navy,
-              border: Border.all(color: AppColors.navy, width: 1.5),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.gps_fixed, size: 20, color: AppColors.gold),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Text(
-                        'Lokasi saat ini',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'GPS aktif',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Color(0xBFFFFFFF),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // Card alamat tujuan dihapus dari tampilan â€” alamat tujuan tetap GPS
+  // realtime (lihat _resolveLatLng()), tidak ditampilkan ke user sama
+  // sekali.
 
-  // â”€â”€ Card: Budget (besar, ala inDrive) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   Widget _buildBudgetCard() {
     final atMin = _budget <= _budgetMin;
     return Container(
@@ -1737,7 +1676,7 @@ class _BiddingScreen extends ConsumerStatefulWidget {
 }
 
 class _BiddingScreenState extends ConsumerState<_BiddingScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _palette = <Color>[
     Color(0xFF1F8A5B),
     Color(0xFFD45D9C),
@@ -1752,8 +1691,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   late int _currentBid = widget.initialOrder.hargaAjuan;
   bool _matched = false;
   OrderOffer? _matchedApiOffer;
-  Timer? _pollTimer;
   Timer? _countdownTimer;
+  bool _appInForeground = true;
 
   // Pusher realtime â€” subscribe channel `private-order.{uuid}`.
   // Listener handle TawaranMasuk (refresh offers) + OrderSepakat (auto matched
@@ -1800,15 +1739,11 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Refresh SEKALI saat layar dibuka. Update selanjutnya andalkan event
+    // Reverb (TawaranMasuk/OrderSepakat/OrderStatusChanged via
+    // _onRealtimeEvent) — TIDAK ada loop polling lagi.
     _poll();
-    // Polling interval adaptif (lihat AppConfig.pollingFallbackInterval):
-    //   - Pusher configured â†’ 15s (reconciliation only)
-    //   - Pusher NOT configured â†’ 5s (perilaku lama, biar 60s bidding window
-    //     tetep nge-cover semua offer)
-    _pollTimer = Timer.periodic(
-      AppConfig.pollingFallbackInterval,
-      (_) => _poll(),
-    );
     _initRealtime();
     // Ticker terpisah 1 detik buat refresh label countdown + cek expiry.
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1859,7 +1794,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _zoomOutTimer?.cancel();
     _zoomAnimController?.removeListener(_onZoomAnimTick);
@@ -1871,6 +1806,16 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     // di-unsubscribe saat ref-count = 0.
     PusherService.instance.unsubscribeOrder(_order.uuid);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Refresh SEKALI saat app kembali ke foreground — bukan loop.
+    final inForeground = state == AppLifecycleState.resumed;
+    if (_appInForeground != inForeground) {
+      _appInForeground = inForeground;
+      if (inForeground) _poll();
+    }
   }
 
   Future<void> _initRealtime() async {
@@ -2004,7 +1949,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   Future<void> _triggerTimeout() async {
     if (_cancellingForTimeout) return;
     _cancellingForTimeout = true;
-    _pollTimer?.cancel();
     _countdownTimer?.cancel();
     var cancelOk = true;
     try {
@@ -2054,11 +1998,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         _order = res.order;
         _apiOffers = res.offers;
       });
-      // Polling LANJUT selama order masih biddable (mencari/nego).
-      // Stop saat status sudah pindah ke sepakat/berjalan/selesai/batal/expired.
+      // Status sudah pindah ke sepakat/berjalan/selesai/batal/expired →
+      // stop countdown ticker (gak ada lagi yang ditunggu).
       // Bidding orders TIDAK pakai status 'pending' â€” itu legacy FCFS.
       if (!res.order.isBiddable) {
-        _pollTimer?.cancel();
         _countdownTimer?.cancel();
         // Backend bisa pindahin status ke sepakat tanpa accept dari sisi kita
         // (mis. flow lain). Tetap render matched screen kalau zasha sudah ada.
@@ -2067,7 +2010,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         }
       }
     } catch (_) {
-      // Telan error transient supaya polling lanjut di iterasi berikutnya.
+      // Telan error transient — event/refresh berikutnya yang akan retry.
     } finally {
       _polling = false;
     }
@@ -2132,7 +2075,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
           .read(biddingRepositoryProvider)
           .acceptOffer(_order.uuid, o.id);
       if (!mounted) return;
-      _pollTimer?.cancel();
       _countdownTimer?.cancel();
       setState(() {
         _order = updated;
@@ -2163,7 +2105,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   Future<void> _onCancel() async {
-    _pollTimer?.cancel();
     _countdownTimer?.cancel();
     try {
       await ref

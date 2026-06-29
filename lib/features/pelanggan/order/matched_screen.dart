@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -46,9 +45,9 @@ import 'domain/bidding_order.dart';
 ///      child (BUKAN Navigator.push) supaya didUpdateWidget bisa nge-feed
 ///      perubahan dari parent state.
 ///   2. Riwayat path: push via GoRouter `/orders/matched` route. Parent
-///      tidak rebuild dgn order baru, tapi `_initRealtime()` +
-///      `Timer.periodic(_poll)` jadi sumber update — sama mekanik dgn
-///      versi post flow yang stand-alone setelah matched.
+///      tidak rebuild dgn order baru, tapi `_initRealtime()` (event Pusher)
+///      + refresh on-open/on-resume jadi sumber update — TIDAK ADA polling
+///      loop lagi (lihat initState/didChangeAppLifecycleState).
 class MatchedScreen extends ConsumerStatefulWidget {
   final BiddingOrder order;
 
@@ -111,9 +110,10 @@ class _MatchedMitraVm {
   }
 }
 
-class _MatchedScreenState extends ConsumerState<MatchedScreen> {
+class _MatchedScreenState extends ConsumerState<MatchedScreen>
+    with WidgetsBindingObserver {
   late BiddingOrder _order = widget.order;
-  Timer? _pollTimer;
+  bool _appInForeground = true;
 
   // Pusher realtime — sama channel dgn _BiddingScreen (ref-counted di service).
   // Listener handle OrderStatusChanged + OrderBerjalan (status flip) +
@@ -168,17 +168,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
   @override
   void initState() {
     super.initState();
-    // Polling fallback adaptif:
-    //   - Pusher configured → 15s (reconciliation)
-    //   - Pusher NOT configured → 5s (perilaku lama; tracking marker GPS
-    //     gak punya event push sama sekali jadi polling jadi satu-satunya
-    //     sumber → harus rapat)
-    if (!_order.isFinal) {
-      _pollTimer = Timer.periodic(
-        AppConfig.pollingFallbackInterval,
-        (_) => _poll(),
-      );
-    }
+    WidgetsBinding.instance.addObserver(this);
+    // Refresh SEKALI saat layar dibuka. Update selanjutnya andalkan event
+    // Reverb (OrderStatusChanged/OrderBerjalan/OrderSepakat/
+    // MitraLocationUpdated via _onRealtimeEvent) — TIDAK ada loop polling
+    // lagi.
+    if (!_order.isFinal) _poll();
     _initRealtime();
     // Kalau order pertama datang udah ada mitra_location (mis. user balik
     // ke screen setelah background), fit setelah frame pertama + trigger
@@ -186,6 +181,16 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
     if (_order.mitraLocation != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
       _maybeUpdateRoute();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Refresh SEKALI saat app kembali ke foreground — bukan loop.
+    final inForeground = state == AppLifecycleState.resumed;
+    if (_appInForeground != inForeground) {
+      _appInForeground = inForeground;
+      if (inForeground && !_order.isFinal) _poll();
     }
   }
 
@@ -204,7 +209,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _komentarCtrl.dispose();
     _trackingMapController.dispose();
     _rtSub?.cancel();
@@ -278,11 +283,8 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen> {
       if (res.order.mitraLocation != null) {
         _maybeUpdateRoute();
       }
-      if (res.order.isFinal) {
-        _pollTimer?.cancel();
-      }
     } catch (_) {
-      // Telan error transient — polling lanjut iterasi berikutnya.
+      // Telan error transient — event/refresh berikutnya yang akan retry.
     } finally {
       _polling = false;
     }

@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -52,7 +51,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   String? _ratingError;
 
   StreamSubscription<OrderRealtimeEvent>? _pusherSub;
-  Timer? _pollTimer;
 
   // Dio instance untuk endpoint jastip terima/tolak ongkir
   final Dio _dio = ApiClient.createDio();
@@ -72,7 +70,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     // Tanpa ini channel private-order.{uuid} + sub per-event + controller
     // bocor seumur app session. Sama pola dgn matched_screen.
     PusherService.instance.unsubscribeOrder(widget.uuid);
-    _pollTimer?.cancel();
     _komentarCtrl.dispose();
     super.dispose();
   }
@@ -87,7 +84,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   Future<void> _loadAndSubscribe() async {
     await _fetchStatus();
     _subscribeRealtime();
-    _startPollFallback();
   }
 
   Future<void> _fetchStatus() async {
@@ -104,11 +100,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         _loading = false;
         _error = null;
       });
-      if (result.order.status == 'selesai' ||
-          result.order.status == 'batal' ||
-          result.order.status == 'expired') {
-        _stopPoll();
-      }
     } on ApiException catch (e) {
       if (!mounted || reqId != _fetchSeq) return;
       setState(() {
@@ -137,7 +128,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       }
       _pusherSub = stream.listen(_onRealtimeEvent);
     } catch (_) {
-      // Pusher gagal → poll saja
+      // Pusher gagal — refresh on-resume (didChangeAppLifecycleState) tetap
+      // jadi jaring pengaman, tanpa loop polling.
     }
   }
 
@@ -147,33 +139,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       case OrderStatusChangedEvent():
         _fetchStatus();
       case OrderSepakatEvent():
-        // JANGAN stop poll di sini: PIN bisa belum ter-persist saat event
-        // sampai (race read-after-write). Poll low-freq lanjut sampai status
-        // final (selesai/batal/expired) — biar PIN telat ke-fetch otomatis,
-        // sesuai janji teks _PinUnavailableNotice ("akan otomatis diperbarui").
+        // Retry sekali setelah delay singkat — absorb race read-after-write
+        // (PIN bisa belum ter-persist saat event sampai). TIDAK ada loop
+        // polling lagi, tapi tetap penuhi janji teks _PinUnavailableNotice
+        // ("akan otomatis diperbarui") kalau fetch pertama dapat PIN null.
         _fetchStatus();
+        Future<void>.delayed(const Duration(seconds: 2), () {
+          if (mounted && _order?.pin == null) _fetchStatus();
+        });
       case OrderBerjalanEvent():
         _fetchStatus();
       default:
         break;
     }
-  }
-
-  void _startPollFallback() {
-    _pollTimer?.cancel();
-    // Interval fallback adaptif (AppConfig): 15s saat Pusher configured (cuma
-    // rekonsiliasi event yang ke-miss), 5s saat tidak. JANGAN gate ke
-    // realtimeAvailable — subscribeOrder return empty-stream (bukan throw) saat
-    // gagal & _isConnected sering masih false di tengah handshake, jadi
-    // realtime bisa drop diam-diam → fallback HARUS tetap jalan.
-    _pollTimer = Timer.periodic(AppConfig.pollingFallbackInterval, (_) {
-      if (mounted) _fetchStatus();
-    });
-  }
-
-  void _stopPoll() {
-    _pollTimer?.cancel();
-    _pollTimer = null;
   }
 
   // ─── Aksi ────────────────────────────────────────────────────────────────
