@@ -335,9 +335,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── mencari ───────────────────────────────────────────────────────────────
 
   Widget _buildMencariView(BiddingOrder order) {
-    return RefreshIndicator(
-      onRefresh: _fetchStatus,
-      child: ListView(
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Image.asset(
+            'assets/images/zasha_doodle_bg.png',
+            repeat: ImageRepeat.repeat,
+            alignment: Alignment.topLeft,
+            fit: BoxFit.none,
+          ),
+        ),
+        RefreshIndicator(
+          onRefresh: _fetchStatus,
+          child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
           _JastipTimeline(status: order.status),
@@ -365,6 +375,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           _CancelButton(loading: _cancelling, onTap: _batalkan),
         ],
       ),
+        ),
+      ],
     );
   }
 

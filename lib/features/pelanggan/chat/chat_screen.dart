@@ -177,11 +177,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(child: _buildBody(state)),
-          _buildInputBar(state),
-        ],
+      body: Container(
+        decoration: const BoxDecoration(
+          image: DecorationImage(
+            image: AssetImage('assets/images/zasha_doodle_bg.png'),
+            repeat: ImageRepeat.repeat,
+            alignment: Alignment.topLeft,
+          ),
+        ),
+        child: Column(
+          children: [
+            Expanded(child: _buildBody(state)),
+            _buildInputBar(state),
+          ],
+        ),
       ),
     );
   }
