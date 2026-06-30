@@ -7,11 +7,9 @@ import '../domain/jastip_models.dart';
 import '../state/jastip_cart_notifier.dart';
 import 'jastip_format.dart';
 
-/// Jumlah kolom grid produk — responsive sesuai lebar layar: 3 kolom di
-/// layar kecil (<360), 4 kolom standar. Dipakai grid asli & skeleton supaya
-/// bentuknya konsisten.
-int jastipGridCrossAxisCount(double screenWidth) =>
-    screenWidth < 360 ? 3 : 4;
+/// Jumlah kolom grid produk — 2 kolom tetap (semua ukuran HP). Card lebih
+/// lebar sehingga harga tidak terpotong dan gambar lebih jelas.
+int jastipGridCrossAxisCount(double screenWidth) => 2;
 
 /// Produk card (grid responsive: foto + nama + harga) — compact. Konten:
 /// foto square (overlay badge Habis + tombol add-to-cart), nama 1-baris,
@@ -255,29 +253,33 @@ class _PriceBlock extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 2),
-          Text(
-            formatRupiah(produk.hargaFinal),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.navy,
-              height: 1,
+          FittedBox(
+            alignment: Alignment.centerLeft,
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatRupiah(produk.hargaFinal),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navy,
+                height: 1,
+              ),
             ),
           ),
         ],
       );
     }
-    return Text(
-      formatRupiah(produk.harga),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        fontSize: 13.5,
-        fontWeight: FontWeight.w800,
-        color: AppColors.navy,
-        height: 1,
+    return FittedBox(
+      alignment: Alignment.centerLeft,
+      fit: BoxFit.scaleDown,
+      child: Text(
+        formatRupiah(produk.harga),
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: AppColors.navy,
+          height: 1,
+        ),
       ),
     );
   }

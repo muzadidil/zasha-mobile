@@ -191,13 +191,10 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                     crossAxisCount: cols,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 8,
-                    // Ratio kecil = card tinggi. Card perlu ruang buat foto
-                    // square + nama + 2 baris harga promo. Info section
-                    // di-Flexible (lihat JastipProdukTile) sbg backstop
-                    // overflow. 3-kolom dikasih ratio lebih besar (card
-                    // proporsional lebih landai) karena lebar sel lebih
-                    // besar dari kasus 4-kolom.
-                    childAspectRatio: cols == 3 ? 0.66 : 0.56,
+                    // 2-kolom: card cukup lebar untuk foto square + nama +
+                    // harga tanpa terpotong. Ratio 0.80 = card portrait
+                    // proporsional, tidak terlalu tinggi maupun pendek.
+                    childAspectRatio: 0.80,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
