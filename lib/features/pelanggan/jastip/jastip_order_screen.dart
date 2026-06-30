@@ -340,6 +340,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          _JastipTimeline(status: order.status),
           const SizedBox(height: 32),
           const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
           const SizedBox(height: 24),
@@ -370,103 +371,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── nego ──────────────────────────────────────────────────────────────────
 
   Widget _buildNegoView(BiddingOrder order) {
-    final ongkir = order.hargaAjuan;
-    final produkTotal = _extractProdukTotal(order);
-    final total = produkTotal != null ? produkTotal + ongkir : null;
-
     return RefreshIndicator(
       onRefresh: _fetchStatus,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _JastipTimeline(status: order.status),
           const SizedBox(height: 8),
           _buildOrderSummaryCard(order),
           const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color: AppColors.gold.withValues(alpha: 0.5)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.local_shipping_rounded,
-                        color: AppColors.gold, size: 18),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Ongkir dari toko',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Ongkos kirim',
-                        style: TextStyle(
-                            fontSize: 13, color: AppColors.slate600)),
-                    Text(
-                      _rupiahFormat(ongkir),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ],
-                ),
-                if (produkTotal != null) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Harga produk',
-                          style: TextStyle(
-                              fontSize: 13, color: AppColors.slate600)),
-                      Text(_rupiahFormat(produkTotal),
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.slate600)),
-                    ],
-                  ),
-                  const Divider(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Total',
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navyDark)),
-                      Text(
-                        _rupiahFormat(total!),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navyDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+          _buildRincianOngkirCard(
+            order,
+            ongkir: order.hargaAjuan,
+            ongkirLabel: 'Ongkos kirim',
           ),
           const SizedBox(height: 16),
           Row(
@@ -533,6 +450,102 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     );
   }
 
+  /// Kartu rincian ongkir + harga produk + total — pola sama dipakai di
+  /// nego, sepakat, dan berjalan (extract dari tampilan nego yang sudah ada).
+  Widget _buildRincianOngkirCard(
+    BiddingOrder order, {
+    required int ongkir,
+    required String ongkirLabel,
+  }) {
+    final produkTotal = _extractProdukTotal(order);
+    final total = produkTotal != null ? produkTotal + ongkir : null;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.local_shipping_rounded,
+                  color: AppColors.gold, size: 18),
+              const SizedBox(width: 8),
+              const Text(
+                'Ongkir dari toko',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(ongkirLabel,
+                  style: const TextStyle(
+                      fontSize: 13, color: AppColors.slate600)),
+              Text(
+                _rupiahFormat(ongkir),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ],
+          ),
+          if (produkTotal != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Harga produk',
+                    style: TextStyle(fontSize: 13, color: AppColors.slate600)),
+                Text(_rupiahFormat(produkTotal),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.slate600)),
+              ],
+            ),
+            const Divider(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Total',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark)),
+                Text(
+                  _rupiahFormat(total!),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ── berjalan ──────────────────────────────────────────────────────────────
 
   Widget _buildBerjalanView(BiddingOrder order) {
@@ -549,6 +562,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _JastipTimeline(status: order.status),
           const SizedBox(height: 24),
           Center(
             child: Container(
@@ -584,6 +598,12 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           _KontakMitraButtons(order: order),
           const SizedBox(height: 16),
           _buildOrderSummaryCard(order),
+          const SizedBox(height: 16),
+          _buildRincianOngkirCard(
+            order,
+            ongkir: order.hargaSepakat ?? order.hargaAjuan,
+            ongkirLabel: 'Ongkir disepakati',
+          ),
         ],
       ),
     );
@@ -600,6 +620,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _JastipTimeline(status: order.status),
           const SizedBox(height: 16),
           Center(
             child: Container(
@@ -635,6 +656,12 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           _KontakMitraButtons(order: order),
           const SizedBox(height: 16),
           _buildOrderSummaryCard(order),
+          const SizedBox(height: 16),
+          _buildRincianOngkirCard(
+            order,
+            ongkir: order.hargaSepakat ?? order.hargaAjuan,
+            ongkirLabel: 'Ongkir disepakati',
+          ),
         ],
       ),
     );
@@ -646,6 +673,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const _JastipTimeline(status: 'selesai'),
         const SizedBox(height: 16),
         Center(
           child: Container(
@@ -1016,6 +1044,114 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 }
 
 // ─── Reusable Widgets ─────────────────────────────────────────────────────────
+
+/// Timeline progress 5 tahap gaya Shopee untuk order jastip.
+/// Ditampilkan di atas konten tiap view — tidak menggantikan view apapun.
+class _JastipTimeline extends StatelessWidget {
+  final String status;
+
+  const _JastipTimeline({required this.status});
+
+  static const _stages = [
+    (label: 'Hubungi\nToko',  statuses: ['mencari']),
+    (label: 'Sepakat\nOngkir', statuses: ['nego']),
+    (label: 'Diambil',        statuses: ['sepakat']),
+    (label: 'Proses\nBelanja', statuses: ['berjalan']),
+    (label: 'Selesai',        statuses: ['selesai']),
+  ];
+
+  int get _activeIndex {
+    final order = ['mencari', 'nego', 'sepakat', 'berjalan', 'selesai'];
+    final idx = order.indexOf(status.toLowerCase());
+    return idx < 0 ? 0 : idx;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _activeIndex;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < _stages.length; i++) ...[
+            _StageNode(
+              label: _stages[i].label,
+              done: i <= active,
+              active: i == active,
+            ),
+            if (i < _stages.length - 1)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Container(
+                    height: 2,
+                    color: i < active
+                        ? AppColors.gold
+                        : AppColors.slate200,
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StageNode extends StatelessWidget {
+  final String label;
+  final bool done;
+  final bool active;
+
+  const _StageNode({
+    required this.label,
+    required this.done,
+    required this.active,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dotColor = done ? AppColors.gold : AppColors.slate200;
+    final labelColor = done ? AppColors.gold : AppColors.slate400;
+
+    return SizedBox(
+      width: 52,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done ? AppColors.gold : Colors.white,
+              border: Border.all(color: dotColor, width: 2),
+            ),
+            child: active
+                ? const Icon(Icons.circle, size: 8, color: Colors.white)
+                : done
+                    ? const Icon(Icons.check_rounded,
+                        size: 12, color: Colors.white)
+                    : null,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 9,
+              height: 1.3,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: labelColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _PulsingIcon extends StatefulWidget {
   final IconData icon;
