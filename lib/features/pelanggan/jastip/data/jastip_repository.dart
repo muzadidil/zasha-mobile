@@ -38,6 +38,21 @@ class JastipRepository {
     }
   }
 
+  /// Daftar toko jastip aktif — ringan (id, nama_toko, foto). Dipakai baris
+  /// ikon toko di beranda. Gagal → throw ApiException (caller silent-hide).
+  Future<List<JastipTokoRingkas>> tokoList() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipTokoList);
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipTokoRingkas.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat daftar toko.');
+    }
+  }
+
   /// List produk promo (flat, gak paginated). Server kirim subset highlight.
   Future<List<JastipProduk>> produkPromo() async {
     try {

@@ -116,6 +116,7 @@ class ApiEndpoints {
   //  - GET /toko/{id}                                                    → detail toko (Bagian 2 nanti)
   static const String jastipProduk = '/v1/jastip/produk';
   static const String jastipProdukPromo = '/v1/jastip/produk/promo';
+  static const String jastipTokoList = '/v1/jastip/toko';
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 

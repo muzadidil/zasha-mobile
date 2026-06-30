@@ -1,3 +1,25 @@
+/// Model ringan untuk daftar toko di baris ikon beranda.
+/// Sumber: GET /v1/jastip/toko — hanya id, nama_toko, foto.
+class JastipTokoRingkas {
+  final int id;
+  final String namaToko;
+  final String? foto;
+
+  const JastipTokoRingkas({
+    required this.id,
+    required this.namaToko,
+    this.foto,
+  });
+
+  factory JastipTokoRingkas.fromJson(Map<String, dynamic> json) {
+    return JastipTokoRingkas(
+      id: (json['id'] as num).toInt(),
+      namaToko: (json['nama_toko'] ?? '') as String,
+      foto: json['foto'] as String?,
+    );
+  }
+}
+
 /// Domain model jastip — produk yang dijual toko, dengan toko inline.
 ///
 /// Sumber: GET /v1/jastip/produk, /produk/promo, /produk/{id}.
