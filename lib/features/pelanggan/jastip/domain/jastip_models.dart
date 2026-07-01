@@ -41,6 +41,7 @@ class JastipToko {
   final double? lat;
   final double? lng;
   final int? tarifPerKm;
+  final String? deskripsi;
 
   const JastipToko({
     required this.id,
@@ -51,6 +52,7 @@ class JastipToko {
     this.lat,
     this.lng,
     this.tarifPerKm,
+    this.deskripsi,
   });
 
   factory JastipToko.fromJson(Map<String, dynamic> json) {
@@ -63,6 +65,7 @@ class JastipToko {
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt(),
+      deskripsi: _nonEmptyString(json['deskripsi']),
     );
   }
 

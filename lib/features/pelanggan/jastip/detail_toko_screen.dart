@@ -69,67 +69,98 @@ class _TokoBody extends StatelessWidget {
   final List<JastipProduk> produks;
   const _TokoBody({required this.toko, required this.produks});
 
+  // Kelompokkan produk per kategori. 'lainnya' sebagai fallback.
+  // Urutan: alfabetis dengan 'lainnya' selalu paling akhir.
+  Map<String, List<JastipProduk>> _groupByKategori(List<JastipProduk> list) {
+    final map = <String, List<JastipProduk>>{};
+    for (final p in list) {
+      final key = p.kategori.trim().isEmpty ? 'lainnya' : p.kategori;
+      (map[key] ??= []).add(p);
+    }
+    final sorted = map.keys.toList()
+      ..sort((a, b) {
+        if (a == 'lainnya') return 1;
+        if (b == 'lainnya') return -1;
+        return a.compareTo(b);
+      });
+    return {for (final k in sorted) k: map[k]!};
+  }
+
   @override
   Widget build(BuildContext context) {
+    final grouped = _groupByKategori(produks);
+
     return ListView(
       padding: EdgeInsets.zero,
       children: [
         _TokoHeroHeader(toko: toko),
         const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 4, height: 18,
-                decoration: BoxDecoration(
-                  color: AppColors.gold,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Produk Toko (${produks.length})',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.slate800,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
         if (produks.isEmpty)
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 24, 16, 24),
             child: _EmptyProduks(),
           )
         else
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate:
-                  const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.74,
-              ),
-              itemCount: produks.length,
-              itemBuilder: (_, i) => _ProdukMiniCard(
-                // Inject toko ke produk supaya cart `addItem` dapat
-                // toko reference (backend tokoDetail kasih produks tanpa
-                // nested toko karena sudah konteks parent).
-                produk: _withToko(produks[i], toko),
+          for (final entry in grouped.entries) ...[
+            // Section header — label kategori kapital
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  Container(
+                    width: 4, height: 16,
+                    decoration: BoxDecoration(
+                      color: AppColors.gold,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _capitalize(entry.key),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate800,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '(${entry.value.length})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.slate400,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+            // Grid 2-kolom per section, spacing lega
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.78,
+                ),
+                itemCount: entry.value.length,
+                itemBuilder: (_, i) => _ProdukMiniCard(
+                  produk: _withToko(entry.value[i], toko),
+                ),
+              ),
+            ),
+          ],
+        const SizedBox(height: 8),
       ],
     );
   }
+
+  static String _capitalize(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   /// Reconstruct produk dgn `toko` field di-set ke `parentToko`. Backend
   /// tokoDetail.produks gak include `toko` per item — re-attach supaya
@@ -230,6 +261,19 @@ class _TokoHeroHeader extends StatelessWidget {
               ),
             ],
           ),
+          if (toko.deskripsi != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              toko.deskripsi!,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.white70,
+                height: 1.5,
+              ),
+            ),
+          ],
           if ((toko.tarifPerKm ?? 0) > 0) ...[
             const SizedBox(height: 12),
             Container(
