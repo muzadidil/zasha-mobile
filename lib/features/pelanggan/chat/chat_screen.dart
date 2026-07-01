@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/realtime/chat_pusher_service.dart';
 import '../../../theme/colors.dart';
 import 'domain/chat_message.dart';
 import 'state/chat_notifier.dart';
@@ -187,6 +188,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
         child: Column(
           children: [
+            // ── DIAGNOSA SEMENTARA: error banner saat Offline ─────────────
+            // Hapus blok ini setelah masalah koneksi chat teridentifikasi.
+            if (!state.realtimeReady)
+              ValueListenableBuilder<String?>(
+                valueListenable: ChatPusherService.instance.lastError,
+                builder: (_, err, _) {
+                  if (err == null) return const SizedBox.shrink();
+                  return Container(
+                    width: double.infinity,
+                    color: Colors.red.shade50,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    child: Text(
+                      err,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.red,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  );
+                },
+              ),
             Expanded(child: _buildBody(state)),
             _buildInputBar(state),
           ],
