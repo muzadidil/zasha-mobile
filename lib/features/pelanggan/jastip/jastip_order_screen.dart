@@ -1064,11 +1064,12 @@ class _JastipTimeline extends StatelessWidget {
 
   const _JastipTimeline({required this.status});
 
+  // Label singkat supaya tidak terpotong di HP kecil.
   static const _stages = [
     (label: 'Hubungi\nToko',  statuses: ['mencari']),
-    (label: 'Sepakat\nOngkir', statuses: ['nego']),
+    (label: 'Nego\nOngkir',   statuses: ['nego']),
     (label: 'Diambil',        statuses: ['sepakat']),
-    (label: 'Proses\nBelanja', statuses: ['berjalan']),
+    (label: 'Diproses',       statuses: ['berjalan']),
     (label: 'Selesai',        statuses: ['selesai']),
   ];
 
@@ -1083,25 +1084,30 @@ class _JastipTimeline extends StatelessWidget {
     final active = _activeIndex;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (int i = 0; i < _stages.length; i++) ...[
             _StageNode(
               label: _stages[i].label,
-              done: i <= active,
-              active: i == active,
+              done: i < active ||
+                  (i == active && active == _stages.length - 1),
+              active: i == active && active < _stages.length - 1,
             ),
             if (i < _stages.length - 1)
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 10),
+                  // Align garis ke tengah lingkaran 26px: (26/2) - lineHeight/2 = 12
+                  padding: const EdgeInsets.only(top: 12),
                   child: Container(
                     height: 2,
-                    color: i < active
-                        ? AppColors.gold
-                        : AppColors.slate200,
+                    decoration: BoxDecoration(
+                      color: i < active
+                          ? AppColors.navy
+                          : AppColors.slate200,
+                      borderRadius: BorderRadius.circular(1),
+                    ),
                   ),
                 ),
               ),
@@ -1114,6 +1120,7 @@ class _JastipTimeline extends StatelessWidget {
 
 class _StageNode extends StatelessWidget {
   final String label;
+  // done = tahap SUDAH TERLEWATI (sebelum active). active = tahap SEDANG.
   final bool done;
   final bool active;
 
@@ -1125,38 +1132,66 @@ class _StageNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dotColor = done ? AppColors.gold : AppColors.slate200;
-    final labelColor = done ? AppColors.gold : AppColors.slate400;
-
     return SizedBox(
       width: 52,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Lingkaran utama
           Container(
-            width: 20,
-            height: 20,
+            width: 26,
+            height: 26,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: done ? AppColors.gold : Colors.white,
-              border: Border.all(color: dotColor, width: 2),
+              // Selesai: navy solid. Aktif: navy + ring gold tipis.
+              // Belum: putih + border abu.
+              color: (done || active) ? AppColors.navy : Colors.white,
+              border: active
+                  ? Border.all(color: AppColors.gold, width: 2.5)
+                  : done
+                      ? null
+                      : Border.all(color: AppColors.slate200, width: 1.5),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: AppColors.navy.withValues(alpha: 0.25),
+                        blurRadius: 6,
+                        spreadRadius: 1,
+                      ),
+                    ]
+                  : null,
             ),
-            child: active
-                ? const Icon(Icons.circle, size: 8, color: Colors.white)
-                : done
-                    ? const Icon(Icons.check_rounded,
-                        size: 12, color: Colors.white)
+            child: done
+                ? const Icon(Icons.check_rounded,
+                    size: 14, color: Colors.white)
+                : active
+                    ? Center(
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.gold,
+                          ),
+                        ),
+                      )
                     : null,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             label,
             textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 9,
-              height: 1.3,
+              fontSize: 10,
+              height: 1.25,
               fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              color: labelColor,
+              color: active
+                  ? AppColors.navyDark
+                  : done
+                      ? AppColors.slate600
+                      : AppColors.slate400,
             ),
           ),
         ],
