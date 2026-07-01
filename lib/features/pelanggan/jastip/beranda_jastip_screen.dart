@@ -63,7 +63,6 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(jastipBerandaProvider);
-    final hPad = MediaQuery.sizeOf(context).width * 0.04;
     final cols = jastipGridCrossAxisCount(MediaQuery.sizeOf(context).width);
 
     // Snack error transient.
@@ -191,16 +190,16 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
               // DIHILANGKAN — gak ada di data (no-dummy) dan gak muat di
               // lebar segini.
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 4),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 8,
-                    // 2-kolom: card cukup lebar untuk foto square + nama +
-                    // harga tanpa terpotong. Ratio 0.80 = card portrait
-                    // proporsional, tidak terlalu tinggi maupun pendek.
-                    childAspectRatio: 0.80,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 12,
+                    // 2-kolom dengan spacing lebih lega. Ratio 0.78 — sedikit
+                    // lebih portrait dari 0.80 untuk akomodasi inner padding
+                    // yang lebih besar tanpa terpotong.
+                    childAspectRatio: 0.78,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {

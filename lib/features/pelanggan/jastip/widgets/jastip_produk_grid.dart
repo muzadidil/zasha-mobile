@@ -164,7 +164,7 @@ class JastipProdukTile extends ConsumerWidget {
               // card kurang, teks shrink/ellipsis bukan overflow.
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -174,13 +174,13 @@ class JastipProdukTile extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.slate600,
                           height: 1.2,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       _PriceBlock(produk: produk),
                     ],
                   ),
