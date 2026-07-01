@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/errors/api_exception.dart';
+import '../../../../core/widgets/zasha_confirm_dialog.dart';
 import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../shared/widgets/screen_header.dart';
 import '../../../../theme/colors.dart';
@@ -210,26 +211,11 @@ class _AlamatScreenState extends ConsumerState<AlamatScreen> {
   Future<void> _confirmDelete(AlamatPelanggan item) async {
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Hapus alamat?'),
-        content: Text(
-          'Alamat "${item.label}" akan dihapus permanen.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dCtx).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(dCtx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Hapus'),
-          ),
-        ],
+      builder: (_) => ZashaConfirmDialog(
+        icon: Icons.delete_outline_rounded,
+        title: 'Hapus alamat?',
+        body: 'Alamat "${item.label}" akan dihapus permanen.',
+        confirmLabel: 'Hapus',
       ),
     );
     if (yes != true || !mounted) return;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/widgets/zasha_confirm_dialog.dart';
 import '../../../shared/widgets/back_exit_guard.dart';
 import '../../../shared/widgets/bottom_nav.dart';
 import '../../../shared/widgets/screen_header.dart';
@@ -176,23 +177,12 @@ class _NotifikasiScreenState extends ConsumerState<NotifikasiScreen> {
     if (_deletingAllRead) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus notif yang sudah dibaca?'),
-        content: const Text(
-          'Semua notifikasi yang sudah kamu baca akan dihapus permanen. '
-          'Notifikasi yang belum dibaca tetap ada.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('Hapus'),
-          ),
-        ],
+      builder: (_) => const ZashaConfirmDialog(
+        icon: Icons.delete_outline_rounded,
+        title: 'Hapus notif yang sudah dibaca?',
+        body: 'Semua notifikasi yang sudah kamu baca akan dihapus permanen. '
+            'Notifikasi yang belum dibaca tetap ada.',
+        confirmLabel: 'Hapus',
       ),
     );
     if (ok != true || !mounted) return;

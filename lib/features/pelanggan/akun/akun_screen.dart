@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/widgets/zasha_confirm_dialog.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../../../shared/widgets/back_exit_guard.dart';
@@ -306,24 +307,11 @@ class AkunScreen extends ConsumerWidget {
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final yes = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Keluar dari Zasha?'),
-        content: const Text('Kamu akan diarahkan ke halaman login.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Keluar'),
-          ),
-        ],
+      builder: (_) => const ZashaConfirmDialog(
+        icon: Icons.logout_rounded,
+        title: 'Keluar dari Zasha?',
+        body: 'Kamu akan diarahkan ke halaman login.',
+        confirmLabel: 'Keluar',
       ),
     );
     if (yes != true) return;
