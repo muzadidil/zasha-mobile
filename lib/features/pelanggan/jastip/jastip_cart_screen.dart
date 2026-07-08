@@ -138,7 +138,11 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
             tokoId: cart.tokoAktif!.id,
             items: [
               for (final it in cart.items)
-                (produkId: it.produk.id, qty: it.qty),
+                (
+                  produkId: it.produk.id,
+                  qty: it.qty,
+                  varianIds: [for (final v in it.selectedVarians) v.id],
+                ),
             ],
             alamat: picker.composeLabel(),
             lat: coord.lat,
@@ -478,6 +482,19 @@ class _CartItemTile extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (item.selectedVarians.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    item.selectedVarians.map((v) => v.nama).join(', '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.slate400,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Text(
                   _formatRp(produk.hargaFinal),

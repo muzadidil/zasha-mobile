@@ -81,6 +81,57 @@ class JastipToko {
   }
 }
 
+/// Satu pilihan varian dalam sebuah grup (mis. "Keju" dalam grup "Topping").
+class JastipVarian {
+  final int id;
+  final String nama;
+  final double tambahHarga;
+
+  const JastipVarian({
+    required this.id,
+    required this.nama,
+    this.tambahHarga = 0,
+  });
+
+  factory JastipVarian.fromJson(Map<String, dynamic> json) {
+    return JastipVarian(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      nama: (json['nama'] ?? '') as String,
+      tambahHarga: (json['tambah_harga'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+/// Grup pilihan varian produk (mis. "Topping", "Ukuran").
+class JastipVarianGroup {
+  final String nama;
+  final bool wajib;
+  final int maksPilih;
+  final List<JastipVarian> varians;
+
+  const JastipVarianGroup({
+    required this.nama,
+    this.wajib = false,
+    this.maksPilih = 1,
+    this.varians = const [],
+  });
+
+  factory JastipVarianGroup.fromJson(Map<String, dynamic> json) {
+    final variansRaw = json['varians'];
+    return JastipVarianGroup(
+      nama: (json['nama'] ?? '') as String,
+      wajib: json['wajib'] == true,
+      maksPilih: (json['maks_pilih'] as num?)?.toInt() ?? 1,
+      varians: variansRaw is List
+          ? variansRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipVarian.fromJson)
+              .toList(growable: false)
+          : const [],
+    );
+  }
+}
+
 class JastipProduk {
   final int id;
   final String nama;
@@ -103,6 +154,9 @@ class JastipProduk {
   final double? hargaPromo;
   final double? biayaAdmin;
   final JastipToko? toko;
+  // Grup varian/topping (mis. Topping, Ukuran) — kosong = produk tanpa
+  // varian, UI hide section-nya (backward compatible).
+  final List<JastipVarianGroup> varianGroups;
 
   const JastipProduk({
     required this.id,
@@ -117,10 +171,12 @@ class JastipProduk {
     this.hargaPromo,
     this.biayaAdmin,
     this.toko,
+    this.varianGroups = const [],
   });
 
   factory JastipProduk.fromJson(Map<String, dynamic> json) {
     final tokoRaw = json['toko'];
+    final varianGroupsRaw = json['varianGroups'];
     return JastipProduk(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
@@ -134,6 +190,12 @@ class JastipProduk {
       hargaPromo: (json['harga_promo'] as num?)?.toDouble(),
       biayaAdmin: (json['biaya_admin'] as num?)?.toDouble(),
       toko: tokoRaw is Map<String, dynamic> ? JastipToko.fromJson(tokoRaw) : null,
+      varianGroups: varianGroupsRaw is List
+          ? varianGroupsRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipVarianGroup.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
 

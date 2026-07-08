@@ -10,21 +10,39 @@ import '../domain/jastip_models.dart';
 class JastipCartItem {
   final JastipProduk produk;
   final int qty;
+  // Varian terpilih (snapshot dari JastipVarianGroup.varians saat add-to-cart)
+  // — dipakai tampil nama varian + hitung tambahan harga. Kosong = produk
+  // tanpa varian atau user tidak pilih (grup opsional).
+  final List<JastipVarian> selectedVarians;
 
-  const JastipCartItem({required this.produk, required this.qty});
+  const JastipCartItem({
+    required this.produk,
+    required this.qty,
+    this.selectedVarians = const [],
+  });
 
-  /// Subtotal harga produk (qty * hargaFinal), TIDAK termasuk biaya admin.
-  int get subtotalProduk => produk.hargaFinal * qty;
+  /// Total tambah_harga semua varian terpilih (per unit produk).
+  double get tambahHargaVarian =>
+      selectedVarians.fold<double>(0, (sum, v) => sum + v.tambahHarga);
+
+  /// Subtotal harga produk (qty * (hargaFinal + tambahHargaVarian)),
+  /// TIDAK termasuk biaya admin.
+  int get subtotalProduk =>
+      ((produk.hargaFinal + tambahHargaVarian) * qty).round();
 
   /// Subtotal biaya admin (qty * biayaAdmin). 0 kalau biayaAdmin null/0.
   int get subtotalAdmin =>
       ((produk.biayaAdmin ?? 0) * qty).round();
 
-  /// Total per item = produk + admin.
+  /// Total per item = produk (+ varian) + admin.
   int get total => subtotalProduk + subtotalAdmin;
 
-  JastipCartItem copyWith({int? qty}) =>
-      JastipCartItem(produk: produk, qty: qty ?? this.qty);
+  JastipCartItem copyWith({int? qty, List<JastipVarian>? selectedVarians}) =>
+      JastipCartItem(
+        produk: produk,
+        qty: qty ?? this.qty,
+        selectedVarians: selectedVarians ?? this.selectedVarians,
+      );
 }
 
 /// Snapshot state cart. Immutable — semua mutasi return state baru.
@@ -91,7 +109,11 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
   ///   - Qty <= 0 di parameter → diabaikan, dianggap +1.
   ///   - Produk stok 0 → throw StateError (UI seharusnya disable tombol,
   ///     tapi defensive di sini supaya gak ada cart oversell.)
-  void addItem(JastipProduk produk, {int qty = 1}) {
+  void addItem(
+    JastipProduk produk, {
+    int qty = 1,
+    List<JastipVarian> selectedVarians = const [],
+  }) {
     if (produk.toko == null) {
       throw StateError('Produk tidak punya toko, tidak bisa di-add ke cart.');
     }
@@ -107,26 +129,42 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
     }
 
     // Idempotent — produk dgn id sama → increment qty (capped ke stok).
+    // Varian terpilih dari add terbaru menggantikan snapshot lama (produk
+    // dgn varian berbeda dianggap tetap 1 baris cart per produk_id).
     final idx = state.items.indexWhere((it) => it.produk.id == produk.id);
     if (idx >= 0) {
       final existing = state.items[idx];
       final newQty = (existing.qty + addQty).clamp(1, produk.stok);
       final updated = [...state.items];
-      updated[idx] = existing.copyWith(qty: newQty);
+      updated[idx] = existing.copyWith(
+        qty: newQty,
+        selectedVarians: selectedVarians,
+      );
       state = JastipCartState(items: updated);
       return;
     }
     final initialQty = addQty.clamp(1, produk.stok);
     state = JastipCartState(
-      items: [...state.items, JastipCartItem(produk: produk, qty: initialQty)],
+      items: [
+        ...state.items,
+        JastipCartItem(
+          produk: produk,
+          qty: initialQty,
+          selectedVarians: selectedVarians,
+        ),
+      ],
     );
   }
 
   /// Ganti seluruh isi cart dgn produk baru. Dipakai UI setelah user
   /// confirm dialog "Ganti toko?".
-  void replaceWith(JastipProduk produk, {int qty = 1}) {
+  void replaceWith(
+    JastipProduk produk, {
+    int qty = 1,
+    List<JastipVarian> selectedVarians = const [],
+  }) {
     state = const JastipCartState();
-    addItem(produk, qty: qty);
+    addItem(produk, qty: qty, selectedVarians: selectedVarians);
   }
 
   /// Hapus item dari cart (by produk id).
