@@ -177,9 +177,10 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
     WidgetsBinding.instance.addObserver(this);
     // Refresh saat layar dibuka. Update instan via event Reverb
     // (OrderStatusChanged/OrderBerjalan/MitraLocationUpdated via
-    // _onRealtimeEvent), PLUS polling fallback tiap 10 detik.
+    // _onRealtimeEvent), PLUS polling fallback (interval dari
+    // PollingConfig — admin atur via Filament).
     if (!_order.isFinal) _poll();
-    _fallbackPoll = Timer.periodic(const Duration(seconds: 10), (_) {
+    _fallbackPoll = Timer.periodic(PollingConfig.interval, (_) {
       if (!mounted ||
           !PollingConfig.enabled ||
           !_appInForeground ||

@@ -1728,8 +1728,9 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   static const Duration _radarZoomInterval = Duration(seconds: 5);
   double _radarZoom = _radarStartZoom;
 
-  // Tick counter untuk polling fallback — tiap 5 detik dari ticker 1s.
-  int _pollTick = 0;
+  // Timer fallback terpisah — interval dinamis dari PollingConfig (admin
+  // atur via Filament), bukan dihitung dari modulo ticker 1s.
+  Timer? _fallbackPoll;
 
   @override
   void initState() {
@@ -1737,26 +1738,28 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     WidgetsBinding.instance.addObserver(this);
     // Refresh saat layar dibuka. Update instan via event Reverb
     // (TawaranMasuk/OrderSepakat via _onRealtimeEvent), PLUS polling
-    // fallback tiap 5 detik — websocket di shared hosting bisa mati
-    // kapan saja; tanpa fallback, tawaran mitra tidak pernah muncul
-    // sampai user refresh manual.
+    // fallback — websocket di shared hosting bisa mati kapan saja; tanpa
+    // fallback, tawaran mitra tidak pernah muncul sampai user refresh
+    // manual. PollingConfig = kill-switch + interval admin (Filament →
+    // Pengaturan → tab Polling) — default aktif 5 detik, fail-open kalau
+    // fetch config gagal.
     _poll();
     _initRealtime();
+    _fallbackPoll = Timer.periodic(PollingConfig.interval, (_) {
+      if (!mounted ||
+          !PollingConfig.enabled ||
+          !_appInForeground ||
+          _matched ||
+          _timedOut) {
+        return;
+      }
+      _poll();
+    });
     // Ticker terpisah 1 detik buat refresh label countdown + cek expiry.
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
-      // Polling fallback (in-flight guard _polling ada di dalam _poll).
-      // PollingConfig.enabled = kill-switch admin (Filament → Pengaturan
-      // → tab Polling) — default aktif, fail-open kalau fetch gagal.
-      if (++_pollTick % 5 == 0 &&
-          PollingConfig.enabled &&
-          _appInForeground &&
-          !_matched &&
-          !_timedOut) {
-        _poll();
-      }
     });
     // Zoom out tiap 5 detik untuk kesan "area pencarian membesar".
     // Stop di zoom 12 â€” lebih dari itu skala terlalu kasar buat user
@@ -1783,6 +1786,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _fallbackPoll?.cancel();
     _countdownTimer?.cancel();
     _zoomOutTimer?.cancel();
     _radarGmapCtrl?.dispose();

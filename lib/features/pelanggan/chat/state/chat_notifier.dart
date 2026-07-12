@@ -97,12 +97,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {
       // ignore — non-fatal
     }
-    // Polling fallback tiap 5 detik — Pusher Cloud bisa gagal connect
-    // (network/quota/config) dan fail-nya silent. Tanpa fallback, pesan
-    // masuk & ceklist read TIDAK PERNAH update sampai chat dibuka ulang.
-    // Pusher tetap jalur utama (instan); polling menjamin maks 5 detik.
+    // Polling fallback — Pusher Cloud bisa gagal connect (network/quota/
+    // config) dan fail-nya silent. Tanpa fallback, pesan masuk & ceklist
+    // read TIDAK PERNAH update sampai chat dibuka ulang. Pusher tetap
+    // jalur utama (instan); polling jaring pengaman (interval dari
+    // PollingConfig — admin atur via Filament).
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      PollingConfig.interval,
       (_) => _pollHistory(),
     );
     // Mark-read incoming messages — fail silent (chat tetap jalan tanpa
