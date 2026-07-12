@@ -166,15 +166,22 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   int get _hargaDeal =>
       widget.hargaDeal ?? _order.hargaSepakat ?? _order.hargaAjuan;
 
+  // Polling fallback — websocket bisa mati di shared hosting; tanpa ini
+  // status flip & posisi mitra tidak pernah update sampai app di-resume.
+  Timer? _fallbackPoll;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Refresh SEKALI saat layar dibuka. Update selanjutnya andalkan event
-    // Reverb (OrderStatusChanged/OrderBerjalan/OrderSepakat/
-    // MitraLocationUpdated via _onRealtimeEvent) — TIDAK ada loop polling
-    // lagi.
+    // Refresh saat layar dibuka. Update instan via event Reverb
+    // (OrderStatusChanged/OrderBerjalan/MitraLocationUpdated via
+    // _onRealtimeEvent), PLUS polling fallback tiap 10 detik.
     if (!_order.isFinal) _poll();
+    _fallbackPoll = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!mounted || !_appInForeground || _order.isFinal) return;
+      _poll();
+    });
     _initRealtime();
     // Kalau order pertama datang udah ada mitra_location (mis. user balik
     // ke screen setelah background), fit setelah frame pertama + trigger
@@ -211,6 +218,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _fallbackPoll?.cancel();
     _komentarCtrl.dispose();
     _trackingGmapCtrl?.dispose();
     _rtSub?.cancel();

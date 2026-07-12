@@ -1727,13 +1727,18 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   static const Duration _radarZoomInterval = Duration(seconds: 5);
   double _radarZoom = _radarStartZoom;
 
+  // Tick counter untuk polling fallback — tiap 5 detik dari ticker 1s.
+  int _pollTick = 0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Refresh SEKALI saat layar dibuka. Update selanjutnya andalkan event
-    // Reverb (TawaranMasuk/OrderSepakat/OrderStatusChanged via
-    // _onRealtimeEvent) — TIDAK ada loop polling lagi.
+    // Refresh saat layar dibuka. Update instan via event Reverb
+    // (TawaranMasuk/OrderSepakat via _onRealtimeEvent), PLUS polling
+    // fallback tiap 5 detik — websocket di shared hosting bisa mati
+    // kapan saja; tanpa fallback, tawaran mitra tidak pernah muncul
+    // sampai user refresh manual.
     _poll();
     _initRealtime();
     // Ticker terpisah 1 detik buat refresh label countdown + cek expiry.
@@ -1741,6 +1746,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       if (!mounted) return;
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
+      // Polling fallback (in-flight guard _polling ada di dalam _poll).
+      if (++_pollTick % 5 == 0 && _appInForeground && !_matched && !_timedOut) {
+        _poll();
+      }
     });
     // Zoom out tiap 5 detik untuk kesan "area pencarian membesar".
     // Stop di zoom 12 â€” lebih dari itu skala terlalu kasar buat user

@@ -96,12 +96,80 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {
       // ignore — non-fatal
     }
+    // Polling fallback tiap 5 detik — Pusher Cloud bisa gagal connect
+    // (network/quota/config) dan fail-nya silent. Tanpa fallback, pesan
+    // masuk & ceklist read TIDAK PERNAH update sampai chat dibuka ulang.
+    // Pusher tetap jalur utama (instan); polling menjamin maks 5 detik.
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _pollHistory(),
+    );
     // Mark-read incoming messages — fail silent (chat tetap jalan tanpa
     // ceklist). Backend juga broadcast `chat.read` ke channel sehingga
     // sisi lawan (mitra) langsung dapat update ceklist biru. Listener
     // `chat.read` di pelanggan dipasang juga untuk self-sync (mis. open
     // chat di tab Chrome lain).
     _markReadOnOpen();
+  }
+
+  Timer? _pollTimer;
+  bool _pollBusy = false;
+
+  /// Refetch riwayat + merge diam-diam. Server = source of truth untuk
+  /// pesan confirmed (id>0, termasuk readAt utk ceklist); pesan lokal
+  /// optimistic (id==0, pending/failed) dipertahankan di ekor list.
+  Future<void> _pollHistory() async {
+    if (_pollBusy || state.loadingInitial || state.sending) return;
+    _pollBusy = true;
+    try {
+      final page =
+          await _ref.read(chatRepositoryProvider).loadHistory(orderId);
+      if (!mounted) return;
+      _mergeServerMessages(page.messages);
+    } catch (_) {
+      // silent — poll berikutnya coba lagi.
+    } finally {
+      _pollBusy = false;
+    }
+  }
+
+  void _mergeServerMessages(List<ChatMessage> server) {
+    final local = state.messages;
+    final localIds = local.where((m) => m.id > 0).map((m) => m.id).toSet();
+    final pendingLocal =
+        local.where((m) => m.id == 0).toList(growable: false);
+
+    // Pesan BARU dari lawan (mitra) yang belum ada di state?
+    final hasNewFromLawan = server.any(
+      (m) =>
+          m.id > 0 &&
+          !localIds.contains(m.id) &&
+          m.sender == ChatSender.mitra,
+    );
+
+    // Deteksi perubahan murah: jumlah pesan confirmed beda, pesan baru,
+    // atau readAt berubah (ceklist abu → biru).
+    var changed =
+        hasNewFromLawan || server.length != localIds.length;
+    if (!changed) {
+      final serverById = {for (final m in server) m.id: m};
+      for (final m in local) {
+        if (m.id <= 0) continue;
+        final s = serverById[m.id];
+        if (s == null || (s.readAt != null) != (m.readAt != null)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+
+    state = state.copyWith(messages: [...server, ...pendingLocal]);
+
+    if (hasNewFromLawan) {
+      _markReadOnOpen();
+      _playNotifSound();
+    }
   }
 
   Future<void> _markReadOnOpen() async {
@@ -312,6 +380,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _rtSub?.cancel();
     ChatPusherService.instance.unsubscribeChat(orderId);
     super.dispose();
