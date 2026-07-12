@@ -121,7 +121,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// pesan confirmed (id>0, termasuk readAt utk ceklist); pesan lokal
   /// optimistic (id==0, pending/failed) dipertahankan di ekor list.
   Future<void> _pollHistory() async {
-    if (!PollingConfig.enabled) return;
+    if (!PollingConfig.chatEnabled) return;
     if (_pollBusy || state.loadingInitial || state.sending) return;
     _pollBusy = true;
     try {

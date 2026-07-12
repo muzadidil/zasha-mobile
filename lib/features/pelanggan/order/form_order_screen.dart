@@ -1747,7 +1747,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     _initRealtime();
     _fallbackPoll = Timer.periodic(PollingConfig.interval, (_) {
       if (!mounted ||
-          !PollingConfig.enabled ||
+          !PollingConfig.radarEnabled ||
           !_appInForeground ||
           _matched ||
           _timedOut) {

@@ -182,7 +182,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
     if (!_order.isFinal) _poll();
     _fallbackPoll = Timer.periodic(PollingConfig.interval, (_) {
       if (!mounted ||
-          !PollingConfig.enabled ||
+          !PollingConfig.matchedEnabled ||
           !_appInForeground ||
           _order.isFinal) {
         return;

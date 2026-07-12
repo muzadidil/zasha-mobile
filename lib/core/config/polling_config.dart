@@ -6,26 +6,31 @@ import '../api/endpoints.dart';
 /// tab Polling), dibaca app SEKALI saat start dari `GET /v1/app-config`
 /// (public, no-auth).
 ///
-/// [enabled]: kill-switch. [intervalSeconds]: SATU angka berlaku untuk
-/// SEMUA layar polling di app pelanggan (radar tunggu tawaran, matched/
-/// tracking, chat) — bukan per-layar, biar admin cukup atur 1 angka.
+/// Toggle terpisah per layar ([radarEnabled], [matchedEnabled],
+/// [chatEnabled]) — masing-masing jaring pengaman untuk channel Pusher
+/// tertentu (lihat SettingSeeder backend untuk detail channel/event).
+/// [interval] SATU angka berlaku untuk ketiga layar (jeda-nya, bukan
+/// on/off-nya — granular ada di toggle).
 ///
-/// Default fail-open (enabled=true, intervalSeconds=5): kalau fetch gagal
+/// Default fail-open (semua enabled=true, interval=5s): kalau fetch gagal
 /// (offline saat cold start, endpoint belum ke-deploy, dll), polling
-/// fallback tetap aktif dengan interval wajar — jangan sampai kegagalan
-/// network membisukan jaring pengaman yang justru dibutuhkan saat
-/// network/realtime bermasalah.
+/// fallback tetap aktif — jangan sampai kegagalan network membisukan
+/// jaring pengaman yang justru dibutuhkan saat network/realtime bermasalah.
 ///
-/// TIDAK live — admin ubah angka baru kebaca sesi berikutnya (app restart).
+/// TIDAK live — admin ubah nilai baru kebaca sesi berikutnya (app restart).
 /// Sengaja: fetch berkala untuk config ini sendiri = nambah polling baru,
 /// ironis untuk fitur yang tujuannya kontrol polling.
 class PollingConfig {
   PollingConfig._();
 
-  static bool _enabled = true;
+  static bool _radarEnabled = true;
+  static bool _matchedEnabled = true;
+  static bool _chatEnabled = true;
   static int _intervalSeconds = 5;
 
-  static bool get enabled => _enabled;
+  static bool get radarEnabled => _radarEnabled;
+  static bool get matchedEnabled => _matchedEnabled;
+  static bool get chatEnabled => _chatEnabled;
   static Duration get interval => Duration(seconds: _intervalSeconds);
 
   static Future<void> fetch() async {
@@ -34,8 +39,14 @@ class PollingConfig {
       final res = await dio.get(ApiEndpoints.appConfig);
       final data = res.data;
       if (data is! Map) return;
-      final enabledVal = data['polling_enabled'];
-      if (enabledVal is bool) _enabled = enabledVal;
+
+      final radarVal = data['polling_radar_enabled'];
+      if (radarVal is bool) _radarEnabled = radarVal;
+      final matchedVal = data['polling_matched_enabled'];
+      if (matchedVal is bool) _matchedEnabled = matchedVal;
+      final chatVal = data['polling_chat_pelanggan_enabled'];
+      if (chatVal is bool) _chatEnabled = chatVal;
+
       final intervalVal = data['polling_pelanggan_interval_seconds'];
       if (intervalVal is num && intervalVal >= 1) {
         _intervalSeconds = intervalVal.toInt();
