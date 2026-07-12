@@ -8,12 +8,10 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
-import 'package:latlong2/latlong.dart';
 import 'package:vibration/vibration.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
@@ -106,11 +104,12 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   // pas estimasi berubah. False = user manual adjust budget â€” JANGAN timpa.
   bool _budgetFromEstimasi = false;
 
-  // â”€â”€ Map header display state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Map display state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Cuma untuk visual context â€” TIDAK mengubah _resolveLatLng() yang
   // dipanggil di submit path. Map track koord GPS yang sama yang bakal
-  // dikirim ke backend.
-  final MapController _mapController = MapController();
+  // dikirim ke backend. Google Map (SDK mobile, gratis unlimited) full-screen
+  // di belakang sheet â€” gaya sama dengan tracking mitra.
+  gmaps.GoogleMapController? _gmapCtrl;
   double? _displayLat;
   double? _displayLng;
   bool _resolvingDisplay = false;
@@ -162,7 +161,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         _displayLng = c.lng;
         _resolvingDisplay = false;
       });
-      _mapController.move(LatLng(c.lat, c.lng), 16);
+      _gmapCtrl?.animateCamera(
+        gmaps.CameraUpdate.newLatLngZoom(gmaps.LatLng(c.lat, c.lng), 16),
+      );
       // Tujuan koord berubah â†’ recalc estimasi kalau kategori jastip + pickup
       // sudah ada. No-op kalau syarat belum lengkap.
       _maybeRequestEstimasi();
@@ -207,7 +208,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     for (final r in _tabelRows) {
       r.dispose();
     }
-    _mapController.dispose();
+    _gmapCtrl?.dispose();
     _estimasiDebounce?.cancel();
     super.dispose();
   }
@@ -450,146 +451,160 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         }
         _ensureSelectedCategory(list);
         final cat = _selectedCategory ?? list.first;
+        // Layout gaya tracking mitra: Google Map full-screen di belakang,
+        // form di dalam DraggableScrollableSheet, CTA nempel di bawah.
         return Scaffold(
           backgroundColor: AppColors.bgWash,
           body: Stack(
             children: [
-              SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 140),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeader(),
-                    _buildMapHeader(),
-                    Padding(
-                      padding:
-                          const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: Column(
-                        children: [
-                          _buildKategoriCard(cat, list),
-                          if (cat.butuhAlamatPickup) ...[
-                            const SizedBox(height: 14),
-                            _buildPickupCard(),
-                          ],
-                          const SizedBox(height: 14),
-                          if (_estimasi != null || _loadingEstimasi) ...[
-                            _buildEstimasiBanner(),
-                            const SizedBox(height: 14),
-                          ],
-                          _buildBudgetCard(),
-                          const SizedBox(height: 14),
-                          _buildDeskripsiCard(),
-                        ],
+              // â”€â”€ Peta full-screen (Google Map, read-only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+              Positioned.fill(child: _buildFullMap()),
+              // â”€â”€ Back button overlay (kiri-atas, gaya tracking mitra) â”€â”€â”€
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 8,
+                left: 12,
+                child: Material(
+                  color: Colors.white,
+                  shape: const CircleBorder(),
+                  elevation: 4,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => context.go('/home'),
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.arrow_back,
+                        color: AppColors.slate800,
+                        size: 22,
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: _buildCtaBar(),
-              ),
+              // â”€â”€ Bottom sheet draggable â€” isi form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+              _buildFormSheet(cat, list),
             ],
           ),
+          bottomNavigationBar: _buildCtaBar(),
         );
       },
     );
   }
 
-  // â”€â”€ Header navy â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.only(top: 52, left: 16, right: 16, bottom: 60),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.navy, AppColors.navyDark, AppColors.navyDeepest],
+  // â”€â”€ Form sheet (draggable, gaya tracking mitra) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // Semua card form pindah ke sini. initialChildSize 0.40 sinkron dengan
+  // padding bottom peta di _buildFullMap() supaya pin tetap kelihatan di
+  // area peta yang tidak ketutup sheet.
+  Widget _buildFormSheet(Kategori cat, List<Kategori> list) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.40,
+      minChildSize: 0.28,
+      maxChildSize: 0.92,
+      builder: (context, scrollCtrl) => Container(
+        decoration: BoxDecoration(
+          color: AppColors.bgWash,
+          borderRadius:
+              const BorderRadius.vertical(top: Radius.circular(24)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.12),
+              blurRadius: 24,
+              offset: const Offset(0, -6),
+            ),
+          ],
         ),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () => context.go('/home'),
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+        child: ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          children: [
+            // Grabber
+            Center(
+              child: Container(
+                width: 44,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: AppColors.slate200,
+                  borderRadius: BorderRadius.circular(100),
+                ),
               ),
-              child: const Icon(Icons.arrow_back, color: Colors.white, size: 20),
             ),
-          ),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Buat Pesanan',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Atur tawaranmu ala inDrive',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 14),
+            // Judul â€” pengganti header navy lama.
+            const Text(
+              'Buat Pesanan',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF1A2240),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 2),
+            const Text(
+              'Atur tawaranmu ala inDrive',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF4B5680),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _buildKategoriCard(cat, list),
+            if (cat.butuhAlamatPickup) ...[
+              const SizedBox(height: 14),
+              _buildPickupCard(),
+            ],
+            const SizedBox(height: 14),
+            if (_estimasi != null || _loadingEstimasi) ...[
+              _buildEstimasiBanner(),
+              const SizedBox(height: 14),
+            ],
+            _buildBudgetCard(),
+            const SizedBox(height: 14),
+            _buildDeskripsiCard(),
+          ],
+        ),
       ),
     );
   }
 
-  // â”€â”€ Map header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Visual context aja â€” read-only (gak bisa pan/zoom). Pin statis di tengah
-  // mark koord yang bakal di-submit. Track _alamatMode lewat _displayLat/Lng
-  // yang di-refresh saat toggle berubah. OSM tile (no Google Maps SDK key).
-  Widget _buildMapHeader() {
-    final h = MediaQuery.of(context).size.height * 0.37;
+  // ── Peta full-screen (Google Map, read-only) ──────────────────────────
+  // Visual context aja — gak bisa pan/zoom. Pin statis mark koord tujuan
+  // yang bakal di-submit (sumber sama dengan submit path via
+  // _resolveLatLng()). Padding bottom sinkron dengan initialChildSize
+  // sheet (0.40) supaya camera target + Google logo render di area peta
+  // yang tidak ketutup sheet. Google Maps SDK mobile — map load gratis.
+  Widget _buildFullMap() {
+    final mapBottomPad = MediaQuery.of(context).size.height * 0.40;
     final hasCoord = _displayLat != null && _displayLng != null;
-    return SizedBox(
-      height: h,
-      width: double.infinity,
-      child: Stack(
-        children: [
-          if (hasCoord)
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: LatLng(_displayLat!, _displayLng!),
-                initialZoom: 16,
-                minZoom: 4,
-                maxZoom: 19,
-                interactionOptions:
-                    const InteractionOptions(flags: InteractiveFlag.none),
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'online.zasha.zasha_mobile',
-                  maxNativeZoom: 19,
-                  tileProvider: NetworkTileProvider(),
-                ),
-              ],
-            )
-          else
-            Container(color: AppColors.slate200),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (hasCoord)
+          gmaps.GoogleMap(
+            initialCameraPosition: gmaps.CameraPosition(
+              target: gmaps.LatLng(_displayLat!, _displayLng!),
+              zoom: 16,
+            ),
+            onMapCreated: (c) => _gmapCtrl = c,
+            padding: EdgeInsets.only(bottom: mapBottomPad),
+            zoomControlsEnabled: false,
+            zoomGesturesEnabled: false,
+            scrollGesturesEnabled: false,
+            tiltGesturesEnabled: false,
+            rotateGesturesEnabled: false,
+            myLocationEnabled: false,
+            myLocationButtonEnabled: false,
+            mapToolbarEnabled: false,
+            compassEnabled: false,
+          )
+        else
+          Container(color: AppColors.slate200),
 
-          // Static pin di tengah â€” offset 48px supaya ujung pin yang mark
-          // posisi (sama pola dgn map_picker_screen).
-          if (hasCoord)
-            IgnorePointer(
+        // Static pin — offset 48px supaya ujung pin yang mark posisi, plus
+        // bottom pad supaya sejajar camera target (area di atas sheet).
+        if (hasCoord)
+          IgnorePointer(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: mapBottomPad),
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 48),
@@ -621,80 +636,61 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                 ),
               ),
             ),
+          ),
 
-          // Loading overlay saat _resolveLatLng() lagi jalan (mis. GPS
-          // first-time fetch). Cuma muncul kalau belum punya coord sama
-          // sekali â€” biar gak nge-flicker tiap toggle.
-          if (_resolvingDisplay && !hasCoord)
-            Container(
-              color: AppColors.slate200,
-              alignment: Alignment.center,
-              child: const Column(
+        // Loading overlay saat _resolveLatLng() lagi jalan (mis. GPS
+        // first-time fetch). Cuma muncul kalau belum punya coord sama
+        // sekali — biar gak nge-flicker tiap toggle.
+        if (_resolvingDisplay && !hasCoord)
+          Container(
+            color: AppColors.slate200,
+            padding: EdgeInsets.only(bottom: mapBottomPad),
+            alignment: Alignment.center,
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: AppColors.navy),
+                SizedBox(height: 10),
+                Text(
+                  'Mendeteksi lokasi…',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.slate600,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Empty state — lokasi belum siap & gak lagi loading.
+        if (!hasCoord && !_resolvingDisplay)
+          Container(
+            color: AppColors.slate200,
+            padding: EdgeInsets.only(bottom: mapBottomPad),
+            alignment: Alignment.center,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(color: AppColors.navy),
-                  SizedBox(height: 10),
+                  Icon(Icons.map_outlined,
+                      size: 36, color: AppColors.slate600),
+                  SizedBox(height: 8),
                   Text(
-                    'Mendeteksi lokasiâ€¦',
+                    'Mendeteksi lokasi GPS…',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.slate600,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.slate800,
                     ),
                   ),
                 ],
               ),
             ),
-
-          // Empty state â€” lokasi belum siap & gak lagi loading.
-          if (!hasCoord && !_resolvingDisplay)
-            Container(
-              color: AppColors.slate200,
-              alignment: Alignment.center,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.map_outlined,
-                        size: 36, color: AppColors.slate600),
-                    SizedBox(height: 8),
-                    Text(
-                      'Mendeteksi lokasi GPSâ€¦',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.slate800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-          // Attribution OSM (TOS wajib).
-          Positioned(
-            left: 8,
-            bottom: 8,
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Text(
-                '© OpenStreetMap contributors',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: AppColors.slate800,
-                ),
-              ),
-            ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -1676,7 +1672,7 @@ class _BiddingScreen extends ConsumerStatefulWidget {
 }
 
 class _BiddingScreenState extends ConsumerState<_BiddingScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   static const _palette = <Color>[
     Color(0xFF1F8A5B),
     Color(0xFFD45D9C),
@@ -1718,22 +1714,17 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   DateTime? _lastTawaranNotifAt;
 
   // â”€â”€ Radar map background â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Map OSM di belakang radar pulse â€” visual context "area pencarian"
-  // di sekitar lokasi pelanggan. Zoom out tiap 5 detik dengan animasi
-  // smooth (pinch-zoom feel, 1.8 detik per langkah, 0.5 level/step).
-  // Min cap di zoom 12 (~5km radius) supaya gak jadi peta dunia kalau
-  // order lama matched.
-  final MapController _radarMapController = MapController();
+  // Google Map di belakang radar pulse â€” visual context "area pencarian"
+  // di sekitar lokasi pelanggan. Zoom out tiap 5 detik via animateCamera
+  // (animasi smooth native Google Map â€” gak perlu AnimationController
+  // manual seperti versi flutter_map dulu). Min cap di zoom 12 (~5km
+  // radius) supaya gak jadi peta dunia kalau order lama matched.
+  gmaps.GoogleMapController? _radarGmapCtrl;
   Timer? _zoomOutTimer;
-  AnimationController? _zoomAnimController;
-  Animation<double>? _zoomAnim;
-  double _zoomAnimFrom = _radarStartZoom;
-  double _zoomAnimTo = _radarStartZoom;
   static const double _radarStartZoom = 17;
   static const double _radarMinZoom = 12;
   static const double _radarZoomStep = 0.5;
   static const Duration _radarZoomInterval = Duration(seconds: 5);
-  static const Duration _radarZoomAnimDuration = Duration(milliseconds: 1800);
   double _radarZoom = _radarStartZoom;
 
   @override
@@ -1751,44 +1742,25 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
     });
-    // Zoom out tiap 5 detik dengan animasi smooth (pinch feel) untuk kesan
-    // "area pencarian membesar". Stop di zoom 12 â€” lebih dari itu skala
-    // terlalu kasar buat user ngerti konteks lokasi.
-    _zoomAnimController = AnimationController(
-      vsync: this,
-      duration: _radarZoomAnimDuration,
-    )..addListener(_onZoomAnimTick);
+    // Zoom out tiap 5 detik untuk kesan "area pencarian membesar".
+    // Stop di zoom 12 â€” lebih dari itu skala terlalu kasar buat user
+    // ngerti konteks lokasi. animateCamera Google Map sudah smooth.
     _zoomOutTimer = Timer.periodic(_radarZoomInterval, (_) => _triggerZoomStep());
   }
 
   void _triggerZoomStep() {
     if (!mounted) return;
-    final ctrl = _zoomAnimController;
+    final ctrl = _radarGmapCtrl;
     if (ctrl == null) return;
     // Sudah hit cap â†’ stop trigger
     if (_radarZoom <= _radarMinZoom) return;
-    // Animation lagi jalan â†’ biarin selesai dulu
-    if (ctrl.isAnimating) return;
     final target = (_radarZoom - _radarZoomStep).clamp(_radarMinZoom, _radarStartZoom);
-    _zoomAnimFrom = _radarZoom;
-    _zoomAnimTo = target;
-    _zoomAnim = Tween<double>(begin: _zoomAnimFrom, end: _zoomAnimTo)
-        .animate(CurvedAnimation(parent: ctrl, curve: Curves.easeInOut));
-    ctrl
-      ..reset()
-      ..forward().whenComplete(() {
-        if (!mounted) return;
-        _radarZoom = _zoomAnimTo;
-      });
-  }
-
-  void _onZoomAnimTick() {
-    if (!mounted) return;
-    final anim = _zoomAnim;
-    if (anim == null) return;
-    _radarMapController.move(
-      LatLng(_order.lokasiLat, _order.lokasiLng),
-      anim.value,
+    _radarZoom = target;
+    ctrl.animateCamera(
+      gmaps.CameraUpdate.newLatLngZoom(
+        gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
+        target,
+      ),
     );
   }
 
@@ -1797,9 +1769,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _zoomOutTimer?.cancel();
-    _zoomAnimController?.removeListener(_onZoomAnimTick);
-    _zoomAnimController?.dispose();
-    _radarMapController.dispose();
+    _radarGmapCtrl?.dispose();
     _rtSub?.cancel();
     // Decrement Pusher channel ref-count. MatchedScreen mungkin masih
     // subscribe channel sama â€” service handle ref-counting, channel asli baru
@@ -2260,25 +2230,24 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Map background â€” full radar area.
-        FlutterMap(
-          mapController: _radarMapController,
-          options: MapOptions(
-            initialCenter: LatLng(_order.lokasiLat, _order.lokasiLng),
-            initialZoom: _radarStartZoom,
-            minZoom: _radarMinZoom,
-            maxZoom: 19,
-            interactionOptions:
-                const InteractionOptions(flags: InteractiveFlag.none),
+        // Map background â€” full radar area (Google Map, read-only).
+        gmaps.GoogleMap(
+          initialCameraPosition: gmaps.CameraPosition(
+            target: gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
+            zoom: _radarStartZoom,
           ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'online.zasha.zasha_mobile',
-              maxNativeZoom: 19,
-              tileProvider: NetworkTileProvider(),
-            ),
-          ],
+          onMapCreated: (c) => _radarGmapCtrl = c,
+          minMaxZoomPreference:
+              const gmaps.MinMaxZoomPreference(_radarMinZoom, 19),
+          zoomControlsEnabled: false,
+          zoomGesturesEnabled: false,
+          scrollGesturesEnabled: false,
+          tiltGesturesEnabled: false,
+          rotateGesturesEnabled: false,
+          myLocationEnabled: false,
+          myLocationButtonEnabled: false,
+          mapToolbarEnabled: false,
+          compassEnabled: false,
         ),
 
         // Pin static = lokasi pelanggan (selalu di tengah map).
@@ -2323,27 +2292,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
 
         // Radar pulse + status text overlay.
         IgnorePointer(child: _buildSearchingOverlay()),
-
-        // Attribution OSM (TOS wajib).
-        Positioned(
-          left: 8,
-          bottom: 8,
-          child: Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Text(
-              '© OpenStreetMap contributors',
-              style: TextStyle(
-                fontSize: 10,
-                color: AppColors.slate800,
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
