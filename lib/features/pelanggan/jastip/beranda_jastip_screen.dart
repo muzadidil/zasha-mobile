@@ -194,12 +194,11 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
-                    mainAxisSpacing: 16,
+                    mainAxisSpacing: 18,
                     crossAxisSpacing: 12,
-                    // 2-kolom dengan spacing lebih lega. Ratio 0.78 — sedikit
-                    // lebih portrait dari 0.80 untuk akomodasi inner padding
-                    // yang lebih besar tanpa terpotong.
-                    childAspectRatio: 0.78,
+                    // Ratio dari konstanta shared — kartu baru butuh ruang
+                    // ekstra untuk nama 2 baris + meta "Terjual".
+                    childAspectRatio: jastipGridChildAspectRatio,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -334,43 +333,20 @@ class _PopularDishesHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final hPad = MediaQuery.sizeOf(context).width * 0.04;
     return Padding(
-      padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 6),
+      padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 8),
       child: const Row(
         children: [
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'Popular ',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  TextSpan(
-                    text: 'Dishes',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.gold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // "See All ›" — dekoratif. Grid di bawah sudah seluruh produk +
-          // infinite scroll, jadi non-tappable (bukan navigasi fiktif).
           Text(
-            'See All ›',
+            'Semua Produk',
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navy,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: AppColors.navyDark,
+              letterSpacing: -0.3,
             ),
           ),
+          // Link "See All" dekoratif dihapus — grid di bawah memang sudah
+          // seluruh produk (infinite scroll), link palsu = UX menyesatkan.
         ],
       ),
     );

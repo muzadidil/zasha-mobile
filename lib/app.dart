@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/api/session_expiry.dart';
+import 'shared/providers/auth_provider.dart';
 import 'theme/theme_data.dart';
 import 'router/app_router.dart';
 
@@ -8,6 +10,15 @@ class ZashaApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Handler global "sesi berakhir" (401 dari backend — lihat ApiClient
+    // onError): hapus token + reset auth state, lalu arahkan ke login.
+    // Assignment di build idempotent (closure sama tiap rebuild); ZashaApp
+    // root widget, jadi ref selalu hidup selama app jalan.
+    SessionExpiry.onExpired = () {
+      ref.read(authProvider.notifier).sessionExpired();
+      ref.read(routerProvider).go('/login');
+    };
+
     return MaterialApp.router(
       title: 'Zasha',
       theme: AppTheme.light(),

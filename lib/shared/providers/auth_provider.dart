@@ -139,6 +139,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _ref.invalidate(profileProvider);
   }
 
+  /// Bersih-bersih LOKAL saat sesi berakhir (backend balas 401 — token
+  /// kedaluwarsa/di-revoke). BEDA dari [logout]: tidak memanggil API apa pun
+  /// (token sudah mati; DELETE fcm-token / POST logout pasti 401 lagi).
+  /// Dipanggil dari SessionExpiry handler di app.dart.
+  Future<void> sessionExpired() async {
+    await AuthStorage.clear();
+    state = const AuthState(error: 'Sesi kamu berakhir. Silakan login ulang.');
+    _ref.invalidate(profileProvider);
+  }
+
   Future<bool> checkAuth() async {
     final token = await AuthStorage.getToken();
     return token != null && token.isNotEmpty;

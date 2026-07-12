@@ -3,11 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../../theme/colors.dart';
 import '../domain/jastip_models.dart';
 
-/// Section "Explore Categories" — judul + subjudul + link "More" + baris
-/// kategori horizontal scroll. Kategori dari enum `JastipKategori` (data
-/// nyata yang ada); karena enum tidak punya gambar, tiap kategori dirender
-/// sebagai icon tile (bukan foto) — filter biasa, BUKAN tab dengan konten
-/// berbeda. Tap = filter kategori (setKategori di notifier).
+/// Section kategori jastip — header + baris tile horizontal scroll.
+/// Tiap kategori punya warna aksen sendiri (ala grocery app modern);
+/// state aktif = tile terisi warna aksen + shadow + animasi halus.
+/// Tap = filter kategori (setKategori di notifier) — fungsi tidak berubah.
 class JastipCategoryRow extends StatelessWidget {
   final JastipKategori active;
   final ValueChanged<JastipKategori> onKategori;
@@ -21,78 +20,34 @@ class JastipCategoryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final hPad = MediaQuery.sizeOf(context).width * 0.04;
     return Padding(
-      padding: EdgeInsets.fromLTRB(hPad, 16, 0, 4),
+      padding: EdgeInsets.fromLTRB(hPad, 18, 0, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: EdgeInsets.only(right: hPad),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: const Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            const TextSpan(
-                              text: 'Explore ',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.navy,
-                              ),
-                            ),
-                            TextSpan(
-                              text: 'Categories',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.gold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Temukan makanan favorit by cuisine',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.slate400,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // "More ›" — dekoratif. Semua kategori sudah tampil di row
-                // bawah & tidak ada layar "all categories" terpisah, jadi
-                // sengaja non-tappable (bukan link mati ke navigasi fiktif).
-                const Padding(
-                  padding: EdgeInsets.only(top: 2, left: 8),
-                  child: Text(
-                    'More ›',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
+                Text(
+                  'Kategori',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyDark,
+                    letterSpacing: -0.3,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           SizedBox(
-            height: 100,
+            height: 96,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.only(right: hPad),
               itemCount: JastipKategori.values.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 18),
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (_, i) {
                 final k = JastipKategori.values[i];
                 return _CategoryTile(
@@ -109,7 +64,9 @@ class JastipCategoryRow extends StatelessWidget {
   }
 }
 
-/// Tile kategori: icon bulat soft-bg 72px + label. Active = navy filled.
+/// Tile kategori: squircle 64px dengan warna aksen per-kategori + label.
+/// Aktif → terisi penuh warna aksen, icon putih, shadow berwarna, dan
+/// label menebal — transisi via AnimatedContainer (250ms).
 class _CategoryTile extends StatelessWidget {
   final JastipKategori kategori;
   final bool active;
@@ -120,60 +77,79 @@ class _CategoryTile extends StatelessWidget {
     required this.onTap,
   });
 
-  // Icon representatif per kategori (data kategori = enum tanpa gambar).
-  IconData get _icon {
+  // Icon + warna aksen representatif per kategori (data kategori = enum
+  // tanpa gambar). Warna dari palet semantic yang sudah ada.
+  (IconData, Color) get _look {
     switch (kategori) {
       case JastipKategori.semua:
-        return Icons.apps_rounded;
+        return (Icons.grid_view_rounded, AppColors.navy);
       case JastipKategori.makanan:
-        return Icons.restaurant_rounded;
+        return (Icons.ramen_dining_rounded, AppColors.warning);
       case JastipKategori.minuman:
-        return Icons.local_cafe_rounded;
+        return (Icons.emoji_food_beverage_rounded, AppColors.info);
       case JastipKategori.snack:
-        return Icons.bakery_dining_rounded;
+        return (Icons.cookie_rounded, AppColors.goldDark);
       case JastipKategori.sembako:
-        return Icons.shopping_basket_rounded;
+        return (Icons.shopping_basket_rounded, AppColors.success);
       case JastipKategori.lainnya:
-        return Icons.category_rounded;
+        return (Icons.auto_awesome_rounded, AppColors.slate600);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final (icon, accent) = _look;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(22),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 68,
-            height: 68,
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            width: 62,
+            height: 62,
             decoration: BoxDecoration(
-              color: active
-                  ? AppColors.navy
-                  : AppColors.navy.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(20),
+              color: active ? accent : accent.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(21),
+              border: Border.all(
+                color: active
+                    ? Colors.transparent
+                    : accent.withValues(alpha: 0.18),
+              ),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.38),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ]
+                  : null,
             ),
             alignment: Alignment.center,
             child: Icon(
-              _icon,
-              size: 28,
-              color: active ? Colors.white : AppColors.navy,
+              icon,
+              size: 27,
+              color: active ? Colors.white : accent,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           SizedBox(
-            width: 72,
-            child: Text(
-              kategori.label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            width: 68,
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 200),
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: active ? AppColors.navy : AppColors.slate600,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: active ? AppColors.navyDark : AppColors.slate600,
+              ),
+              child: Text(
+                kategori.label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
