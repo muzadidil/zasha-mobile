@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/config/polling_config.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../core/realtime/chat_pusher_service.dart';
@@ -119,6 +120,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// pesan confirmed (id>0, termasuk readAt utk ceklist); pesan lokal
   /// optimistic (id==0, pending/failed) dipertahankan di ekor list.
   Future<void> _pollHistory() async {
+    if (!PollingConfig.enabled) return;
     if (_pollBusy || state.loadingInitial || state.sending) return;
     _pollBusy = true;
     try {

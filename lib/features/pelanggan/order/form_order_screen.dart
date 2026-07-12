@@ -13,6 +13,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:vibration/vibration.dart';
+import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -1747,7 +1748,13 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       setState(() {}); // rebuild buat update label MM:SS
       _checkTimeout();
       // Polling fallback (in-flight guard _polling ada di dalam _poll).
-      if (++_pollTick % 5 == 0 && _appInForeground && !_matched && !_timedOut) {
+      // PollingConfig.enabled = kill-switch admin (Filament → Pengaturan
+      // → tab Polling) — default aktif, fail-open kalau fetch gagal.
+      if (++_pollTick % 5 == 0 &&
+          PollingConfig.enabled &&
+          _appInForeground &&
+          !_matched &&
+          !_timedOut) {
         _poll();
       }
     });

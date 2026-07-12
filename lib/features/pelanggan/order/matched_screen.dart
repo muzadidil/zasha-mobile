@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -179,7 +180,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
     // _onRealtimeEvent), PLUS polling fallback tiap 10 detik.
     if (!_order.isFinal) _poll();
     _fallbackPoll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!mounted || !_appInForeground || _order.isFinal) return;
+      if (!mounted ||
+          !PollingConfig.enabled ||
+          !_appInForeground ||
+          _order.isFinal) {
+        return;
+      }
       _poll();
     });
     _initRealtime();

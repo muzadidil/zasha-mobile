@@ -54,6 +54,9 @@ class ApiEndpoints {
   // GET /v1/home → { mitra_aktif, total_terdaftar, orderan_terbaru: [...] }
   static const String home = '/v1/home';
 
+  // Flag remote (polling.enabled, dll) — fetch sekali saat app start.
+  static const String appConfig = '/v1/app-config';
+
   // Notifikasi pelanggan (Layer 1 backend). Pagination 20/page.
   // ID = UUID String (default Laravel Notifications), bukan integer.
   static const String pelangganNotifications = '/v1/pelanggan/notifications';
