@@ -23,6 +23,32 @@ class OrderKategori {
   }
 }
 
+/// Toko jastip asal order — non-null hanya untuk order kategori Jastip
+/// (backend: `BiddingPresenter::order()`, field `jastip_toko`). Null untuk
+/// order kategori Umum.
+class JastipTokoRef {
+  final int id;
+  final String nama;
+  final double lat;
+  final double lng;
+
+  const JastipTokoRef({
+    required this.id,
+    required this.nama,
+    required this.lat,
+    required this.lng,
+  });
+
+  factory JastipTokoRef.fromJson(Map<String, dynamic> json) {
+    return JastipTokoRef(
+      id: (json['id'] as num).toInt(),
+      nama: (json['nama'] ?? '') as String,
+      lat: BiddingOrder._toDouble(json['lat']),
+      lng: BiddingOrder._toDouble(json['lng']),
+    );
+  }
+}
+
 /// Lokasi live mitra yang lagi menuju pelanggan. Backend kirim payload ini
 /// hanya pas order.status='sepakat' (mitra sudah ambil + lagi sampling GPS).
 /// Kalau mitra belum kirim posisi, field-nya null di response.
@@ -74,6 +100,7 @@ class BiddingOrder {
   final String? pin;
   final ZashaInfo? zasha;
   final MitraLocation? mitraLocation;
+  final JastipTokoRef? jastipToko;
 
   const BiddingOrder({
     this.id = 0,
@@ -99,6 +126,7 @@ class BiddingOrder {
     this.pin,
     this.zasha,
     this.mitraLocation,
+    this.jastipToko,
   });
 
   // ── Status canonical (sumber: backend Order model) ──────────────────────
@@ -119,6 +147,10 @@ class BiddingOrder {
 
   bool get isSepakat  => status == statusSepakat;
   bool get isBerjalan => status == statusBerjalan;
+
+  /// True kalau order ini kategori Jastip (belanja/titip beli dari toko),
+  /// bukan kategori Umum.
+  bool get isJastip => jastipToko != null;
 
   /// Order sudah selesai / dibatalkan / expired — polling stop, tidak akan
   /// berubah status lagi.
@@ -159,6 +191,11 @@ class BiddingOrder {
           ? null
           : MitraLocation.fromJson(
               json['mitra_location'] as Map<String, dynamic>,
+            ),
+      jastipToko: json['jastip_toko'] == null
+          ? null
+          : JastipTokoRef.fromJson(
+              json['jastip_toko'] as Map<String, dynamic>,
             ),
     );
   }
@@ -206,6 +243,7 @@ class BiddingOrder {
       pin: pin ?? this.pin,
       zasha: zasha ?? this.zasha,
       mitraLocation: mitraLocation ?? this.mitraLocation,
+      jastipToko: jastipToko,
     );
   }
 

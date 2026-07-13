@@ -637,6 +637,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
               ],
             ),
             const SizedBox(height: 14),
+            // Stepper 5-tahap khusus order Jastip — order Umum tidak
+            // menampilkan ini sama sekali (tampilan lama tidak berubah).
+            if (_order.isJastip) ...[
+              _JastipStepper(status: _order.status),
+              const SizedBox(height: 14),
+            ],
             _buildMitraRow(mitra),
             const SizedBox(height: 14),
             Container(
@@ -1322,3 +1328,118 @@ const List<Color> _palette = <Color>[
   Color(0xFFE07A2F),
   Color(0xFF8B5CF6),
 ];
+
+/// Stepper horizontal 5-tahap khusus order Jastip. Dipetakan LANGSUNG dari
+/// `order.status` existing (mencari/nego/sepakat/berjalan/selesai) —
+/// TIDAK ada sub-status baru. "berjalan" sengaja mewakili gabungan
+/// belanja+antar karena backend belum bedakan keduanya.
+///
+/// Animasi implicit-only (AnimatedContainer + AnimatedSwitcher) — tidak
+/// pakai AnimationController supaya ringan, sesuai widget stepper lain
+/// di codebase ini (lihat _StatusSteps di app mitra, tracking_screen.dart).
+class _JastipStepper extends StatelessWidget {
+  final String status;
+  const _JastipStepper({required this.status});
+
+  static const _labels = <String>[
+    'Mencari Jastip',
+    'Nego Ongkir',
+    'Sepakat',
+    'Proses Belanja & Antar',
+    'Selesai',
+  ];
+
+  static const _animDuration = Duration(milliseconds: 350);
+
+  int get _activeIdx {
+    switch (status) {
+      case BiddingOrder.statusMencari:
+        return 0;
+      case BiddingOrder.statusNego:
+        return 1;
+      case BiddingOrder.statusSepakat:
+        return 2;
+      case BiddingOrder.statusBerjalan:
+        return 3;
+      case BiddingOrder.statusSelesai:
+        return 4;
+      default:
+        // MatchedScreen cuma render widget ini pas status sepakat/berjalan
+        // (lihat build()) — fallback ke 'sepakat' aman untuk status tak
+        // dikenal (mis. data lama/legacy).
+        return 2;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _activeIdx;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: List.generate(_labels.length * 2 - 1, (i) {
+            // Index genap = dot tahap, index ganjil = garis penghubung.
+            if (i.isOdd) {
+              final segmentIdx = i ~/ 2;
+              final filled = segmentIdx < active;
+              return Expanded(
+                child: AnimatedContainer(
+                  duration: _animDuration,
+                  curve: Curves.easeInOut,
+                  height: 3,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: filled ? AppColors.gold : AppColors.slate200,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              );
+            }
+            final stepIdx = i ~/ 2;
+            final done = stepIdx < active;
+            final isActive = stepIdx == active;
+            return AnimatedContainer(
+              duration: _animDuration,
+              curve: Curves.easeInOut,
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: (done || isActive) ? AppColors.gold : AppColors.slate200,
+                border: isActive
+                    ? Border.all(color: AppColors.navy, width: 2)
+                    : null,
+              ),
+              child: done
+                  ? const Icon(Icons.check, size: 13, color: AppColors.navyDark)
+                  : Text(
+                      '${stepIdx + 1}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color:
+                            isActive ? AppColors.navyDark : AppColors.slate400,
+                      ),
+                    ),
+            );
+          }),
+        ),
+        const SizedBox(height: 8),
+        AnimatedSwitcher(
+          duration: _animDuration,
+          child: Text(
+            'Tahap ${active + 1}/5 — ${_labels[active]}',
+            key: ValueKey(active),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navy,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

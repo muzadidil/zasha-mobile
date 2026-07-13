@@ -1,6 +1,6 @@
-// Form order â€” konsep bidding ala inDrive.
+// Form order — konsep bidding ala inDrive.
 // User set budget + alamat, lalu tap "Cari Mitra" untuk masuk ke bidding screen
-// (radar pulse â†’ offer cards dari mitra).
+// (radar pulse → offer cards dari mitra).
 //
 // Logic backend (payload + Riverpod) dipertahankan. Layout di-redesign.
 
@@ -76,40 +76,40 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   final _descController = TextEditingController();
 
   // Mode catatan: false = teks bebas, true = tabel keterangan + nominal.
-  // Default TABEL â€” kebanyakan order punya rincian item/biaya. User yang
+  // Default TABEL — kebanyakan order punya rincian item/biaya. User yang
   // cuma butuh teks bebas tinggal toggle ke "Catatan".
   bool _useTabel = true;
   final List<_TabelRow> _tabelRows = <_TabelRow>[];
 
   int _budget = _budgetFloor;
-  // Alamat tujuan SELALU dari GPS realtime â€” pilihan "alamat tersimpan"
+  // Alamat tujuan SELALU dari GPS realtime — pilihan "alamat tersimpan"
   // disembunyikan dari UI (data tetap dikirim ke backend dengan struktur
   // sama, cuma sumbernya dikunci ke GPS, lihat _resolveLatLng()).
   final String _metodeBayar = 'cash';
   bool _submitting = false;
 
-  // â”€â”€ Pickup (jastip) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Pickup (jastip) ─────────────────────────────────────────────────
   // Hanya aktif kalau _selectedCategory!.butuhAlamatPickup == true. Diisi
-  // pelanggan via Places autocomplete sheet â€” bukan reuse alamat tujuan.
+  // pelanggan via Places autocomplete sheet — bukan reuse alamat tujuan.
   String? _pickupAlamat;
   double? _pickupLat;
   double? _pickupLng;
 
   // Estimasi harga hasil POST /order/estimasi-harga. Auto-fill _budget pas
-  // dapat respons baru â€” pelanggan tetap bisa override via slider.
+  // dapat respons baru — pelanggan tetap bisa override via slider.
   EstimasiHarga? _estimasi;
   bool _loadingEstimasi = false;
   int _estimasiTicket = 0;
   Timer? _estimasiDebounce;
   // True = _budget terakhir ditentukan oleh estimasi, jadi boleh ditimpa
-  // pas estimasi berubah. False = user manual adjust budget â€” JANGAN timpa.
+  // pas estimasi berubah. False = user manual adjust budget — JANGAN timpa.
   bool _budgetFromEstimasi = false;
 
-  // â”€â”€ Map display state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Cuma untuk visual context â€” TIDAK mengubah _resolveLatLng() yang
+  // ── Map display state ─────────────────────────────────────────────
+  // Cuma untuk visual context — TIDAK mengubah _resolveLatLng() yang
   // dipanggil di submit path. Map track koord GPS yang sama yang bakal
   // dikirim ke backend. Google Map (SDK mobile, gratis unlimited) full-screen
-  // di belakang sheet â€” gaya sama dengan tracking mitra.
+  // di belakang sheet — gaya sama dengan tracking mitra.
   gmaps.GoogleMapController? _gmapCtrl;
   double? _displayLat;
   double? _displayLng;
@@ -119,7 +119,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
 
   int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
 
-  // Fallback koordinat Gresik â€” dipakai saat permission GPS denied / timeout.
+  // Fallback koordinat Gresik — dipakai saat permission GPS denied / timeout.
   static const double _defaultLat = -7.1556;
   static const double _defaultLng = 112.6531;
 
@@ -131,7 +131,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     _tabelRows.add(_TabelRow());
     // _selectedCategory akan di-set saat data dari kategoriListProvider tiba.
     // Lihat _ensureSelectedCategory() yang dipanggil dari build().
-    // Trigger resolve koord awal untuk map header â€” pakai postFrame supaya
+    // Trigger resolve koord awal untuk map header — pakai postFrame supaya
     // setState gak diluar build pass.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshDisplayCoord();
@@ -139,7 +139,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   }
 
   /// Resolve koord untuk visual map header. Pakai _resolveLatLng() yang
-  /// SAMA dengan submit path â€” single source of truth. Ticket counter
+  /// SAMA dengan submit path — single source of truth. Ticket counter
   /// invalidate response yang udah stale.
   Future<void> _refreshDisplayCoord() async {
     final ticket = ++_displayTicket;
@@ -148,7 +148,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       final c = await _resolveLatLng();
       if (!mounted || ticket != _displayTicket) return;
       if (c == null) {
-        // Defensif â€” _resolveLatLng() saat ini selalu return non-null
+        // Defensif — _resolveLatLng() saat ini selalu return non-null
         // (GPS atau fallback Gresik), tapi tetap di-handle.
         setState(() {
           _displayLat = null;
@@ -165,7 +165,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       _gmapCtrl?.animateCamera(
         gmaps.CameraUpdate.newLatLngZoom(gmaps.LatLng(c.lat, c.lng), 16),
       );
-      // Tujuan koord berubah â†’ recalc estimasi kalau kategori jastip + pickup
+      // Tujuan koord berubah → recalc estimasi kalau kategori jastip + pickup
       // sudah ada. No-op kalau syarat belum lengkap.
       _maybeRequestEstimasi();
     } catch (_) {
@@ -217,7 +217,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
   bool get _isFormValid {
     if (_selectedCategory == null) return false;
     if (_budget < _budgetMin) return false;
-    // Jastip: kategori dgn butuh_alamat_pickup=true â†’ pickup wajib di-set.
+    // Jastip: kategori dgn butuh_alamat_pickup=true → pickup wajib di-set.
     if ((_selectedCategory?.butuhAlamatPickup ?? false)) {
       if (_pickupLat == null || _pickupLng == null) return false;
     }
@@ -271,8 +271,8 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
           _budget = picked.hargaMinimum;
           _budgetFromEstimasi = false;
         }
-        // Pindah ke kategori yg gak butuh pickup â†’ clear state pickup biar
-        // submit gak kebawa data lama. Pindah antar kategori jastip â†’ keep
+        // Pindah ke kategori yg gak butuh pickup → clear state pickup biar
+        // submit gak kebawa data lama. Pindah antar kategori jastip → keep
         // pickup, tapi estimasi lama gak relevan (tarif beda).
         if (!picked.butuhAlamatPickup) {
           _pickupAlamat = null;
@@ -287,7 +287,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     }
   }
 
-  /// Single source of truth untuk koord submit + display â€” selalu GPS
+  /// Single source of truth untuk koord submit + display — selalu GPS
   /// realtime. Fallback ke Gresik default kalau permission denied / timeout
   /// (perilaku lama dipertahankan).
   Future<({double lat, double lng})?> _resolveLatLng() async {
@@ -302,7 +302,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       }
       // Fast path: pakai last-known position kalau ada (native cache, ~instan).
       // Akurasi cukup buat lokasi order (city-scale matching). Hemat 1-8 detik
-      // tunggu GPS warm-up â€” masalah utama tombol "Cari Mitra" kerasa nyangkut.
+      // tunggu GPS warm-up — masalah utama tombol "Cari Mitra" kerasa nyangkut.
       final last = await Geolocator.getLastKnownPosition();
       if (last != null) {
         return (lat: last.latitude, lng: last.longitude);
@@ -339,7 +339,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     try {
       final coord = await _resolveLatLng();
       if (coord == null) {
-        // Defensive â€” _resolveLatLng() saat ini selalu return non-null
+        // Defensive — _resolveLatLng() saat ini selalu return non-null
         // (GPS atau fallback Gresik), tapi tetap di-handle kalau berubah.
         if (!mounted) return;
         setState(() => _submitting = false);
@@ -363,7 +363,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             lokasiLat: coord.lat,
             lokasiLng: coord.lng,
             metodeBayar: _metodeBayar,
-            timeoutSeconds: 60, // 1 menit â€” auto-cancel kalau no mitra
+            timeoutSeconds: 60, // 1 menit — auto-cancel kalau no mitra
             rincian: _buildRincian(),
             alamatPickup: needsPickup ? _pickupAlamat : null,
             alamatPickupLat: needsPickup ? _pickupLat : null,
@@ -390,7 +390,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
       // minimum, blacklist). Pakai modal AlertDialog supaya message
       // backend ke-display utuh (sering panjang) + CTA ke /riwayat buat
       // case "selesaikan order dulu" / "beri rating dulu". Non-422
-      // (network/server) tetap pakai SnackBar â€” error transient.
+      // (network/server) tetap pakai SnackBar — error transient.
       if (e.statusCode == 422) {
         await showDialog<void>(
           context: context,
@@ -458,9 +458,9 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
           backgroundColor: AppColors.bgWash,
           body: Stack(
             children: [
-              // â”€â”€ Peta full-screen (Google Map, read-only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+              // ── Peta full-screen (Google Map, read-only) ──────────────
               Positioned.fill(child: _buildFullMap()),
-              // â”€â”€ Back button overlay (kiri-atas, gaya tracking mitra) â”€â”€â”€
+              // ── Back button overlay (kiri-atas, gaya tracking mitra) ───
               Positioned(
                 top: MediaQuery.of(context).padding.top + 8,
                 left: 12,
@@ -482,7 +482,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   ),
                 ),
               ),
-              // â”€â”€ Bottom sheet draggable â€” isi form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+              // ── Bottom sheet draggable — isi form ────────────────────
               _buildFormSheet(cat, list),
             ],
           ),
@@ -492,7 +492,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Form sheet (draggable, gaya tracking mitra) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Form sheet (draggable, gaya tracking mitra) ──────────────────────
   // Semua card form pindah ke sini. initialChildSize 0.40 sinkron dengan
   // padding bottom peta di _buildFullMap() supaya pin tetap kelihatan di
   // area peta yang tidak ketutup sheet.
@@ -530,7 +530,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            // Judul â€” pengganti header navy lama.
+            // Judul — pengganti header navy lama.
             const Text(
               'Buat Pesanan',
               style: TextStyle(
@@ -695,7 +695,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Card: Kategori â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Card: Kategori ──────────────────────────────────────────────────────
   Widget _buildKategoriCard(Kategori cat, List<Kategori> all) {
     return _card(
       onTap: () => _pickCategory(all),
@@ -752,7 +752,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // Card alamat tujuan dihapus dari tampilan â€” alamat tujuan tetap GPS
+  // Card alamat tujuan dihapus dari tampilan — alamat tujuan tetap GPS
   // realtime (lihat _resolveLatLng()), tidak ditampilkan ke user sama
   // sekali.
 
@@ -914,7 +914,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Card: Deskripsi (opsional) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Card: Deskripsi (opsional) ──────────────────────────────────────────
   Widget _buildDeskripsiCard() {
     return _card(
       child: Column(
@@ -1205,7 +1205,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Bottom CTA bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Bottom CTA bar ──────────────────────────────────────────────────────
   Widget _buildCtaBar() {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -1236,7 +1236,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                   )
                 : const Icon(Icons.search, size: 22),
             label: Text(
-              _submitting ? 'Mencari mitraâ€¦' : 'Cari Mitra',
+              _submitting ? 'Mencari mitra…' : 'Cari Mitra',
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
@@ -1261,7 +1261,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Pickup (jastip) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Pickup (jastip) ─────────────────────────────────────────────────
   /// Buka layar GooglePickupMapPickerScreen (Google Maps — khusus pickup
   /// jastip, terpisah dari MapPickerScreen OSM yang dipakai "Alamat
   /// Tersimpan"). Pelanggan bisa search autocomplete ATAU geser peta untuk
@@ -1332,7 +1332,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
           if (!_budgetFromEstimasi &&
               _budget != _budgetFloor &&
               _budget != _budgetMin) {
-            // user manual adjust â†’ jangan timpa
+            // user manual adjust → jangan timpa
           } else {
             final clamped = result.estimasiHarga < _budgetMin
                 ? _budgetMin
@@ -1345,7 +1345,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
         });
       } catch (_) {
         if (!mounted || ticket != _estimasiTicket) return;
-        // Silent fail â€” estimasi sifatnya advisory, banner sembunyi aja.
+        // Silent fail — estimasi sifatnya advisory, banner sembunyi aja.
         setState(() {
           _estimasi = null;
           _loadingEstimasi = false;
@@ -1451,7 +1451,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             ),
             SizedBox(width: 10),
             Text(
-              'Menghitung estimasiâ€¦',
+              'Menghitung estimasi…',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -1506,7 +1506,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ White card helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── White card helper ───────────────────────────────────────────────────
   Widget _card({required Widget child, VoidCallback? onTap}) {
     final container = Container(
       padding: const EdgeInsets.all(16),
@@ -1547,9 +1547,9 @@ String _formatRp(int n) {
 }
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 // CATEGORY PICKER SHEET
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 class _CategorySheet extends StatelessWidget {
   final Kategori? selected;
   final List<Kategori> items;
@@ -1652,9 +1652,9 @@ class _CategorySheet extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 // BIDDING SCREEN (radar pulse + offer cards from mitra)
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 class _BiddingScreen extends ConsumerStatefulWidget {
   final BiddingOrder initialOrder;
   final Kategori kategori;
@@ -1691,13 +1691,13 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   Timer? _countdownTimer;
   bool _appInForeground = true;
 
-  // Pusher realtime â€” subscribe channel `private-order.{uuid}`.
+  // Pusher realtime — subscribe channel `private-order.{uuid}`.
   // Listener handle TawaranMasuk (refresh offers) + OrderSepakat (auto matched
   // kalau accept dari device lain). Polling tetap jalan sebagai fallback
   // interval extended (15s default, 5s kalau Pusher gak available).
   StreamSubscription<OrderRealtimeEvent>? _rtSub;
 
-  // In-flight guard untuk _poll â€” Pusher event burst bisa trigger 5+ _poll
+  // In-flight guard untuk _poll — Pusher event burst bisa trigger 5+ _poll
   // bersamaan, plus polling timer juga firing. Tanpa guard, response yang
   // mendarat last "menang" setState, bisa overwrite state newer dgn older.
   bool _polling = false;
@@ -1714,10 +1714,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   // 1.5s = pulse pertama jelas, sisanya silent (UI tetap update via _poll).
   DateTime? _lastTawaranNotifAt;
 
-  // â”€â”€ Radar map background â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Google Map di belakang radar pulse â€” visual context "area pencarian"
+  // ── Radar map background ────────────────────────────────────────────
+  // Google Map di belakang radar pulse — visual context "area pencarian"
   // di sekitar lokasi pelanggan. Zoom out tiap 5 detik via animateCamera
-  // (animasi smooth native Google Map â€” gak perlu AnimationController
+  // (animasi smooth native Google Map — gak perlu AnimationController
   // manual seperti versi flutter_map dulu). Min cap di zoom 12 (~5km
   // radius) supaya gak jadi peta dunia kalau order lama matched.
   gmaps.GoogleMapController? _radarGmapCtrl;
@@ -1726,7 +1726,13 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   static const double _radarMinZoom = 12;
   static const double _radarZoomStep = 0.5;
   static const Duration _radarZoomInterval = Duration(seconds: 5);
+  static const Duration _radarZoomAnimDuration = Duration(milliseconds: 1800);
   double _radarZoom = _radarStartZoom;
+  // Guard: true selama animateCamera masih berjalan (durasi tetap
+  // _radarZoomAnimDuration, di-track manual — Future dari animateCamera
+  // selesai begitu perintah DIKIRIM ke platform, bukan begitu animasi
+  // visual kelar). Cegah tick berikutnya meng-interrupt animasi berjalan.
+  bool _zoomAnimating = false;
 
   // Timer fallback terpisah — interval dinamis dari PollingConfig (admin
   // atur via Filament), bukan dihitung dari modulo ticker 1s.
@@ -1762,7 +1768,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       _checkTimeout();
     });
     // Zoom out tiap 5 detik untuk kesan "area pencarian membesar".
-    // Stop di zoom 12 â€” lebih dari itu skala terlalu kasar buat user
+    // Stop di zoom 12 — lebih dari itu skala terlalu kasar buat user
     // ngerti konteks lokasi. animateCamera Google Map sudah smooth.
     _zoomOutTimer = Timer.periodic(_radarZoomInterval, (_) => _triggerZoomStep());
   }
@@ -1771,16 +1777,26 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     if (!mounted) return;
     final ctrl = _radarGmapCtrl;
     if (ctrl == null) return;
-    // Sudah hit cap â†’ stop trigger
+    // Animasi sebelumnya masih jalan → skip tick ini, jangan interrupt.
+    if (_zoomAnimating) return;
+    // Sudah hit cap → stop trigger
     if (_radarZoom <= _radarMinZoom) return;
     final target = (_radarZoom - _radarZoomStep).clamp(_radarMinZoom, _radarStartZoom);
     _radarZoom = target;
+    _zoomAnimating = true;
     ctrl.animateCamera(
       gmaps.CameraUpdate.newLatLngZoom(
         gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
         target,
       ),
+      duration: _radarZoomAnimDuration,
     );
+    // Future animateCamera selesai begitu perintah terkirim ke platform
+    // (bukan begitu animasi visual kelar) — pakai delay manual matching
+    // durasi animasi supaya guard ini akurat.
+    Future.delayed(_radarZoomAnimDuration, () {
+      if (mounted) _zoomAnimating = false;
+    });
   }
 
   @override
@@ -1792,7 +1808,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     _radarGmapCtrl?.dispose();
     _rtSub?.cancel();
     // Decrement Pusher channel ref-count. MatchedScreen mungkin masih
-    // subscribe channel sama â€” service handle ref-counting, channel asli baru
+    // subscribe channel sama — service handle ref-counting, channel asli baru
     // di-unsubscribe saat ref-count = 0.
     PusherService.instance.unsubscribeOrder(_order.uuid);
     super.dispose();
@@ -1827,38 +1843,38 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     if (!mounted) return;
     // Setelah matched, _BiddingScreen state masih hidup (widget masih
     // di-mount, build cuma return MatchedScreen sbg child). Event tetep
-    // di-deliver ke handler ini, tapi kita ignore â€” MatchedScreen punya
+    // di-deliver ke handler ini, tapi kita ignore — MatchedScreen punya
     // handler-nya sendiri (ref-counted via PusherService).
     if (_matched) return;
     switch (event) {
       case TawaranMasukEvent():
-        // Offer baru masuk â€” fastest path: refetch /status biar offer list +
+        // Offer baru masuk — fastest path: refetch /status biar offer list +
         // status sinkron. Polling fallback tetap jalan tapi event ini bikin
         // UX instan.
         _notifyTawaranMasuk();
         _poll();
       case OrderSepakatEvent():
-        // Status flip ke sepakat (mis. accept dari device lain) â€” refetch
+        // Status flip ke sepakat (mis. accept dari device lain) — refetch
         // supaya _order.zasha + harga_sepakat ke-update sebelum render
         // matched view.
         _poll();
       case OrderStatusChangedEvent(status: final s):
-        // Status change apa pun â†’ refetch. Gak risk salah render.
+        // Status change apa pun → refetch. Gak risk salah render.
         if (s.isNotEmpty) _poll();
       case OrderBerjalanEvent() || MitraLocationUpdatedEvent():
-        // Tidak relevan di bidding screen (status pre-sepakat) â€” diabaikan.
+        // Tidak relevan di bidding screen (status pre-sepakat) — diabaikan.
         break;
     }
   }
 
-  /// Getar + SnackBar "Ada tawaran masuk!" â€” biar user yang HP-nya di
+  /// Getar + SnackBar "Ada tawaran masuk!" — biar user yang HP-nya di
   /// saku/meja sadar ada offer baru tanpa harus melototin layar (kayak
-  /// inDrive). HANYA pas app kebuka â€” kasus app-tertutup ditangani FCM
+  /// inDrive). HANYA pas app kebuka — kasus app-tertutup ditangani FCM
   /// terpisah (belum ada).
   ///
   /// Throttle 1.5s via [_lastTawaranNotifAt]: burst event jangan bikin HP
   /// getar belasan kali. Polling/refetch tetep jalan (logika tawaran tidak
-  /// disentuh) â€” yang di-throttle cuma side-effect getar+SnackBar.
+  /// disentuh) — yang di-throttle cuma side-effect getar+SnackBar.
   Future<void> _notifyTawaranMasuk() async {
     final now = DateTime.now();
     final last = _lastTawaranNotifAt;
@@ -1866,7 +1882,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         now.difference(last) > const Duration(milliseconds: 1500);
     _lastTawaranNotifAt = now;
     if (!cooledDown) return;
-    // Pola 2 pulse strong (250ms, gap 120ms, 250ms) â€” total ~620ms. Bukan
+    // Pola 2 pulse strong (250ms, gap 120ms, 250ms) — total ~620ms. Bukan
     // tik kecil ala HapticFeedback; ngeh walau HP di saku.
     // Try/catch: device tanpa vibrator atau platform unsupported (web).
     try {
@@ -1903,7 +1919,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       );
   }
 
-  // â”€â”€ Countdown helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Countdown helpers ───────────────────────────────────────────────────
   Duration get _remaining {
     final to = _order.timeoutAt;
     if (to == null) return Duration.zero;
@@ -1919,9 +1935,9 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   // Dipanggil setiap detik. Kalau order:
-  // - sudah matched / sudah timed-out / lagi accept / lagi cancel â†’ skip.
-  // - timeoutAt belum kelewat â†’ skip.
-  // - status sudah pindah dari biddable (mis. backend flip ke sepakat) â†’
+  // - sudah matched / sudah timed-out / lagi accept / lagi cancel → skip.
+  // - timeoutAt belum kelewat → skip.
+  // - status sudah pindah dari biddable (mis. backend flip ke sepakat) →
   //   stop ticker, biar _poll yang handle render matched.
   // Selain itu trigger auto-cancel.
   void _checkTimeout() {
@@ -1946,14 +1962,14 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
           .read(biddingRepositoryProvider)
           .cancelOrder(_order.uuid, 'Waktu habis - tidak ada mitra');
     } catch (_) {
-      // 422 lazim â†’ order sudah sepakat duluan (race antara countdown 60s
+      // 422 lazim → order sudah sepakat duluan (race antara countdown 60s
       // dan OrderSepakat Pusher event yang lagi in-flight). Tandai supaya
       // kita re-check status sebelum render expired screen.
       cancelOk = false;
     }
     if (!mounted) return;
     if (!cancelOk) {
-      // Refetch â€” kalau ternyata sepakat di backend, render matched view
+      // Refetch — kalau ternyata sepakat di backend, render matched view
       // bukan expired. _poll() udah handle setState(_matched=true) di line
       // 1768-ish kalau order.isSepakat.
       await _poll();
@@ -1990,7 +2006,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       });
       // Status sudah pindah ke sepakat/berjalan/selesai/batal/expired →
       // stop countdown ticker (gak ada lagi yang ditunggu).
-      // Bidding orders TIDAK pakai status 'pending' â€” itu legacy FCFS.
+      // Bidding orders TIDAK pakai status 'pending' — itu legacy FCFS.
       if (!res.order.isBiddable) {
         _countdownTimer?.cancel();
         // Backend bisa pindahin status ke sepakat tanpa accept dari sisi kita
@@ -2006,8 +2022,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     }
   }
 
-  /// Tombol naik harga â†’ PATCH ke server. JANGAN update _currentBid sebelum
-  /// response sukses â€” biar harga di layar selalu = harga di DB (no drift).
+  /// Tombol naik harga → PATCH ke server. JANGAN update _currentBid sebelum
+  /// response sukses — biar harga di layar selalu = harga di DB (no drift).
   /// Server raise-only: 422 kalau target <= current.
   Future<void> _onPlus() async {
     if (_raisingHarga ||
@@ -2024,7 +2040,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
           .raiseHarga(_order.uuid, target)
           .timeout(const Duration(seconds: 10));
       if (!mounted) {
-        // Widget sudah dispose saat response datang â€” reset flag supaya
+        // Widget sudah dispose saat response datang — reset flag supaya
         // tidak nyangkut kalau widget di-rebuild.
         _raisingHarga = false;
         return;
@@ -2114,10 +2130,10 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       nama: api.zasha.nama,
       rating: api.zasha.ratingAvg,
       trips: api.zasha.totalOrder,
-      // Slot legacy â€” tidak di-render lagi di _OfferCard. Tetap diisi
+      // Slot legacy — tidak di-render lagi di _OfferCard. Tetap diisi
       // sentinel supaya _MatchedScreen + _buildMitraRow tidak break.
       kendaraan: 'Mitra Zasha',
-      plat: 'â€”',
+      plat: '—',
       warna: _palette[idx],
       eta: 0,
       jarak: 0,
@@ -2139,7 +2155,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       );
     }
     if (_matched) {
-      // hargaDeal fallback chain preserved verbatim â€” _matchedApiOffer cuma
+      // hargaDeal fallback chain preserved verbatim — _matchedApiOffer cuma
       // ada di _BiddingScreen scope, jadi tetap di-pass eksplisit ke
       // MatchedScreen (yang punya fallback ringkas sendiri kalau null).
       return MatchedScreen(
@@ -2208,7 +2224,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
               children: [
                 Text(
                   offerCount == 0
-                      ? 'Mencari mitraâ€¦'
+                      ? 'Mencari mitra…'
                       : '$offerCount mitra menawarkan',
                   style: const TextStyle(
                     color: Colors.white,
@@ -2250,7 +2266,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Map background â€” full radar area (Google Map, read-only).
+        // Map background — full radar area (Google Map, read-only).
         gmaps.GoogleMap(
           initialCameraPosition: gmaps.CameraPosition(
             target: gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
@@ -2317,7 +2333,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   // Konten radar (pulse + status text). Layout-nya SAMA persis dgn versi
-  // lama _buildSearching() â€” cuma pulse di-bungkus Opacity supaya map di
+  // lama _buildSearching() — cuma pulse di-bungkus Opacity supaya map di
   // belakang kelihatan, dan text dikasih kontainer putih semi-transparan
   // biar readable di atas map.
   Widget _buildSearchingOverlay() {
@@ -2329,7 +2345,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
         children: [
           if (hasTimeout) _buildCountdownChip(),
           if (hasTimeout) const SizedBox(height: 18),
-          // Opacity wrapper â€” radar pulse jadi semi-transparan biar map
+          // Opacity wrapper — radar pulse jadi semi-transparan biar map
           // kelihatan. Inner widget _RadarPulse SAMA SEKALI gak diubah.
           const Opacity(opacity: 0.7, child: _RadarPulse()),
           // 20 → 12: cover overflow 5 px di parent Column saat hasTimeout
@@ -2344,7 +2360,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Text(
-              'Menyebar ke mitra terdekatâ€¦',
+              'Menyebar ke mitra terdekat…',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -2489,7 +2505,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
                       ),
                       label: Text(
                         _raisingHarga
-                            ? 'Mengirimâ€¦'
+                            ? 'Mengirim…'
                             : 'Naikkan ${_formatRp(widget.step)}',
                       ),
                       style: ElevatedButton.styleFrom(
@@ -2534,16 +2550,16 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
 
 }
 
-// â”€â”€ Offer model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Offer model ─────────────────────────────────────────────────────────
 class _Offer {
   final String id;
   final String nama;
   final double rating;
   final int trips;
-  // Legacy slots â€” tidak di-render di _OfferCard (sisa template inDrive
+  // Legacy slots — tidak di-render di _OfferCard (sisa template inDrive
   // ride-hailing yg gak relevan untuk multi-kategori jasa). Setelah extract
   // MatchedScreen ke file terpisah (dengan VM sendiri), field-field ini
-  // technically dead di sini â€” biarin biar _toUiOffer constructor tetap
+  // technically dead di sini — biarin biar _toUiOffer constructor tetap
   // simetris (extract terpisah kalau mau cleanup).
   final String kendaraan;
   final String plat;
@@ -2551,7 +2567,7 @@ class _Offer {
   final int eta;
   final double jarak;
   final int deltaHarga;
-  // Real data dari backend offer (nullable â€” gak semua mitra punya):
+  // Real data dari backend offer (nullable — gak semua mitra punya):
   final String? avatarUrl;
   final double? jarakKm;
   final String? kotaSnippet;
@@ -2575,7 +2591,7 @@ class _Offer {
   int hargaWithBid(int bid) => bid + deltaHarga;
 }
 
-// â”€â”€ Offer card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Offer card ──────────────────────────────────────────────────────────
 class _OfferCard extends StatelessWidget {
   final _Offer offer;
   final int customerBid;
@@ -2761,7 +2777,7 @@ class _OfferCard extends StatelessWidget {
   }
 }
 
-// â”€â”€ Offer avatar (foto mitra, fallback inisial gradient) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Offer avatar (foto mitra, fallback inisial gradient) ────────────────
 class _OfferAvatar extends StatelessWidget {
   final _Offer offer;
   const _OfferAvatar({required this.offer});
@@ -2819,7 +2835,7 @@ class _Initial extends StatelessWidget {
   }
 }
 
-// â”€â”€ Offer location row (jarak + kota, conditional) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Offer location row (jarak + kota, conditional) ──────────────────────
 class _OfferLocationRow extends StatelessWidget {
   final double? jarakKm;
   final String? kotaSnippet;
@@ -2859,7 +2875,7 @@ class _OfferLocationRow extends StatelessWidget {
   }
 }
 
-// â”€â”€ Radar pulse animation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Radar pulse animation ───────────────────────────────────────────────
 class _RadarPulse extends StatefulWidget {
   const _RadarPulse();
   @override
@@ -2948,9 +2964,9 @@ class _RadarPulseState extends State<_RadarPulse>
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 // EXPIRED SCREEN (timeout 60 detik habis, no mitra cocok)
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 class _ExpiredScreen extends StatelessWidget {
   final VoidCallback onCariLagi;
   final VoidCallback onTutup;
@@ -2990,7 +3006,7 @@ class _ExpiredScreen extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Belum ada mitra yang sambar tawaranmu. Coba naikkan harga sedikit â€” mitra di sekitar mungkin lagi mempertimbangkan.',
+                'Belum ada mitra yang sambar tawaranmu. Coba naikkan harga sedikit — mitra di sekitar mungkin lagi mempertimbangkan.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -3049,9 +3065,9 @@ class _ExpiredScreen extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 // LOADING / ERROR SCAFFOLDS (saat list kategori belum siap dari API)
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════════════
 class _FormLoadingScaffold extends StatelessWidget {
   const _FormLoadingScaffold();
 
@@ -3066,7 +3082,7 @@ class _FormLoadingScaffold extends StatelessWidget {
             CircularProgressIndicator(color: AppColors.navy),
             SizedBox(height: 16),
             Text(
-              'Memuat kategoriâ€¦',
+              'Memuat kategori…',
               style: TextStyle(
                 fontSize: 13,
                 color: AppColors.slate600,
