@@ -1236,9 +1236,10 @@ class _CategoryTile extends StatelessWidget {
           padding: const EdgeInsets.all(8),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(category.icon, size: 28, color: AppColors.navy),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 category.nama,
                 maxLines: 2,
