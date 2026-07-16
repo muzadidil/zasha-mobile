@@ -88,6 +88,11 @@ class ApiEndpoints {
   // Response: { stats: {rating_avg, total_rating}, ratings: [...], pagination }
   static const String pelangganRatings = '/v1/pelanggan/ratings';
 
+  // Review mitra TERTENTU (dilihat pelanggan lain) — dipanggil dari popup
+  // saat tap foto mitra di offer card. Bukan 15-paginated, cukup 20 terakhir.
+  // Response: { zasha: {...}, reviews: [...] }
+  static String zashaReviews(int id) => '/v1/pelanggan/zasha/$id/reviews';
+
   // Laporan pelanggan (abuse/bug). POST body:
   // { kategori: 'abuse'|'bug', title, deskripsi, severity? (bug only) }
   // Rate-limited di backend.

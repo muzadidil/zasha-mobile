@@ -30,6 +30,7 @@ import '../../dashboard/categories.dart';
 import '../data/bidding_repository.dart';
 import '../domain/bidding_order.dart';
 import '../domain/order_offer.dart';
+import 'zasha_review_sheet.dart';
 
 class OrderBiddingContent extends ConsumerStatefulWidget {
   final BiddingOrder initialOrder;
@@ -393,6 +394,7 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
     final idx = api.zasha.id.abs() % _palette.length;
     return _Offer(
       id: api.id.toString(),
+      zashaId: api.zasha.id,
       nama: api.zasha.nama,
       rating: api.zasha.ratingAvg,
       trips: api.zasha.totalOrder,
@@ -839,6 +841,7 @@ String _formatRp(int n) {
 // diubah. ─────────────────────────────────────────────────────────────
 class _Offer {
   final String id;
+  final int zashaId;
   final String nama;
   final double rating;
   final int trips;
@@ -854,6 +857,7 @@ class _Offer {
 
   const _Offer({
     required this.id,
+    required this.zashaId,
     required this.nama,
     required this.rating,
     required this.trips,
@@ -908,7 +912,17 @@ class _OfferCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _OfferAvatar(offer: offer),
+              GestureDetector(
+                onTap: () => ZashaReviewSheet.show(
+                  context,
+                  zashaId: offer.zashaId,
+                  nama: offer.nama,
+                  ratingAvg: offer.rating,
+                  totalOrder: offer.trips,
+                  avatarUrl: offer.avatarUrl,
+                ),
+                child: _OfferAvatar(offer: offer),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
