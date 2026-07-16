@@ -24,9 +24,9 @@ import '../features/pelanggan/jastip/jastip_cart_screen.dart';
 import '../features/pelanggan/jastip/jastip_order_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/domain/bidding_order.dart';
-import '../features/pelanggan/order/form_order_screen.dart';
 import '../features/pelanggan/order/matched_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
+import '../features/pelanggan/order/order_flow_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -54,7 +54,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/form',
-        builder: (context, state) => FormOrderScreen(
+        // Iterasi 8 (refactor bottom-sheet order flow) — dialihkan
+        // sementara ke OrderFlowScreen untuk testing. FormOrderScreen lama
+        // TIDAK dihapus, tinggal kembalikan builder ini kalau perlu rollback.
+        builder: (context, state) => OrderFlowScreen(
           initialKategoriId: state.uri.queryParameters['kategori'],
         ),
       ),

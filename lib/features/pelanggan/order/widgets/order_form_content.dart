@@ -1,0 +1,1357 @@
+// Iterasi 4 — konten form order, diekstrak dari FormOrderScreen
+// (form_order_screen.dart) supaya bisa dipasang sebagai isi sheet step
+// "form" di OrderFlowScreen. form_order_screen.dart TIDAK diubah — tetap
+// berjalan apa adanya sebagai layar terpisah.
+//
+// Peta (_buildFullMap di sumber asli) SENGAJA tidak disalin — perannya
+// digantikan OrderFlowMap milik host (OrderFlowScreen), bukan tanggung
+// jawab konten sheet. Menyalinnya akan menghasilkan 2 GoogleMap render
+// bersamaan, persis penyebab bug yang membuat percobaan sheet radar
+// sebelumnya di-revert (2 peta muncul, overflow). State GPS
+// (_displayLat/_displayLng dst.) tetap dipertahankan di sini karena
+// _maybeRequestEstimasi() membutuhkannya — TODO(iterasi-selanjutnya):
+// host yang perlu expose koordinat GPS ini balik ke OrderFlowMap-nya
+// sendiri (lewat callback atau provider), belum diselesaikan di iterasi ini.
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
+import '../../../../theme/colors.dart';
+import '../../dashboard/categories.dart';
+import '../../dashboard/data/kategori_repository.dart';
+import '../data/bidding_repository.dart';
+import '../domain/bidding_order.dart';
+import '../google_pickup_map_picker_screen.dart';
+import '../../../../core/errors/api_exception.dart';
+import '../../../../core/errors/user_friendly_error.dart';
+
+class _TabelRow {
+  _TabelRow()
+      : keteranganCtrl = TextEditingController(),
+        nominalCtrl = TextEditingController();
+
+  final TextEditingController keteranganCtrl;
+  final TextEditingController nominalCtrl;
+  int nominal = 0;
+
+  void dispose() {
+    keteranganCtrl.dispose();
+    nominalCtrl.dispose();
+  }
+}
+
+class _ThousandsFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return const TextEditingValue(text: '');
+    final formatted = int.parse(digits).toString().replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (m) => '${m[1]}.',
+        );
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+class OrderFormContent extends ConsumerStatefulWidget {
+  final String? initialKategoriId;
+  // Kategori ikut dikirim (iterasi 7) — OrderBiddingContent butuh objek
+  // Kategori dashboard (icon+nama+hargaMinimum) yang cuma ada di state
+  // lokal form ini; BiddingOrder.kategori bertipe OrderKategori (beda).
+  final void Function(BiddingOrder order, Kategori kategori) onOrderCreated;
+  final ScrollController scrollController;
+  // Bug fix host: peta OrderFlowMap butuh koordinat GPS asli (bukan
+  // fallback Gresik) selama step form. Dipanggil tiap kali _displayLat/Lng
+  // berubah (resolve awal + tiap _refreshDisplayCoord() lain dipanggil).
+  final ValueChanged<({double lat, double lng})>? onLocationUpdated;
+
+  const OrderFormContent({
+    super.key,
+    this.initialKategoriId,
+    required this.onOrderCreated,
+    required this.scrollController,
+    this.onLocationUpdated,
+  });
+
+  @override
+  ConsumerState<OrderFormContent> createState() => _OrderFormContentState();
+}
+
+class _OrderFormContentState extends ConsumerState<OrderFormContent> {
+  static const int _budgetFloor = 10000;
+  static const int _budgetStep = 5000;
+  static const int _budgetMax = 1000000;
+
+  Kategori? _selectedCategory;
+  final _descController = TextEditingController();
+
+  bool _useTabel = true;
+  final List<_TabelRow> _tabelRows = <_TabelRow>[];
+
+  int _budget = _budgetFloor;
+  final String _metodeBayar = 'cash';
+  bool _submitting = false;
+
+  String? _pickupAlamat;
+  double? _pickupLat;
+  double? _pickupLng;
+
+  EstimasiHarga? _estimasi;
+  bool _loadingEstimasi = false;
+  int _estimasiTicket = 0;
+  Timer? _estimasiDebounce;
+  bool _budgetFromEstimasi = false;
+
+  // GPS — dipertahankan untuk _maybeRequestEstimasi() (butuh tujuan
+  // lat/lng). TIDAK dipakai untuk render peta di sini — lihat catatan
+  // di atas import.
+  double? _displayLat;
+  double? _displayLng;
+  // Loading UI-nya (di sumber asli, bagian _buildFullMap) sengaja tidak
+  // disalin — peta bukan tanggung jawab widget ini. Flag tetap di-set
+  // supaya logic _refreshDisplayCoord() identik dengan asal, walau belum
+  // ada consumer baca nilainya di iterasi ini.
+  // ignore: unused_field
+  bool _resolvingDisplay = false;
+  int _displayTicket = 0;
+
+  int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
+
+  static const double _defaultLat = -7.1556;
+  static const double _defaultLng = 112.6531;
+
+  int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
+
+  @override
+  void initState() {
+    super.initState();
+    _tabelRows.add(_TabelRow());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshDisplayCoord();
+    });
+  }
+
+  Future<void> _refreshDisplayCoord() async {
+    final ticket = ++_displayTicket;
+    setState(() => _resolvingDisplay = true);
+    try {
+      final c = await _resolveLatLng();
+      if (!mounted || ticket != _displayTicket) return;
+      if (c == null) {
+        setState(() {
+          _displayLat = null;
+          _displayLng = null;
+          _resolvingDisplay = false;
+        });
+        return;
+      }
+      setState(() {
+        _displayLat = c.lat;
+        _displayLng = c.lng;
+        _resolvingDisplay = false;
+      });
+      widget.onLocationUpdated?.call((lat: c.lat, lng: c.lng));
+      _maybeRequestEstimasi();
+    } catch (_) {
+      if (!mounted || ticket != _displayTicket) return;
+      setState(() => _resolvingDisplay = false);
+    }
+  }
+
+  void _ensureSelectedCategory(List<Kategori> list) {
+    if (list.isEmpty) return;
+    final stillValid = _selectedCategory != null &&
+        list.any((k) => k.id == _selectedCategory!.id);
+    if (stillValid) return;
+    Kategori? picked;
+    final slug = widget.initialKategoriId;
+    if (slug != null) {
+      for (final k in list) {
+        if (k.slug == slug) {
+          picked = k;
+          break;
+        }
+      }
+    }
+    picked ??= list.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _selectedCategory = picked;
+        if (_budget < picked!.hargaMinimum) {
+          _budget = picked.hargaMinimum;
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _descController.dispose();
+    for (final r in _tabelRows) {
+      r.dispose();
+    }
+    _estimasiDebounce?.cancel();
+    super.dispose();
+  }
+
+  bool get _isFormValid {
+    if (_selectedCategory == null) return false;
+    if (_budget < _budgetMin) return false;
+    if ((_selectedCategory?.butuhAlamatPickup ?? false)) {
+      if (_pickupLat == null || _pickupLng == null) return false;
+    }
+    return true;
+  }
+
+  String get _alamatLabel => 'Lokasi saat ini (GPS)';
+
+  void _onPlus() {
+    if (_budget < _budgetMax) {
+      setState(() {
+        _budget += _budgetStep;
+        _budgetFromEstimasi = false;
+      });
+    }
+  }
+
+  void _onMinus() {
+    if (_budget > _budgetMin) {
+      setState(() {
+        _budget -= _budgetStep;
+        _budgetFromEstimasi = false;
+      });
+    }
+  }
+
+  void _onChip(int v) {
+    final next = _budget + v;
+    setState(() {
+      _budget = next > _budgetMax ? _budgetMax : next;
+      _budgetFromEstimasi = false;
+    });
+  }
+
+  Future<void> _pickCategory(List<Kategori> all) async {
+    final picked = await showModalBottomSheet<Kategori>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CategorySheet(
+        selected: _selectedCategory,
+        items: all,
+      ),
+    );
+    if (picked != null) {
+      final wasPickupKategori =
+          _selectedCategory?.butuhAlamatPickup ?? false;
+      setState(() {
+        _selectedCategory = picked;
+        if (_budget < picked.hargaMinimum) {
+          _budget = picked.hargaMinimum;
+          _budgetFromEstimasi = false;
+        }
+        if (!picked.butuhAlamatPickup) {
+          _pickupAlamat = null;
+          _pickupLat = null;
+          _pickupLng = null;
+        }
+        _estimasi = null;
+      });
+      if (wasPickupKategori || picked.butuhAlamatPickup) {
+        _maybeRequestEstimasi();
+      }
+    }
+  }
+
+  Future<({double lat, double lng})?> _resolveLatLng() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return (lat: _defaultLat, lng: _defaultLng);
+      }
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) {
+        return (lat: last.latitude, lng: last.longitude);
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
+      );
+      return (lat: pos.latitude, lng: pos.longitude);
+    } catch (_) {
+      return (lat: _defaultLat, lng: _defaultLng);
+    }
+  }
+
+  List<Map<String, dynamic>>? _buildRincian() {
+    if (!_useTabel) return null;
+    final filled = _tabelRows
+        .where((r) =>
+            r.keteranganCtrl.text.trim().isNotEmpty || r.nominal > 0)
+        .toList(growable: false);
+    if (filled.isEmpty) return null;
+    return filled
+        .map((r) => {
+              'keterangan': r.keteranganCtrl.text.trim(),
+              'nominal': r.nominal,
+            })
+        .toList(growable: false);
+  }
+
+  // Beda dari _cariMitra() asli: TIDAK Navigator.push _BiddingScreen lagi.
+  // Setelah createOrder sukses, panggil widget.onOrderCreated(order) —
+  // OrderFlowScreen (parent) yang urus transisi step searching.
+  Future<void> _cariMitra() async {
+    if (!_isFormValid || _submitting) return;
+    setState(() => _submitting = true);
+
+    try {
+      final coord = await _resolveLatLng();
+      if (coord == null) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mendapatkan lokasi. Coba lagi.'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+        return;
+      }
+      final needsPickup = _selectedCategory?.butuhAlamatPickup ?? false;
+      final order = await ref.read(biddingRepositoryProvider).createOrder(
+            kategoriId: _selectedCategory!.id,
+            deskripsi: _descController.text.trim().isEmpty
+                ? null
+                : _descController.text.trim(),
+            hargaAjuan: _budget,
+            alamat: _alamatLabel,
+            lokasiLat: coord.lat,
+            lokasiLng: coord.lng,
+            metodeBayar: _metodeBayar,
+            timeoutSeconds: 60,
+            rincian: _buildRincian(),
+            alamatPickup: needsPickup ? _pickupAlamat : null,
+            alamatPickupLat: needsPickup ? _pickupLat : null,
+            alamatPickupLng: needsPickup ? _pickupLng : null,
+          );
+
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      widget.onOrderCreated(order, _selectedCategory!);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.statusCode == 422) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Tidak bisa post order'),
+            content: Text(e.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  context.go('/riwayat');
+                },
+                child: const Text('Lihat Riwayat'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(userFriendlyError(e)),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final asyncList = ref.watch(kategoriListProvider);
+    return asyncList.when(
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(color: AppColors.navy),
+        ),
+      ),
+      error: (e, _) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          e is ApiException
+              ? e.message
+              : 'Gagal memuat kategori. Cek koneksi lalu coba lagi.',
+          style: const TextStyle(color: AppColors.danger),
+        ),
+      ),
+      data: (list) {
+        if (list.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Belum ada kategori tersedia.'),
+          );
+        }
+        _ensureSelectedCategory(list);
+        final cat = _selectedCategory ?? list.first;
+        // Bug fix "sheet stuck": WAJIB ListView tunggal langsung pakai
+        // scrollController dari parameter (bukan Column>Expanded>ListView).
+        // Header/grabber DAN tombol CTA sekarang jadi item di dalam
+        // children, bukan sibling Column di luar area scroll — pola sama
+        // persis dengan _buildMatchedSheet() di matched_screen.dart.
+        return ListView(
+          controller: widget.scrollController,
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: AppColors.slate200,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Buat Pesanan',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF1A2240),
+              ),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Atur tawaranmu ala inDrive',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF4B5680),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _buildKategoriCard(cat, list),
+            if (cat.butuhAlamatPickup) ...[
+              const SizedBox(height: 14),
+              _buildPickupCard(),
+            ],
+            const SizedBox(height: 14),
+            if (_estimasi != null || _loadingEstimasi) ...[
+              _buildEstimasiBanner(),
+              const SizedBox(height: 14),
+            ],
+            _buildBudgetCard(),
+            const SizedBox(height: 14),
+            _buildDeskripsiCard(),
+            const SizedBox(height: 18),
+            _buildCtaBar(),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildKategoriCard(Kategori cat, List<Kategori> all) {
+    return _card(
+      onTap: () => _pickCategory(all),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF6DA),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Icon(cat.icon, size: 26, color: AppColors.navyDark),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'KATEGORI',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  cat.nama,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF1A2240),
+                  ),
+                ),
+                Text(
+                  'Mulai ${_formatRp(cat.hargaMinimum)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF4B5680),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: Color(0xFF8892B0)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBudgetCard() {
+    final atMin = _budget <= _budgetMin;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.navy, AppColors.navyDark],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navy.withValues(alpha: 0.25),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: AppColors.gold,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                'HARGA TAWARANMU',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white70,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _circleBtn(
+                icon: Icons.remove,
+                gold: false,
+                enabled: !atMin,
+                onTap: _onMinus,
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      _formatRp(_budget),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Min. ${_formatRp(_budgetMin)} · step ${_formatRp(_budgetStep)}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _circleBtn(
+                icon: Icons.add,
+                gold: true,
+                enabled: true,
+                onTap: _onPlus,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              _quickChip(5000),
+              _quickChip(10000),
+              _quickChip(25000),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickChip(int v) {
+    return GestureDetector(
+      onTap: () => _onChip(v),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.1),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          '+ Rp ${v ~/ 1000}k',
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _circleBtn({
+    required IconData icon,
+    required bool gold,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: gold
+          ? AppColors.gold
+          : Colors.white.withValues(alpha: enabled ? 0.18 : 0.08),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: enabled ? onTap : null,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: gold
+                ? null
+                : Border.all(
+                    color: Colors.white.withValues(alpha: enabled ? 0.25 : 0),
+                  ),
+          ),
+          child: Icon(
+            icon,
+            color: gold
+                ? AppColors.navyDark
+                : Colors.white.withValues(alpha: enabled ? 1 : 0.3),
+            size: 22,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeskripsiCard() {
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'CATATAN UNTUK MITRA (opsional)',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              _modeToggle(),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_useTabel) _buildTabel() else _buildCatatan(),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeToggle() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _modeTab(label: 'Catatan', active: !_useTabel, onTap: () {
+            setState(() => _useTabel = false);
+          }),
+          _modeTab(label: 'Tabel', active: _useTabel, onTap: () {
+            setState(() => _useTabel = true);
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeTab({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: AppColors.navy.withValues(alpha: 0.08),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: active
+                ? const Color(0xFF1A2240)
+                : const Color(0xFF8892B0),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCatatan() {
+    return TextField(
+      controller: _descController,
+      maxLines: 3,
+      onChanged: (_) => setState(() {}),
+      style: const TextStyle(fontSize: 13, color: Color(0xFF1A2240)),
+      decoration: InputDecoration(
+        hintText: 'Mis. "Ayam geprek level 3, es teh, bungkus 2"',
+        hintStyle: const TextStyle(
+          fontSize: 13,
+          color: Color(0xFF8892B0),
+        ),
+        filled: true,
+        fillColor: AppColors.bgWash,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding: const EdgeInsets.all(12),
+      ),
+    );
+  }
+
+  Widget _buildTabel() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 6),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'KETERANGAN',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  'NOMINAL',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              SizedBox(width: 28),
+            ],
+          ),
+        ),
+        for (int i = 0; i < _tabelRows.length; i++) _buildTabelRow(i),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: () => setState(() => _tabelRows.add(_TabelRow())),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.bgWash,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.slate200,
+                style: BorderStyle.solid,
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add, size: 16, color: AppColors.navy),
+                SizedBox(width: 6),
+                Text(
+                  'Tambah baris',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_totalTabel > 0) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total rincian',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF4B5680),
+                ),
+              ),
+              Text(
+                _formatRp(_totalTabel),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.navy,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTabelRow(int i) {
+    final row = _tabelRows[i];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: row.keteranganCtrl,
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: InputDecoration(
+                hintText: 'Item',
+                hintStyle:
+                    const TextStyle(fontSize: 12, color: Color(0xFF8892B0)),
+                filled: true,
+                fillColor: AppColors.bgWash,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: TextField(
+              controller: row.nominalCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [_ThousandsFormatter()],
+              onChanged: (v) {
+                final digits = v.replaceAll(RegExp(r'\D'), '');
+                setState(() => row.nominal =
+                    digits.isEmpty ? 0 : int.parse(digits));
+              },
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: InputDecoration(
+                hintText: '0',
+                hintStyle:
+                    const TextStyle(fontSize: 12, color: Color(0xFF8892B0)),
+                filled: true,
+                fillColor: AppColors.bgWash,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 28,
+            child: _tabelRows.length > 1
+                ? IconButton(
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.close,
+                        size: 16, color: AppColors.danger),
+                    onPressed: () => setState(() {
+                      row.dispose();
+                      _tabelRows.removeAt(i);
+                    }),
+                  )
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _maybeRequestEstimasi() {
+    _estimasiDebounce?.cancel();
+    final cat = _selectedCategory;
+    if (cat == null || !cat.estimasiHargaAktif) {
+      if (_estimasi != null || _loadingEstimasi) {
+        setState(() {
+          _estimasi = null;
+          _loadingEstimasi = false;
+        });
+      }
+      return;
+    }
+    if (_pickupLat == null || _pickupLng == null) return;
+    final tujuanLat = _displayLat;
+    final tujuanLng = _displayLng;
+    if (tujuanLat == null || tujuanLng == null) return;
+
+    _estimasiDebounce = Timer(const Duration(milliseconds: 400), () async {
+      if (!mounted) return;
+      final ticket = ++_estimasiTicket;
+      setState(() => _loadingEstimasi = true);
+      try {
+        final result = await ref.read(biddingRepositoryProvider).estimasiHarga(
+              kategoriId: cat.id,
+              pickupLat: _pickupLat!,
+              pickupLng: _pickupLng!,
+              tujuanLat: tujuanLat,
+              tujuanLng: tujuanLng,
+            );
+        if (!mounted || ticket != _estimasiTicket) return;
+        setState(() {
+          _estimasi = result;
+          _loadingEstimasi = false;
+          if (!_budgetFromEstimasi &&
+              _budget != _budgetFloor &&
+              _budget != _budgetMin) {
+            // user manual adjust → jangan timpa
+          } else {
+            final clamped = result.estimasiHarga < _budgetMin
+                ? _budgetMin
+                : (result.estimasiHarga > _budgetMax
+                    ? _budgetMax
+                    : result.estimasiHarga);
+            _budget = clamped;
+            _budgetFromEstimasi = true;
+          }
+        });
+      } catch (_) {
+        if (!mounted || ticket != _estimasiTicket) return;
+        setState(() {
+          _estimasi = null;
+          _loadingEstimasi = false;
+        });
+      }
+    });
+  }
+
+  Future<void> _pickPickupLocation() async {
+    final initial = (_pickupLat != null && _pickupLng != null)
+        ? gmaps.LatLng(_pickupLat!, _pickupLng!)
+        : null;
+    final result =
+        await Navigator.of(context).push<GooglePickupMapPickerResult>(
+      MaterialPageRoute(
+        builder: (_) => GooglePickupMapPickerScreen(initial: initial),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _pickupAlamat = result.alamat;
+      _pickupLat = result.lat;
+      _pickupLng = result.lng;
+    });
+    _maybeRequestEstimasi();
+  }
+
+  Widget _buildPickupCard() {
+    final hasPickup = _pickupAlamat != null && _pickupAlamat!.isNotEmpty;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'ALAMAT PICKUP',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tempat mitra ambil/beli barang',
+            style: TextStyle(fontSize: 11, color: Color(0xFF8892B0)),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: _pickPickupLocation,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: hasPickup
+                    ? AppColors.navy.withValues(alpha: 0.04)
+                    : Colors.white,
+                border: Border.all(
+                  color: hasPickup ? AppColors.navy : AppColors.slate200,
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 20,
+                    color: hasPickup ? AppColors.navy : AppColors.slate400,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      hasPickup
+                          ? _pickupAlamat!
+                          : 'Pilih alamat pickup (toko, warung, dll)',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            hasPickup ? AppColors.navy : AppColors.slate400,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    hasPickup ? Icons.edit_outlined : Icons.search,
+                    size: 16,
+                    color: AppColors.slate400,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstimasiBanner() {
+    if (_loadingEstimasi && _estimasi == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.navy.withValues(alpha: 0.04),
+          border: Border.all(color: AppColors.navy.withValues(alpha: 0.15)),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: const [
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.navy,
+              ),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Menghitung estimasi…',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navy,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final est = _estimasi;
+    if (est == null) return const SizedBox.shrink();
+    final jarakStr = est.jarakKm.toStringAsFixed(1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.gold.withValues(alpha: 0.08),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.calculate_outlined,
+              size: 18, color: AppColors.navy),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Estimasi ${_formatRp(est.estimasiHarga)} · $jarakStr km',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navy,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loadingEstimasi)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.navy,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCtaBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: (_isFormValid && !_submitting) ? _cariMitra : null,
+            icon: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: AppColors.navyDark,
+                    ),
+                  )
+                : const Icon(Icons.search, size: 22),
+            label: Text(
+              _submitting ? 'Mencari mitra…' : 'Cari Mitra',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.gold,
+              foregroundColor: AppColors.navyDark,
+              disabledBackgroundColor: AppColors.slate200,
+              disabledForegroundColor: AppColors.slate400,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              elevation: 6,
+              shadowColor: AppColors.gold.withValues(alpha: 0.5),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card({required Widget child, VoidCallback? onTap}) {
+    final container = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.slate200),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navy.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
+    );
+    if (onTap == null) return container;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: container,
+      ),
+    );
+  }
+}
+
+String _formatRp(int n) {
+  final s = n.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
+    buf.write(s[i]);
+  }
+  return 'Rp ${buf.toString()}';
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// CATEGORY PICKER SHEET — duplikasi dari form_order_screen.dart karena
+// class asli private (prefix _), tidak bisa diimpor lintas file.
+// form_order_screen.dart TIDAK diubah (tetap punya salinannya sendiri).
+// ════════════════════════════════════════════════════════════════════════
+class _CategorySheet extends StatelessWidget {
+  final Kategori? selected;
+  final List<Kategori> items;
+  const _CategorySheet({required this.selected, required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      maxChildSize: 0.9,
+      expand: false,
+      builder: (_, controller) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: ListView.builder(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          itemCount: items.length + 1,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'Pilih Kategori',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF1A2240),
+                  ),
+                ),
+              );
+            }
+            final k = items[i - 1];
+            final isSelected = selected?.id == k.id;
+            return ListTile(
+              onTap: () => Navigator.of(context).pop(k),
+              leading: Icon(k.icon, color: AppColors.navyDark),
+              title: Text(k.nama),
+              subtitle: Text('Mulai ${_formatRp(k.hargaMinimum)}'),
+              trailing: isSelected
+                  ? const Icon(Icons.check_circle, color: AppColors.navy)
+                  : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
