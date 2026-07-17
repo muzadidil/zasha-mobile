@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:go_router/go_router.dart';
 import '../api/api_client.dart';
 import '../api/endpoints.dart';
 import '../storage/auth_storage.dart';
+import '../../router/app_router.dart';
 
 /// Top-level background message handler — wajib top-level + `@pragma(...)`
 /// supaya survived tree-shaking di release build dan bisa di-invoke Flutter
@@ -202,8 +204,35 @@ class FcmService {
         'data=${message.data} notif=${message.notification?.title}',
       );
     }
-    // Routing nyusul — TODO: navigate ke /orders/matched atau /riwayat
-    // berdasarkan field `data.type` / `data.order_uuid`.
+    _routeByType(message.data);
+  }
+
+  /// Navigasi berdasarkan `data.type` saat notif di-tap.
+  ///
+  /// Route untuk:
+  ///   - `chat` → /orders/{orderId}/chat (Detail order + chat)
+  void _routeByType(Map<String, dynamic> data) {
+    final type = data['type']?.toString();
+    if (type == 'chat') {
+      final orderId = data['order_id'];
+      if (orderId != null) {
+        final orderIdStr = orderId.toString();
+        _navigate('/orders/$orderIdStr/chat');
+      }
+    }
+  }
+
+  /// Push lokasi lewat root navigator (GoRouter). No-op kalau context belum
+  /// tersedia — gagal aman, tidak crash.
+  void _navigate(String location) {
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null) {
+      if (kDebugMode) {
+        debugPrint('[FcmService] navigate skip: navigator belum siap');
+      }
+      return;
+    }
+    GoRouter.of(ctx).push(location);
   }
 
   /// Push FCM token ke backend kalau user udah login. Idempotent — boleh

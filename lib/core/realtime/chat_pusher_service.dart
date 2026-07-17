@@ -49,6 +49,12 @@ class ChatPusherService {
   bool get isConnected => _isConnected;
   bool get realtimeAvailable => _initSucceeded && _isConnected;
 
+  /// Pesan error terakhir — untuk diagnosa di UI. Null = belum ada error.
+  /// SEMENTARA: hapus setelah masalah koneksi chat teridentifikasi.
+  final ValueNotifier<String?> lastError = ValueNotifier(null);
+
+  void _setError(String msg) => lastError.value = '[${DateTime.now().toIso8601String().substring(11, 19)}] $msg';
+
   /// Public init handle. Idempotent.
   Future<bool> init() => _ensureInit();
 
@@ -82,6 +88,7 @@ class ChatPusherService {
           if (kDebugMode) {
             debugPrint('[ChatPusherService] connection error: $exception');
           }
+          _setError('conn error: $exception');
           // SDK auto-reconnects; jangan force refresh.
         },
       );
@@ -110,6 +117,7 @@ class ChatPusherService {
       if (kDebugMode) {
         debugPrint('[ChatPusherService] init gagal: $e\n$st');
       }
+      _setError('init gagal: $e');
       await _lifecycleSub?.cancel();
       _lifecycleSub = null;
       await _reconnectSub?.cancel();
@@ -200,6 +208,7 @@ class ChatPusherService {
         debugPrint(
             '[ChatPusherService] subscribe $channelName gagal: $e');
       }
+      _setError('subscribe $channelName gagal: $e');
       for (final s in eventSubs) {
         await s.cancel();
       }
@@ -261,6 +270,9 @@ class ChatPusherService {
     if (kDebugMode) {
       debugPrint(
           '[ChatPusherService] lifecycle: $state (connected=$_isConnected)');
+    }
+    if (!_isConnected) {
+      _setError('lifecycle: $state');
     }
   }
 

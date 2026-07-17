@@ -12,8 +12,8 @@ import 'state/jastip_beranda_notifier.dart';
 import 'state/jastip_cart_notifier.dart';
 import 'widgets/cart_app_bar_action.dart';
 
-/// Detail produk jastip — foto besar, nama, harga, kategori, deskripsi,
-/// card toko (non-aktif sementara), CTA "Segera hadir" (keranjang Bagian 2).
+/// Detail produk jastip — foto besar, nama, harga, kategori, varian,
+/// deskripsi, card toko (non-aktif sementara), CTA add-to-cart/beli langsung.
 class DetailProdukScreen extends ConsumerWidget {
   final int produkId;
   const DetailProdukScreen({super.key, required this.produkId});
@@ -57,9 +57,52 @@ class DetailProdukScreen extends ConsumerWidget {
   }
 }
 
-class _DetailBody extends StatelessWidget {
+class _DetailBody extends StatefulWidget {
   final JastipProduk produk;
   const _DetailBody({required this.produk});
+
+  @override
+  State<_DetailBody> createState() => _DetailBodyState();
+}
+
+class _DetailBodyState extends State<_DetailBody> {
+  // Varian terpilih per grup — key = index grup di produk.varianGroups.
+  // List kosong = belum ada pilihan di grup itu.
+  final Map<int, List<JastipVarian>> _selected = {};
+
+  JastipProduk get produk => widget.produk;
+
+  void _toggleVarian(int groupIdx, JastipVarianGroup group, JastipVarian varian) {
+    setState(() {
+      final current = List<JastipVarian>.from(_selected[groupIdx] ?? const []);
+      final exists = current.any((v) => v.id == varian.id);
+      if (group.maksPilih <= 1) {
+        // Radio behavior — single-select, replace.
+        _selected[groupIdx] = exists ? [] : [varian];
+        return;
+      }
+      // Checkbox behavior — multi-select capped ke maksPilih.
+      if (exists) {
+        current.removeWhere((v) => v.id == varian.id);
+      } else if (current.length < group.maksPilih) {
+        current.add(varian);
+      }
+      _selected[groupIdx] = current;
+    });
+  }
+
+  /// True kalau semua grup wajib sudah punya minimal 1 pilihan.
+  bool get isValid {
+    for (var i = 0; i < produk.varianGroups.length; i++) {
+      final group = produk.varianGroups[i];
+      if (group.wajib && (_selected[i] ?? const []).isEmpty) return false;
+    }
+    return true;
+  }
+
+  /// Semua varian terpilih, flat (dipakai submit ke cart).
+  List<JastipVarian> get selectedFlat =>
+      _selected.values.expand((v) => v).toList(growable: false);
 
   @override
   Widget build(BuildContext context) {
@@ -162,6 +205,16 @@ class _DetailBody extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    if (produk.varianGroups.isNotEmpty) ...[
+                      for (var i = 0; i < produk.varianGroups.length; i++)
+                        _VarianGroupSection(
+                          group: produk.varianGroups[i],
+                          selected: _selected[i] ?? const [],
+                          onToggle: (varian) =>
+                              _toggleVarian(i, produk.varianGroups[i], varian),
+                        ),
+                      const SizedBox(height: 4),
+                    ],
                     if (produk.deskripsi != null) ...[
                       const Text(
                         'Deskripsi',
@@ -190,7 +243,127 @@ class _DetailBody extends StatelessWidget {
             ],
           ),
         ),
-        _CtaBar(produk: produk),
+        _CtaBar(
+          produk: produk,
+          selectedVarians: selectedFlat,
+          isValid: isValid,
+        ),
+      ],
+    );
+  }
+}
+
+/// Section 1 grup varian — RadioListTile (maksPilih=1) atau CheckboxListTile
+/// (maksPilih>1, capped). Label "(wajib)" kalau group.wajib.
+class _VarianGroupSection extends StatelessWidget {
+  final JastipVarianGroup group;
+  final List<JastipVarian> selected;
+  final ValueChanged<JastipVarian> onToggle;
+
+  const _VarianGroupSection({
+    required this.group,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  bool _isSelected(JastipVarian v) => selected.any((s) => s.id == v.id);
+
+  @override
+  Widget build(BuildContext context) {
+    final isSingle = group.maksPilih <= 1;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                group.nama,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate600,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              if (group.wajib) ...[
+                const SizedBox(width: 6),
+                const Text(
+                  '(wajib)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.slate200),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final varian in group.varians)
+                  isSingle
+                      ? RadioListTile<int>(
+                          value: varian.id,
+                          groupValue: selected.isEmpty ? null : selected.first.id,
+                          onChanged: (_) => onToggle(varian),
+                          dense: true,
+                          activeColor: AppColors.navy,
+                          title: _VarianLabel(varian: varian),
+                        )
+                      : CheckboxListTile(
+                          value: _isSelected(varian),
+                          onChanged: (_) => onToggle(varian),
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          activeColor: AppColors.navy,
+                          title: _VarianLabel(varian: varian),
+                        ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VarianLabel extends StatelessWidget {
+  final JastipVarian varian;
+  const _VarianLabel({required this.varian});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            varian.nama,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.slate800,
+            ),
+          ),
+        ),
+        if (varian.tambahHarga > 0)
+          Text(
+            '+${_formatRp(varian.tambahHarga.round())}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navy,
+            ),
+          ),
       ],
     );
   }
@@ -354,7 +527,13 @@ class _TokoCard extends StatelessWidget {
 
 class _CtaBar extends ConsumerStatefulWidget {
   final JastipProduk produk;
-  const _CtaBar({required this.produk});
+  final List<JastipVarian> selectedVarians;
+  final bool isValid;
+  const _CtaBar({
+    required this.produk,
+    required this.selectedVarians,
+    required this.isValid,
+  });
 
   @override
   ConsumerState<_CtaBar> createState() => _CtaBarState();
@@ -379,10 +558,19 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
     BuildContext context, {
     bool showSnack = true,
   }) async {
+    if (!widget.isValid) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Pilih dulu varian yang wajib.'),
+          behavior: SnackBarBehavior.floating,
+        ));
+      return false;
+    }
     final cart = ref.read(jastipCartProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      cart.addItem(produk, qty: _qty);
+      cart.addItem(produk, qty: _qty, selectedVarians: widget.selectedVarians);
       if (showSnack) {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
@@ -419,7 +607,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
         ),
       );
       if (ok != true) return false;
-      cart.replaceWith(produk, qty: _qty);
+      cart.replaceWith(produk, qty: _qty, selectedVarians: widget.selectedVarians);
       if (showSnack) {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
@@ -458,9 +646,16 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
     // Disable kalau stok habis — backstop terhadap data refresh (badge
     // "Habis" sudah ada di header, ini guard tombolnya).
     final isHabis = produk.stok <= 0;
+    // Disable kalau ada grup varian wajib yang belum dipilih.
+    final canBuy = !isHabis && widget.isValid;
     // Clamp qty kalau stok berkurang via refresh (mis. dari 5 → 2).
     final maxQty = produk.stok;
     if (_qty > maxQty && maxQty > 0) _qty = maxQty;
+    // Total realtime = (harga produk + tambah_harga varian terpilih) × qty.
+    final tambahHargaVarian = widget.selectedVarians
+        .fold<double>(0, (sum, v) => sum + v.tambahHarga);
+    final totalHarga =
+        ((produk.hargaFinal + tambahHargaVarian) * _qty).round();
     return Container(
       padding: EdgeInsets.fromLTRB(
         16, 12, 16, 12 + MediaQuery.of(context).viewPadding.bottom,
@@ -506,6 +701,31 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
                 ],
               ),
             ),
+          if (!isHabis)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.slate600,
+                    ),
+                  ),
+                  Text(
+                    _formatRp(totalHarga),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Row(
             children: [
           // "Tambah ke Keranjang" — secondary action (outlined navy).
@@ -515,7 +735,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
             flex: 10,
             child: OutlinedButton.icon(
               onPressed:
-                  isHabis ? null : () => _tryAddToCart(context),
+                  canBuy ? () => _tryAddToCart(context) : null,
               icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
               label: const Text(
                 'Keranjang',
@@ -528,7 +748,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.navy,
                 side: BorderSide(
-                  color: isHabis ? AppColors.slate200 : AppColors.navy,
+                  color: canBuy ? AppColors.navy : AppColors.slate200,
                   width: 1.5,
                 ),
                 disabledForegroundColor: AppColors.slate400,
@@ -546,7 +766,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
             flex: 14,
             child: ElevatedButton.icon(
               onPressed:
-                  isHabis ? null : () => _beliLangsung(context),
+                  canBuy ? () => _beliLangsung(context) : null,
               icon: const Icon(Icons.flash_on_rounded, size: 18),
               label: Text(
                 isHabis ? 'Stok Habis' : 'Beli Langsung',

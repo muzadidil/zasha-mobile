@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'app.dart';
+import 'core/config/polling_config.dart';
 import 'core/notif/fcm_service.dart';
 
 void main() {
@@ -21,6 +22,10 @@ void main() {
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(_bootstrapFirebaseMessaging());
+    // Fetch flag polling.enabled — fire-and-forget, selesai jauh sebelum
+    // user sampai ke layar yang butuh (radar/matched/chat). Fail-open
+    // (default true) kalau network belum siap saat cold start.
+    unawaited(PollingConfig.fetch());
   });
 }
 

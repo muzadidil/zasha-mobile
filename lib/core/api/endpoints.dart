@@ -54,6 +54,9 @@ class ApiEndpoints {
   // GET /v1/home → { mitra_aktif, total_terdaftar, orderan_terbaru: [...] }
   static const String home = '/v1/home';
 
+  // Flag remote (polling.enabled, dll) — fetch sekali saat app start.
+  static const String appConfig = '/v1/app-config';
+
   // Notifikasi pelanggan (Layer 1 backend). Pagination 20/page.
   // ID = UUID String (default Laravel Notifications), bukan integer.
   static const String pelangganNotifications = '/v1/pelanggan/notifications';
@@ -84,6 +87,11 @@ class ApiEndpoints {
   // Rating yang DITERIMA pelanggan (dari mitra). Paginated 15.
   // Response: { stats: {rating_avg, total_rating}, ratings: [...], pagination }
   static const String pelangganRatings = '/v1/pelanggan/ratings';
+
+  // Review mitra TERTENTU (dilihat pelanggan lain) — dipanggil dari popup
+  // saat tap foto mitra di offer card. Bukan 15-paginated, cukup 20 terakhir.
+  // Response: { zasha: {...}, reviews: [...] }
+  static String zashaReviews(int id) => '/v1/pelanggan/zasha/$id/reviews';
 
   // Laporan pelanggan (abuse/bug). POST body:
   // { kategori: 'abuse'|'bug', title, deskripsi, severity? (bug only) }
@@ -116,6 +124,7 @@ class ApiEndpoints {
   //  - GET /toko/{id}                                                    → detail toko (Bagian 2 nanti)
   static const String jastipProduk = '/v1/jastip/produk';
   static const String jastipProdukPromo = '/v1/jastip/produk/promo';
+  static const String jastipTokoList = '/v1/jastip/toko';
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 

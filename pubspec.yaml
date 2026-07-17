@@ -2,7 +2,7 @@ name: zasha_mobile
 description: "Zasha mobile app — aggregator marketplace ala inDrive untuk segala jasa."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.11.4
@@ -50,6 +50,8 @@ dependencies:
   cached_network_image: ^3.3.1
   flutter_svg: ^2.0.10
   google_fonts: ^6.2.1
+  # Banner promo jastip — auto-play carousel.
+  carousel_slider: ^5.0.0
 
   # Image
   image_picker: ^1.2.2

@@ -252,6 +252,13 @@ final jastipTokoDetailProvider = FutureProvider.autoDispose
   return ref.read(jastipRepositoryProvider).tokoDetailFull(id);
 });
 
+/// Daftar toko jastip aktif — ringan (id, nama_toko, foto). Dipakai baris
+/// ikon toko di beranda jastip. Gagal load → stream error, UI silent-hide.
+final jastipTokoListProvider =
+    FutureProvider.autoDispose<List<JastipTokoRingkas>>((ref) {
+  return ref.read(jastipRepositoryProvider).tokoList();
+});
+
 /// Promo standalone — dipakai banner di beranda utama (home_screen).
 /// Sengaja standalone (BUKAN reuse `jastipBerandaProvider`) karena:
 /// - Beranda utama gak perlu state pagination + filter kategori.

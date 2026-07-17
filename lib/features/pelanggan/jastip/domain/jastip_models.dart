@@ -1,3 +1,25 @@
+/// Model ringan untuk daftar toko di baris ikon beranda.
+/// Sumber: GET /v1/jastip/toko — hanya id, nama_toko, foto.
+class JastipTokoRingkas {
+  final int id;
+  final String namaToko;
+  final String? foto;
+
+  const JastipTokoRingkas({
+    required this.id,
+    required this.namaToko,
+    this.foto,
+  });
+
+  factory JastipTokoRingkas.fromJson(Map<String, dynamic> json) {
+    return JastipTokoRingkas(
+      id: (json['id'] as num).toInt(),
+      namaToko: (json['nama_toko'] ?? '') as String,
+      foto: json['foto'] as String?,
+    );
+  }
+}
+
 /// Domain model jastip — produk yang dijual toko, dengan toko inline.
 ///
 /// Sumber: GET /v1/jastip/produk, /produk/promo, /produk/{id}.
@@ -19,6 +41,7 @@ class JastipToko {
   final double? lat;
   final double? lng;
   final int? tarifPerKm;
+  final String? deskripsi;
 
   const JastipToko({
     required this.id,
@@ -29,6 +52,7 @@ class JastipToko {
     this.lat,
     this.lng,
     this.tarifPerKm,
+    this.deskripsi,
   });
 
   factory JastipToko.fromJson(Map<String, dynamic> json) {
@@ -41,6 +65,7 @@ class JastipToko {
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt(),
+      deskripsi: _nonEmptyString(json['deskripsi']),
     );
   }
 
@@ -53,6 +78,57 @@ class JastipToko {
     if (v is! String) return null;
     final t = v.trim();
     return t.isEmpty ? null : t;
+  }
+}
+
+/// Satu pilihan varian dalam sebuah grup (mis. "Keju" dalam grup "Topping").
+class JastipVarian {
+  final int id;
+  final String nama;
+  final double tambahHarga;
+
+  const JastipVarian({
+    required this.id,
+    required this.nama,
+    this.tambahHarga = 0,
+  });
+
+  factory JastipVarian.fromJson(Map<String, dynamic> json) {
+    return JastipVarian(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      nama: (json['nama'] ?? '') as String,
+      tambahHarga: (json['tambah_harga'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+/// Grup pilihan varian produk (mis. "Topping", "Ukuran").
+class JastipVarianGroup {
+  final String nama;
+  final bool wajib;
+  final int maksPilih;
+  final List<JastipVarian> varians;
+
+  const JastipVarianGroup({
+    required this.nama,
+    this.wajib = false,
+    this.maksPilih = 1,
+    this.varians = const [],
+  });
+
+  factory JastipVarianGroup.fromJson(Map<String, dynamic> json) {
+    final variansRaw = json['varians'];
+    return JastipVarianGroup(
+      nama: (json['nama'] ?? '') as String,
+      wajib: json['wajib'] == true,
+      maksPilih: (json['maks_pilih'] as num?)?.toInt() ?? 1,
+      varians: variansRaw is List
+          ? variansRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipVarian.fromJson)
+              .toList(growable: false)
+          : const [],
+    );
   }
 }
 
@@ -78,6 +154,9 @@ class JastipProduk {
   final double? hargaPromo;
   final double? biayaAdmin;
   final JastipToko? toko;
+  // Grup varian/topping (mis. Topping, Ukuran) — kosong = produk tanpa
+  // varian, UI hide section-nya (backward compatible).
+  final List<JastipVarianGroup> varianGroups;
 
   const JastipProduk({
     required this.id,
@@ -92,10 +171,12 @@ class JastipProduk {
     this.hargaPromo,
     this.biayaAdmin,
     this.toko,
+    this.varianGroups = const [],
   });
 
   factory JastipProduk.fromJson(Map<String, dynamic> json) {
     final tokoRaw = json['toko'];
+    final varianGroupsRaw = json['varianGroups'];
     return JastipProduk(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
@@ -109,6 +190,12 @@ class JastipProduk {
       hargaPromo: (json['harga_promo'] as num?)?.toDouble(),
       biayaAdmin: (json['biaya_admin'] as num?)?.toDouble(),
       toko: tokoRaw is Map<String, dynamic> ? JastipToko.fromJson(tokoRaw) : null,
+      varianGroups: varianGroupsRaw is List
+          ? varianGroupsRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipVarianGroup.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
 

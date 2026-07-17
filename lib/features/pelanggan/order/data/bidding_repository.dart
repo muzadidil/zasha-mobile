@@ -206,6 +206,19 @@ class BiddingRepository {
     }
   }
 
+  /// Review mitra tertentu (dipanggil dari popup offer card, bukan halaman
+  /// riwayat rating milik pelanggan sendiri). Return JSON mentah — shape-nya
+  /// { zasha: {...}, reviews: [...] }, di-parse widget pemanggil langsung
+  /// (tidak butuh model domain terpisah untuk kebutuhan sekali pakai ini).
+  Future<Map<String, dynamic>> getZashaReviews(int zashaId) async {
+    try {
+      final response = await _dio.get(ApiEndpoints.zashaReviews(zashaId));
+      return response.data as Map<String, dynamic>;
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat review mitra.');
+    }
+  }
+
   Future<PelangganOrdersPage> getPelangganOrders({int page = 1}) async {
     try {
       final res = await _dio.get(

@@ -1,10 +1,29 @@
+import java.util.Properties
+import java.io.FileInputStream
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     id("com.google.gms.google-services")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+// Google Maps API key — dibaca dari android/local.properties (sudah
+// gitignored, lihat android/.gitignore). JANGAN hardcode key di
+// AndroidManifest.xml. Isi MAPS_API_KEY=<key-asli-kamu> di
+// android/local.properties (buat manual kalau belum ada filenya).
+val localProperties = Properties()
+val localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localProperties.load(FileInputStream(localPropertiesFile))
+}
+val mapsApiKey = localProperties.getProperty("MAPS_API_KEY") ?: ""
 
 android {
     namespace = "online.zasha.zasha_mobile"
@@ -14,27 +33,36 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // Core library desugaring — required oleh flutter_local_notifications
-        // (pakai java.time di internal-nya, sementara minSdk app = 24).
         isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
+        jvmTarget = "17"
     }
 
     defaultConfig {
         applicationId = "online.zasha.zasha_mobile"
-        // flutter.minSdkVersion = 24 (Flutter 3.41+), already >= 23 required by firebase_messaging
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["mapsApiKey"] = mapsApiKey
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
     }
 
     buildTypes {
-        release {
-            signingConfig = signingConfigs.getByName("debug")
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
@@ -50,7 +78,5 @@ flutter {
 }
 
 dependencies {
-    // Pair dgn isCoreLibraryDesugaringEnabled di compileOptions di atas.
-    // Versi 2.0.4+ wajib untuk plugin flutter_local_notifications terbaru.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }

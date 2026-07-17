@@ -38,6 +38,21 @@ class JastipRepository {
     }
   }
 
+  /// Daftar toko jastip aktif — ringan (id, nama_toko, foto). Dipakai baris
+  /// ikon toko di beranda. Gagal → throw ApiException (caller silent-hide).
+  Future<List<JastipTokoRingkas>> tokoList() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipTokoList);
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipTokoRingkas.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat daftar toko.');
+    }
+  }
+
   /// List produk promo (flat, gak paginated). Server kirim subset highlight.
   Future<List<JastipProduk>> produkPromo() async {
     try {
@@ -164,7 +179,8 @@ class JastipRepository {
 
   /// Submit order jastip ke backend. Caller pass:
   ///   - `tokoId`        : dari `cart.tokoAktif!.id`
-  ///   - `items`         : list `{ produk_id, qty }` dari `cart.items`
+  ///   - `items`         : list `{ produk_id, qty, varians }` dari `cart.items`
+  ///                       (`varians` = list id `JastipVarian` terpilih, opsional)
   ///   - `alamat/lat/lng`: dari `AlamatPickerResult.composeLabel()` +
   ///                       `resolveCoord()`
   ///   - `catatan`       : opsional dari TextField di cart screen
@@ -175,7 +191,7 @@ class JastipRepository {
   /// ApiException supaya UI nampilkan error proper.
   Future<String> createJastipOrder({
     required int tokoId,
-    required List<({int produkId, int qty})> items,
+    required List<({int produkId, int qty, List<int> varianIds})> items,
     required String alamat,
     required double lat,
     required double lng,
@@ -191,7 +207,11 @@ class JastipRepository {
           'toko_id': tokoId,
           'items': [
             for (final it in items)
-              {'produk_id': it.produkId, 'qty': it.qty},
+              {
+                'produk_id': it.produkId,
+                'qty': it.qty,
+                if (it.varianIds.isNotEmpty) 'varians': it.varianIds,
+              },
           ],
           'alamat': alamat,
           'lat': lat,

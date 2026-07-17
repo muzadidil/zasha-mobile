@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'endpoints.dart';
+import 'session_expiry.dart';
 
 class ApiClient {
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
@@ -42,7 +43,19 @@ class ApiClient {
         return handler.next(options);
       },
       onError: (e, handler) {
-        // TODO: handle 401 → logout
+        // 401 pada request yang MEMBAWA token = sesi berakhir (token
+        // kedaluwarsa/di-revoke server) → trigger logout global via
+        // SessionExpiry (handler di-set di app.dart: clear storage +
+        // redirect /login). Dua pengecualian:
+        //  - request tanpa Authorization (belum login) — bukan sesi habis;
+        //  - endpoint /auth/ (login/register) — 401 di sana artinya
+        //    kredensial salah, biar layar login yang menampilkan errornya.
+        final status = e.response?.statusCode;
+        final hadToken = e.requestOptions.headers.containsKey('Authorization');
+        final isAuthEndpoint = e.requestOptions.path.contains('/auth/');
+        if (status == 401 && hadToken && !isAuthEndpoint) {
+          SessionExpiry.notify();
+        }
         return handler.next(e);
       },
     ));
