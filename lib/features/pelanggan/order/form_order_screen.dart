@@ -1,4 +1,4 @@
-// Form order — konsep bidding ala inDrive.
+// Form order — konsep bidding: pelanggan set budget, mitra menawar.
 // User set budget + alamat, lalu tap "Cari Mitra" untuk masuk ke bidding screen
 // (radar pulse → offer cards dari mitra).
 //
@@ -541,7 +541,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
             ),
             const SizedBox(height: 2),
             const Text(
-              'Atur tawaranmu ala inDrive',
+              'Tentukan harga tawaranmu',
               style: TextStyle(
                 fontSize: 12,
                 color: Color(0xFF4B5680),
@@ -1868,8 +1868,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   /// Getar + SnackBar "Ada tawaran masuk!" — biar user yang HP-nya di
-  /// saku/meja sadar ada offer baru tanpa harus melototin layar (kayak
-  /// inDrive). HANYA pas app kebuka — kasus app-tertutup ditangani FCM
+  /// saku/meja sadar ada offer baru tanpa harus melototin layar.
+  /// HANYA pas app kebuka — kasus app-tertutup ditangani FCM
   /// terpisah (belum ada).
   ///
   /// Throttle 1.5s via [_lastTawaranNotifAt]: burst event jangan bikin HP
@@ -2556,7 +2556,7 @@ class _Offer {
   final String nama;
   final double rating;
   final int trips;
-  // Legacy slots — tidak di-render di _OfferCard (sisa template inDrive
+  // Legacy slots — tidak di-render di _OfferCard (sisa template
   // ride-hailing yg gak relevan untuk multi-kategori jasa). Setelah extract
   // MatchedScreen ke file terpisah (dengan VM sendiri), field-field ini
   // technically dead di sini — biarin biar _toUiOffer constructor tetap
