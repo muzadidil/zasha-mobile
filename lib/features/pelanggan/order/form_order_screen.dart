@@ -1,4 +1,4 @@
-// Form order â€” konsep bidding ala inDrive.
+// Form order â€” konsep bidding: pelanggan set budget, mitra menawar.
 // User set budget + alamat, lalu tap "Cari Mitra" untuk masuk ke bidding screen
 // (radar pulse â†’ offer cards dari mitra).
 //
@@ -600,7 +600,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
                 ),
                 SizedBox(height: 2),
                 Text(
-                  'Atur tawaranmu ala inDrive',
+                  'Tentukan harga tawaranmu',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 12,
@@ -974,7 +974,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
     );
   }
 
-  // â”€â”€ Card: Budget (besar, ala inDrive) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Card: Budget (besar, tampilan utama) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   Widget _buildBudgetCard() {
     final atMin = _budget <= _budgetMin;
     return Container(
@@ -2070,8 +2070,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
   }
 
   /// Getar + SnackBar "Ada tawaran masuk!" â€” biar user yang HP-nya di
-  /// saku/meja sadar ada offer baru tanpa harus melototin layar (kayak
-  /// inDrive). HANYA pas app kebuka â€” kasus app-tertutup ditangani FCM
+  /// saku/meja sadar ada offer baru tanpa harus melototin layar.
+  /// HANYA pas app kebuka â€” kasus app-tertutup ditangani FCM
   /// terpisah (belum ada).
   ///
   /// Throttle 1.5s via [_lastTawaranNotifAt]: burst event jangan bikin HP
@@ -2784,7 +2784,7 @@ class _Offer {
   final String nama;
   final double rating;
   final int trips;
-  // Legacy slots â€” tidak di-render di _OfferCard (sisa template inDrive
+  // Legacy slots â€” tidak di-render di _OfferCard (sisa template
   // ride-hailing yg gak relevan untuk multi-kategori jasa). Setelah extract
   // MatchedScreen ke file terpisah (dengan VM sendiri), field-field ini
   // technically dead di sini â€” biarin biar _toUiOffer constructor tetap
