@@ -469,7 +469,8 @@ class _CartItemTile extends ConsumerWidget {
                       ),
                     ),
                     InkWell(
-                      onTap: () => notifier.removeItem(produk.id),
+                      onTap: () =>
+                          notifier.removeItem(produk.id, item.selectedVarians),
                       borderRadius: BorderRadius.circular(8),
                       child: const Padding(
                         padding: EdgeInsets.all(4),
@@ -522,10 +523,10 @@ class _CartItemTile extends ConsumerWidget {
                     _QtyStepper(
                       qty: item.qty,
                       maxQty: produk.stok,
-                      onDec: () =>
-                          notifier.updateQty(produk.id, item.qty - 1),
-                      onInc: () =>
-                          notifier.updateQty(produk.id, item.qty + 1),
+                      onDec: () => notifier.updateQty(
+                          produk.id, item.selectedVarians, item.qty - 1),
+                      onInc: () => notifier.updateQty(
+                          produk.id, item.selectedVarians, item.qty + 1),
                     ),
                     const Spacer(),
                     Text(

@@ -605,6 +605,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             style: TextStyle(fontSize: 13, color: AppColors.slate400),
           ),
           const SizedBox(height: 24),
+          if (_extractItems(order).isNotEmpty) ...[
+            _RincianPesananCard(
+              items: _extractItems(order),
+              ongkir: order.hargaSepakat ?? order.hargaAjuan,
+            ),
+            const SizedBox(height: 16),
+          ],
           if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
           const SizedBox(height: 16),
           _KontakMitraButtons(order: order),
@@ -663,6 +670,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             style: TextStyle(fontSize: 13, color: AppColors.slate400),
           ),
           const SizedBox(height: 24),
+          if (_extractItems(order).isNotEmpty) ...[
+            _RincianPesananCard(
+              items: _extractItems(order),
+              ongkir: order.hargaSepakat ?? order.hargaAjuan,
+            ),
+            const SizedBox(height: 16),
+          ],
           if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
           const SizedBox(height: 16),
           _KontakMitraButtons(order: order),
@@ -1030,6 +1044,18 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                       (m['price'] as num?)?.toInt() ??
                       0,
                   qty: (m['qty'] as num?)?.toInt() ?? 1,
+                  varians: (m['varians'] is List)
+                      ? (m['varians'] as List)
+                          .whereType<Map<String, dynamic>>()
+                          .map((v) => _VarianVm(
+                                namaGroup: (v['nama_group'] as String?) ?? '',
+                                namaVarian: (v['nama_varian'] as String?) ?? '',
+                                tambahHarga:
+                                    (v['tambah_harga'] as num?)?.toDouble() ??
+                                        0,
+                              ))
+                          .toList()
+                      : const [],
                 ))
             .toList();
       }
@@ -1328,6 +1354,218 @@ class _KontakMitraButtons extends StatelessWidget {
   }
 }
 
+/// Nota rincian pesanan — tampil di atas banner PIN supaya pelanggan bisa
+/// cek barang (termasuk varian per item) sebelum kasih PIN ke mitra.
+/// Expand/collapse, default terbuka. Cuma tampil kalau order punya item
+/// jastip produk (`items.isNotEmpty`) — order bidding biasa tanpa item
+/// tidak render section ini sama sekali (lihat pemanggil).
+class _RincianPesananCard extends StatefulWidget {
+  final List<_ItemVm> items;
+  final int ongkir;
+  const _RincianPesananCard({required this.items, required this.ongkir});
+
+  @override
+  State<_RincianPesananCard> createState() => _RincianPesananCardState();
+}
+
+class _RincianPesananCardState extends State<_RincianPesananCard> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalProduk = widget.items.fold<int>(
+      0,
+      (sum, it) =>
+          sum +
+          ((it.harga +
+                      it.varians.fold<double>(
+                          0, (s, v) => s + v.tambahHarga)) *
+                  it.qty)
+              .round(),
+    );
+    final grandTotal = totalProduk + widget.ongkir;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.navy.withValues(alpha: 0.15)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Icon(Icons.receipt_long_rounded,
+                      color: AppColors.navy, size: 18),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Rincian Pesanan',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.navy,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < widget.items.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 14),
+                    _RincianItemRow(item: widget.items[i]),
+                  ],
+                  const Divider(height: 28),
+                  _RincianTotalRow(
+                    label: 'Total Produk',
+                    value: totalProduk,
+                  ),
+                  const SizedBox(height: 6),
+                  _RincianTotalRow(
+                    label: 'Ongkir',
+                    value: widget.ongkir,
+                  ),
+                  const SizedBox(height: 10),
+                  _RincianTotalRow(
+                    label: 'Grand Total',
+                    value: grandTotal,
+                    emphasize: true,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RincianItemRow extends StatelessWidget {
+  final _ItemVm item;
+  const _RincianItemRow({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final tambahHargaVarian =
+        item.varians.fold<double>(0, (s, v) => s + v.tambahHarga);
+    final subtotal =
+        ((item.harga + tambahHargaVarian) * item.qty).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                item.nama,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ),
+            Text(
+              '×${item.qty}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.slate600,
+              ),
+            ),
+          ],
+        ),
+        for (final v in item.varians)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              v.tambahHarga > 0
+                  ? '${v.namaGroup}: ${v.namaVarian} (+${_JastipOrderScreenState._rupiahFormat(v.tambahHarga.round())})'
+                  : '${v.namaGroup}: ${v.namaVarian}',
+              style: const TextStyle(fontSize: 12, color: AppColors.slate600),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            'Subtotal: ${_JastipOrderScreenState._rupiahFormat(subtotal)}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.slate800,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RincianTotalRow extends StatelessWidget {
+  final String label;
+  final int value;
+  final bool emphasize;
+  const _RincianTotalRow({
+    required this.label,
+    required this.value,
+    this.emphasize = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: emphasize ? 14 : 13,
+            fontWeight: emphasize ? FontWeight.w800 : FontWeight.w600,
+            color: emphasize ? AppColors.navy : AppColors.slate600,
+          ),
+        ),
+        Text(
+          _JastipOrderScreenState._rupiahFormat(value),
+          style: TextStyle(
+            fontSize: emphasize ? 16 : 13,
+            fontWeight: emphasize ? FontWeight.w800 : FontWeight.w700,
+            color: emphasize ? AppColors.navy : AppColors.navyDark,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 // PIN banner — identik dengan MatchedScreen
 class _PinBanner extends StatelessWidget {
   final String pin;
@@ -1448,6 +1686,25 @@ class _ItemVm {
   final String nama;
   final int harga;
   final int qty;
-  const _ItemVm(
-      {required this.nama, required this.harga, required this.qty});
+  final List<_VarianVm> varians;
+  const _ItemVm({
+    required this.nama,
+    required this.harga,
+    required this.qty,
+    this.varians = const [],
+  });
+}
+
+/// Snapshot 1 varian terpilih dalam item order (nama grup + nama pilihan +
+/// tambahan harga), dari field `varians` di `jastip_items` (backend
+/// BiddingPresenter::order() — sama shape yang sudah diekspos ke mitra).
+class _VarianVm {
+  final String namaGroup;
+  final String namaVarian;
+  final double tambahHarga;
+  const _VarianVm({
+    required this.namaGroup,
+    required this.namaVarian,
+    this.tambahHarga = 0,
+  });
 }

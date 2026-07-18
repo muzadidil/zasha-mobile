@@ -101,8 +101,28 @@ class CrossTokoError implements Exception {
 class JastipCartNotifier extends StateNotifier<JastipCartState> {
   JastipCartNotifier() : super(const JastipCartState());
 
-  /// Tambah produk ke cart. Kalau sudah ada → increment qty. Kalau item
-  /// dari toko berbeda → throw `CrossTokoError`.
+  /// Signature varian terpilih — dipakai sebagai bagian identitas baris
+  /// cart (bareng produk.id). Id varian diurutkan supaya urutan pemilihan
+  /// user tidak mempengaruhi kecocokan (mis. pilih "Ya" lalu "Pedas" harus
+  /// sama dengan pilih "Pedas" lalu "Ya").
+  static String _varianSignature(List<JastipVarian> varians) {
+    final ids = varians.map((v) => v.id).toList()..sort();
+    return ids.join(',');
+  }
+
+  /// Cari index baris cart untuk kombinasi produk+varian tsb. -1 kalau
+  /// belum ada baris yang cocok persis.
+  int _indexOf(int produkId, List<JastipVarian> selectedVarians) {
+    final signature = _varianSignature(selectedVarians);
+    return state.items.indexWhere((it) =>
+        it.produk.id == produkId &&
+        _varianSignature(it.selectedVarians) == signature);
+  }
+
+  /// Tambah produk ke cart. Kalau kombinasi produk+varian PERSIS SAMA sudah
+  /// ada di cart → increment qty baris itu. Kombinasi varian BEDA (termasuk
+  /// produk tanpa varian sama sekali vs dengan varian) → baris cart BARU,
+  /// bukan menimpa baris lama. Item dari toko berbeda → throw `CrossTokoError`.
   ///
   /// Guard tambahan:
   ///   - Produk tanpa toko (toko=null) → throw StateError (anomali backend).
@@ -128,18 +148,14 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
       throw CrossTokoError(tokoAktif: tokoLama, tokoBaru: tokoBaru);
     }
 
-    // Idempotent — produk dgn id sama → increment qty (capped ke stok).
-    // Varian terpilih dari add terbaru menggantikan snapshot lama (produk
-    // dgn varian berbeda dianggap tetap 1 baris cart per produk_id).
-    final idx = state.items.indexWhere((it) => it.produk.id == produk.id);
+    // Cocokkan berdasar produk.id + signature varian — kombinasi identik
+    // digabung (qty nambah), kombinasi beda jadi baris baru (lihat _indexOf).
+    final idx = _indexOf(produk.id, selectedVarians);
     if (idx >= 0) {
       final existing = state.items[idx];
       final newQty = (existing.qty + addQty).clamp(1, produk.stok);
       final updated = [...state.items];
-      updated[idx] = existing.copyWith(
-        qty: newQty,
-        selectedVarians: selectedVarians,
-      );
+      updated[idx] = existing.copyWith(qty: newQty);
       state = JastipCartState(items: updated);
       return;
     }
@@ -167,19 +183,29 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
     addItem(produk, qty: qty, selectedVarians: selectedVarians);
   }
 
-  /// Hapus item dari cart (by produk id).
-  void removeItem(int produkId) {
-    final filtered =
-        state.items.where((it) => it.produk.id != produkId).toList();
+  /// Hapus 1 baris cart spesifik — dicocokkan produk.id + kombinasi varian
+  /// baris itu (BUKAN semua baris produk itu, kalau ada >1 baris dgn
+  /// varian berbeda untuk produk yang sama).
+  void removeItem(int produkId, List<JastipVarian> selectedVarians) {
+    final signature = _varianSignature(selectedVarians);
+    final filtered = state.items
+        .where((it) => !(it.produk.id == produkId &&
+            _varianSignature(it.selectedVarians) == signature))
+        .toList();
     state = JastipCartState(items: filtered);
   }
 
-  /// Update qty 1 item. Qty <= 0 → hapus item. Qty > stok → clamp ke stok.
-  void updateQty(int produkId, int qty) {
-    final idx = state.items.indexWhere((it) => it.produk.id == produkId);
+  /// Update qty 1 baris cart spesifik (produk.id + kombinasi varian).
+  /// Qty <= 0 → hapus baris itu. Qty > stok → clamp ke stok.
+  void updateQty(
+    int produkId,
+    List<JastipVarian> selectedVarians,
+    int qty,
+  ) {
+    final idx = _indexOf(produkId, selectedVarians);
     if (idx < 0) return;
     if (qty <= 0) {
-      removeItem(produkId);
+      removeItem(produkId, selectedVarians);
       return;
     }
     final existing = state.items[idx];
