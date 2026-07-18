@@ -73,6 +73,7 @@ dependencies:
   # Suara notif chat — play assets/sounds/notif.mp3 saat pesan dari lawan
   # masuk pas chat kebuka. Single reusable AudioPlayer di ChatNotifier.
   audioplayers: ^6.1.0
+  app_links: ^7.0.0
 
 dev_dependencies:
   flutter_test:

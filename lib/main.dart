@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'app.dart';
 import 'core/config/polling_config.dart';
+import 'core/deeplink/deep_link_service.dart';
 import 'core/notif/fcm_service.dart';
 
 void main() {
@@ -26,6 +27,9 @@ void main() {
     // user sampai ke layar yang butuh (radar/matched/chat). Fail-open
     // (default true) kalau network belum siap saat cold start.
     unawaited(PollingConfig.fetch());
+    // Listener App Links warm-start (share produk → buka app yang sudah
+    // jalan di background). Cold start ditangani otomatis oleh go_router.
+    unawaited(DeepLinkService.instance.init());
   });
 }
 

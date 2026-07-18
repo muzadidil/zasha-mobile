@@ -858,16 +858,24 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
   }
 }
 
-/// Tombol share di header — share_plus share teks produk.
+/// Tombol share di header — share_plus share teks + link produk.
+///
+/// Link `https://zasha.online/jastip/produk/{id}` sengaja SAMA PERSIS
+/// dengan path route in-app `/jastip/produk/:id` (app_router.dart) — dipakai
+/// dobel: (1) Android App Link, klik → langsung buka app (lihat intent-filter
+/// autoVerify di AndroidManifest.xml + DeepLinkService); (2) OG meta tag di
+/// halaman itu (backend `ProdukShareController`) bikin WhatsApp/Telegram
+/// render preview gambar+judul, bukan cuma teks polos.
 class _ShareButton extends StatelessWidget {
   final JastipProduk produk;
   const _ShareButton({required this.produk});
 
   void _share() {
     final namaToko = produk.toko?.namaToko ?? 'Zasha';
+    final link = 'https://zasha.online/jastip/produk/${produk.id}';
     final teks =
         '${produk.nama} — ${_formatRp(produk.hargaFinal)} di $namaToko. '
-        'Pesan via Zasha!';
+        'Pesan via Zasha!\n$link';
     Share.share(teks);
   }
 

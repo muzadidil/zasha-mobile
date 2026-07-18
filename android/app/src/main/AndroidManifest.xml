@@ -40,6 +40,21 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Android App Links — share produk (detail_produk_screen.dart).
+                 autoVerify butuh https://zasha.online/.well-known/assetlinks.json
+                 terisi SHA256 cert fingerprint yang benar (dari Play Console,
+                 App integrity → App signing key certificate) supaya link
+                 langsung buka app tanpa dialog pilihan. Path DIBATASI ke
+                 /jastip/produk/* saja — cocok dengan route in-app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="zasha.online"
+                    android:pathPrefix="/jastip/produk"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
