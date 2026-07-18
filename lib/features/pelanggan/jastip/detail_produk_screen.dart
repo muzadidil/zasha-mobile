@@ -112,7 +112,7 @@ class _DetailBodyState extends State<_DetailBody> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              _HeroImage(url: produk.foto),
+              _HeroGallery(urls: produk.galeriFotos),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Column(
@@ -369,36 +369,98 @@ class _VarianLabel extends StatelessWidget {
   }
 }
 
-class _HeroImage extends StatelessWidget {
-  final String? url;
-  const _HeroImage({required this.url});
+/// Galeri hero produk. 0 foto → placeholder ikon (sama seperti dulu).
+/// 1 foto → tampil statis (sama persis perilaku `_HeroImage` lama, TIDAK
+/// ada PageView/indikator supaya tidak ada perubahan visual untuk produk
+/// yang belum punya foto tambahan). 2+ foto → PageView slide + indikator
+/// titik, gaya galeri e-commerce standar.
+class _HeroGallery extends StatefulWidget {
+  final List<String> urls;
+  const _HeroGallery({required this.urls});
 
   @override
-  Widget build(BuildContext context) {
-    final fallback = Container(
-      width: double.infinity,
-      height: 260,
-      color: AppColors.slate100,
-      alignment: Alignment.center,
-      child: const Icon(
-        Icons.image_outlined,
-        size: 64,
-        color: AppColors.slate400,
-      ),
-    );
-    if (url == null || url!.isEmpty) return fallback;
+  State<_HeroGallery> createState() => _HeroGalleryState();
+}
+
+class _HeroGalleryState extends State<_HeroGallery> {
+  final _pageController = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Widget _fallback() => Container(
+        width: double.infinity,
+        height: 260,
+        color: AppColors.slate100,
+        alignment: Alignment.center,
+        child: const Icon(
+          Icons.image_outlined,
+          size: 64,
+          color: AppColors.slate400,
+        ),
+      );
+
+  Widget _image(BuildContext context, String url) {
     // Hero full-width: decode selebar layar × DPR, bukan full-res.
     final cacheW =
         (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
             .round();
     return CachedNetworkImage(
-      imageUrl: url!,
+      imageUrl: url,
       width: double.infinity,
       height: 260,
       fit: BoxFit.cover,
       memCacheWidth: cacheW > 0 ? cacheW : null,
-      placeholder: (_, _) => fallback,
-      errorWidget: (_, _, _) => fallback,
+      placeholder: (_, _) => _fallback(),
+      errorWidget: (_, _, _) => _fallback(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final urls = widget.urls;
+    if (urls.isEmpty) return _fallback();
+    if (urls.length == 1) return _image(context, urls.first);
+
+    return SizedBox(
+      width: double.infinity,
+      height: 260,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            itemCount: urls.length,
+            onPageChanged: (i) => setState(() => _page = i),
+            itemBuilder: (context, i) => _image(context, urls[i]),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(urls.length, (i) {
+                final active = i == _page;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: active ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

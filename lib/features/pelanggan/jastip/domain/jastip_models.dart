@@ -137,6 +137,11 @@ class JastipProduk {
   final String nama;
   final int harga;
   final String? foto;
+  // Galeri foto (Tahap A multi-gambar, di-expose pelanggan mulai 18 Juli
+  // 2026) — HANYA diisi backend di endpoint produkDetail (list/promo tetap
+  // kirim `foto` tunggal saja, cukup buat thumbnail card). Kosong = pakai
+  // `foto` tunggal sebagai fallback (lihat getter `galeriFotos`).
+  final List<String> fotos;
   // Kategori sebagai string slug ('makanan'|'minuman'|'snack'|'sembako'|
   // 'lainnya'). UI map ke label di chip filter.
   final String kategori;
@@ -163,6 +168,7 @@ class JastipProduk {
     required this.nama,
     required this.harga,
     this.foto,
+    this.fotos = const [],
     required this.kategori,
     this.deskripsi,
     required this.isTersedia,
@@ -174,14 +180,25 @@ class JastipProduk {
     this.varianGroups = const [],
   });
 
+  /// Galeri untuk UI (mis. slide di halaman detail): pakai `fotos` kalau
+  /// backend mengirimnya (endpoint produkDetail), fallback ke `foto`
+  /// tunggal sebagai galeri 1-item (endpoint list/promo, atau produk lama
+  /// tanpa foto tambahan).
+  List<String> get galeriFotos =>
+      fotos.isNotEmpty ? fotos : (foto != null ? [foto!] : const []);
+
   factory JastipProduk.fromJson(Map<String, dynamic> json) {
     final tokoRaw = json['toko'];
     final varianGroupsRaw = json['varianGroups'];
+    final fotosRaw = json['fotos'];
     return JastipProduk(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
       harga: (json['harga'] as num?)?.toInt() ?? 0,
       foto: JastipToko._nonEmptyString(json['foto']),
+      fotos: fotosRaw is List
+          ? fotosRaw.whereType<String>().toList(growable: false)
+          : const [],
       kategori: ((json['kategori'] ?? 'lainnya') as String).toLowerCase(),
       deskripsi: JastipToko._nonEmptyString(json['deskripsi']),
       isTersedia: _toBool(json['is_tersedia']),

@@ -199,6 +199,23 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
   int _lastPage = 1;
   bool _loadingMore = false;
 
+  /// Guard supaya redirect ke /form cuma dipicu SEKALI per buka layar ini
+  /// (bukan berulang tiap kali provider re-emit, mis. abis pull-to-refresh).
+  bool _redirectedToActive = false;
+
+  bool _hasActiveOrder(List<BiddingOrder> orders) {
+    for (final o in orders) {
+      final k = _kindOf(o.status);
+      if (k == _StatusKind.mencari ||
+          k == _StatusKind.nego ||
+          k == _StatusKind.sepakat ||
+          k == _StatusKind.berjalan) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<void> _loadMore() async {
     if (_loadingMore) return;
     if (_currentPage >= _lastPage) return;
@@ -261,6 +278,26 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     );
 
     final asyncPage = ref.watch(pelangganOrdersProvider);
+
+    // Riwayat = pengganti "halaman aktif" lama. Selama pelanggan masih
+    // punya order aktif (mencari/nego/sepakat/berjalan), tab ini redirect
+    // ke /form (OrderFlowScreen resume order itu sendiri) — list riwayat
+    // baru ditampilkan kalau TIDAK ada order aktif. Guard `_orders != null`
+    // supaya redirect cuma dievaluasi setelah data benar-benar ada (bukan
+    // saat masih loading/error), dan `_hasActiveOrder` dicek dari page 1
+    // (order aktif — kalau ada — pasti order pelanggan yang paling baru,
+    // sesuai aturan bisnis 1-order-aktif-per-pelanggan + urutan terbaru
+    // dulu dari backend).
+    final orders = _orders;
+    if (orders != null && _hasActiveOrder(orders)) {
+      if (!_redirectedToActive) {
+        _redirectedToActive = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) context.go('/form');
+        });
+      }
+      return const _RedirectingToActiveOrder();
+    }
 
     return BackExitGuard(
       isHome: false,
@@ -975,6 +1012,33 @@ class _LoadMoreButton extends StatelessWidget {
 }
 
 // ─── States ──────────────────────────────────────────────────────────────
+
+/// Placeholder saat tab Riwayat mendeteksi order aktif & redirect ke /form.
+/// Sengaja tanpa BottomNav — transisi ini sebentar (<1 frame biasanya),
+/// dan layar tujuan (OrderFlowScreen) bukan bagian dari bottom-nav shell.
+class _RedirectingToActiveOrder extends StatelessWidget {
+  const _RedirectingToActiveOrder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: AppColors.navy),
+            SizedBox(height: 14),
+            Text(
+              'Kamu masih punya order aktif…',
+              style: TextStyle(fontSize: 13, color: AppColors.slate600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _LoadingRiwayat extends StatelessWidget {
   const _LoadingRiwayat();
