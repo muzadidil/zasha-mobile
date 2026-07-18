@@ -99,6 +99,16 @@ class OrderFlowNotifier extends Notifier<OrderFlowState> {
     onStatusChanged(order.status);
   }
 
+  /// Resume flow dari order aktif yang masih jalan — dipakai OrderFlowScreen
+  /// saat dibuka dan menemukan order pelanggan berstatus mencari/nego/
+  /// sepakat/berjalan (kasus: pelanggan keluar aplikasi saat order belum
+  /// selesai, lalu balik). Set order + derive step dari status, sehingga
+  /// sheet langsung menampilkan bidding/tracking, bukan form kosong.
+  void resumeFromOrder(BiddingOrder order) {
+    state = state.copyWith(order: order);
+    onStatusChanged(order.status);
+  }
+
   // TODO(iterasi-2+): dipanggil saat OrderSepakat event / acceptOffer sukses.
   void onMatched(BiddingOrder order) {
     state = state.copyWith(step: OrderFlowStep.matched, order: order);

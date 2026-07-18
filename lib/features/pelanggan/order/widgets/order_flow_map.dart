@@ -48,10 +48,74 @@ class OrderFlowMap extends StatefulWidget {
   State<OrderFlowMap> createState() => _OrderFlowMapState();
 }
 
-class _OrderFlowMapState extends State<OrderFlowMap> {
+class _OrderFlowMapState extends State<OrderFlowMap>
+    with SingleTickerProviderStateMixin {
+  // ── Animasi marker mitra ────────────────────────────────────────────────
+  // Update GPS mitra datang tiap ~5 detik (POST update-location →
+  // MitraLocationUpdated / polling status). Tanpa animasi, marker teleport
+  // tiap update — secara visual terasa beku/loncat kasar padahal pipeline
+  // jalan. Solusi: posisi yang DITAMPILKAN (_shownMitraLoc) di-tween dari
+  // posisi tampil sekarang → target baru selama ~1,5 detik (easeInOut),
+  // ala app ride-hailing.
+  gmaps.LatLng? _shownMitraLoc;
+  gmaps.LatLng? _animFrom;
+  gmaps.LatLng? _animTarget;
+  late final AnimationController _mitraAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  )..addListener(_onMitraAnimTick);
+
+  void _onMitraAnimTick() {
+    final from = _animFrom;
+    final to = _animTarget;
+    if (from == null || to == null) return;
+    final t = Curves.easeInOut.transform(_mitraAnim.value);
+    setState(() {
+      _shownMitraLoc = gmaps.LatLng(
+        from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t,
+      );
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant OrderFlowMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final target = widget.mitraLocation;
+    if (target == null) {
+      // Posisi mitra hilang (mis. reset flow) → bersihkan, tanpa animasi.
+      _mitraAnim.stop();
+      _shownMitraLoc = null;
+      _animFrom = null;
+      _animTarget = null;
+      return;
+    }
+    if (_shownMitraLoc == null) {
+      // Posisi pertama → langsung tempatkan (tidak ada titik asal animasi).
+      _shownMitraLoc = target;
+      return;
+    }
+    if (target == _animTarget || target == _shownMitraLoc) return;
+    // Update baru di tengah/akhir animasi → restart tween dari posisi
+    // tampil SAAT INI (bukan dari target lama) supaya tidak melompat.
+    _animFrom = _shownMitraLoc;
+    _animTarget = target;
+    _mitraAnim.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _mitraAnim.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final center = gmaps.LatLng(widget.centerLat, widget.centerLng);
+
+    // Posisi pertama bisa datang lewat initial build (host rebuild dengan
+    // mitraLocation sudah terisi) — inisialisasi di sini tanpa setState.
+    _shownMitraLoc ??= widget.mitraLocation;
 
     final markers = <gmaps.Marker>{
       // Marker merah pelanggan — TIDAK dirender kalau showMyLocationDot
@@ -70,11 +134,12 @@ class _OrderFlowMapState extends State<OrderFlowMap> {
         ),
       // Marker mitra — cuma mode tracking, cuma kalau posisi ada.
       // Style disalin persis dari _buildTrackingMap() baris 843-852.
-      if (widget.mode == OrderFlowMapMode.tracking &&
-          widget.mitraLocation != null)
+      // Posisi pakai _shownMitraLoc (hasil animasi), bukan langsung
+      // widget.mitraLocation — lihat catatan animasi di atas.
+      if (widget.mode == OrderFlowMapMode.tracking && _shownMitraLoc != null)
         gmaps.Marker(
           markerId: const gmaps.MarkerId('mitra'),
-          position: widget.mitraLocation!,
+          position: _shownMitraLoc!,
           icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
             gmaps.BitmapDescriptor.hueYellow,
           ),

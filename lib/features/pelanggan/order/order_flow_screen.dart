@@ -91,6 +91,14 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   // stop timer cuma dievaluasi saat step BERUBAH, bukan tiap build().
   OrderFlowStep? _zoomTimerStep;
 
+  // Redirect "halaman aktif → papan": saat layar dibuka, cek dulu apakah
+  // pelanggan masih punya order aktif (mencari/nego/sepakat/berjalan).
+  // Kalau ada → resume flow di step yang sesuai, bukan form kosong yang
+  // ujungnya ditolak backend ("Selesaikan dulu order yang masih jalan").
+  // true selama pengecekan — sheet step form menampilkan loading dulu
+  // supaya form tidak sempat muncul lalu tiba-tiba berganti step.
+  bool _checkingActive = true;
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +111,57 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     // tetap kepakai karena build() pertama membaca _gpsLat/_gpsLng untuk
     // initialCameraPosition peta.
     _goToMyLocation();
+    // Post-frame supaya setState di dalamnya legal (initState sync belum
+    // boleh setState) dan context siap untuk pushReplacement (kasus jastip).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkActiveOrder());
+  }
+
+  /// Cek order aktif milik pelanggan (page 1 riwayat, urut terbaru).
+  /// - Order umum aktif → resume di flow ini (step ikut status).
+  /// - Order jastip aktif → layar resume yang benar adalah
+  ///   JastipOrderScreen (flow nego ongkir, beda dari bidding umum).
+  /// - Tidak ada / gagal cek (offline dll) → tampilkan form seperti biasa;
+  ///   backend tetap jadi guard anti-double-order saat submit.
+  Future<void> _checkActiveOrder() async {
+    if (ref.read(orderFlowProvider).order != null) {
+      // Flow sudah pegang order (state provider masih hidup dari sesi
+      // sebelumnya di process yang sama) — tidak perlu fetch ulang.
+      if (mounted) setState(() => _checkingActive = false);
+      return;
+    }
+    try {
+      final page =
+          await ref.read(biddingRepositoryProvider).getPelangganOrders();
+      if (!mounted) return;
+      BiddingOrder? active;
+      for (final o in page.orders) {
+        if (o.status == BiddingOrder.statusMencari ||
+            o.status == BiddingOrder.statusNego ||
+            o.status == BiddingOrder.statusSepakat ||
+            o.status == BiddingOrder.statusBerjalan) {
+          active = o;
+          break;
+        }
+      }
+      if (active != null) {
+        if (active.isJastip) {
+          context.pushReplacement('/jastip/order/${active.uuid}');
+          return;
+        }
+        final k = active.kategori;
+        _kategori = Kategori(
+          id: k.id,
+          nama: k.nama,
+          slug: slugifyKategori(k.nama),
+          hargaMinimum: k.hargaMinimum,
+        );
+        ref.read(orderFlowProvider.notifier).resumeFromOrder(active);
+      }
+    } catch (_) {
+      // Silent — form tetap tampil, submit di-guard backend.
+    } finally {
+      if (mounted) setState(() => _checkingActive = false);
+    }
   }
 
   @override
@@ -348,6 +407,12 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     final Widget child;
     switch (step) {
       case OrderFlowStep.form:
+        if (_checkingActive) {
+          // Masih cek order aktif — jangan render form dulu (mencegah form
+          // muncul sekejap lalu berganti step, atau user keburu mengisi).
+          child = _buildCheckingActiveContent();
+          break;
+        }
         child = OrderFormContent(
           initialKategoriId: widget.initialKategoriId,
           scrollController: scrollController,
@@ -429,6 +494,35 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
       // supaya ikut rounded corner container.
       clipBehavior: Clip.antiAlias,
       child: child,
+    );
+  }
+
+  /// Konten sheet ringan selama _checkActiveOrder berlangsung (biasanya
+  /// <1 detik). Sengaja tanpa scrollController — sementara, drag sheet
+  /// tidak relevan di fase ini.
+  Widget _buildCheckingActiveContent() {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.6,
+                color: AppColors.navy,
+              ),
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Memeriksa order aktif…',
+              style: TextStyle(fontSize: 12.5, color: AppColors.slate600),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

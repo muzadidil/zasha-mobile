@@ -113,7 +113,7 @@ class _MatchedMitraVm {
 }
 
 class _MatchedScreenState extends ConsumerState<MatchedScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late BiddingOrder _order = widget.order;
   bool _appInForeground = true;
 
@@ -143,6 +143,55 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   // pan/zoom manual, gaya sama dengan tracking di app mitra.
   gmaps.GoogleMapController? _trackingGmapCtrl;
   bool _trackingFitDone = false;
+
+  // ── Animasi marker mitra ────────────────────────────────────────────
+  // Update GPS mitra datang tiap ~5 detik. Tanpa animasi marker teleport
+  // tiap update — terasa beku/loncat kasar. Posisi yang DITAMPILKAN
+  // (_shownMitraLoc) di-tween dari posisi tampil sekarang → target baru
+  // ~1,5 detik easeInOut. Pola sama dengan OrderFlowMap (host baru).
+  gmaps.LatLng? _shownMitraLoc;
+  gmaps.LatLng? _mitraAnimFrom;
+  gmaps.LatLng? _mitraAnimTarget;
+  late final AnimationController _mitraAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  )..addListener(_onMitraAnimTick);
+
+  void _onMitraAnimTick() {
+    final from = _mitraAnimFrom;
+    final to = _mitraAnimTarget;
+    if (from == null || to == null) return;
+    final t = Curves.easeInOut.transform(_mitraAnim.value);
+    setState(() {
+      _shownMitraLoc = gmaps.LatLng(
+        from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t,
+      );
+    });
+  }
+
+  /// Dipanggil dari _buildTrackingMap tiap build — deteksi target baru dan
+  /// mulai animasi SETELAH frame selesai (forward() notify listener secara
+  /// sinkron; kalau dipanggil di tengah build → setState-during-build).
+  void _syncMitraMarkerAnim(gmaps.LatLng? target) {
+    if (target == null) {
+      _mitraAnim.stop();
+      _shownMitraLoc = null;
+      _mitraAnimFrom = null;
+      _mitraAnimTarget = null;
+      return;
+    }
+    if (_shownMitraLoc == null) {
+      _shownMitraLoc = target; // posisi pertama: langsung tempatkan
+      return;
+    }
+    if (target == _mitraAnimTarget || target == _shownMitraLoc) return;
+    _mitraAnimFrom = _shownMitraLoc;
+    _mitraAnimTarget = target;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _mitraAnim.forward(from: 0);
+    });
+  }
 
   // ── Garis rute OSRM ─────────────────────────────────────────────────
   // Polyline biru ngikutin jalan dari mitra → pelanggan. Recalc di-throttle
@@ -227,6 +276,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _fallbackPoll?.cancel();
+    _mitraAnim.dispose();
     _komentarCtrl.dispose();
     _trackingGmapCtrl?.dispose();
     _rtSub?.cancel();
@@ -828,6 +878,9 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
     final mitraPoint =
         mitraLoc == null ? null : gmaps.LatLng(mitraLoc.lat, mitraLoc.lng);
 
+    // Deteksi posisi mitra baru → mulai animasi tween (lihat field animasi).
+    _syncMitraMarkerAnim(mitraPoint);
+
     final markers = <gmaps.Marker>{
       // Marker pelanggan (lokasi order).
       gmaps.Marker(
@@ -838,11 +891,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
         ),
         infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
       ),
-      // Marker mitra (cuma kalau mitra_location ada).
-      if (mitraPoint != null)
+      // Marker mitra (cuma kalau mitra_location ada). Posisi pakai
+      // _shownMitraLoc (hasil animasi), bukan langsung mitraPoint.
+      if (_shownMitraLoc != null)
         gmaps.Marker(
           markerId: const gmaps.MarkerId('mitra'),
-          position: mitraPoint,
+          position: _shownMitraLoc!,
           icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
             gmaps.BitmapDescriptor.hueYellow,
           ),

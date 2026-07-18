@@ -398,10 +398,13 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
 
   void _onTapCard(BiddingOrder o) {
     // Routing per status (order biasa):
-    //   sepakat / berjalan / selesai → /orders/matched (MatchedScreen — PIN,
-    //     tracking, rating). Same screen sebagai post flow pasca-match.
-    //   mencari / nego / batal / expired → /orders/detail (read-only +
-    //     opsi batal/order-lagi sesuai status).
+    //   mencari / nego / sepakat / berjalan (masih AKTIF) → /form
+    //     (OrderFlowScreen — layar induk peta + sheet). Flow screen cek &
+    //     resume order aktifnya sendiri saat dibuka, jadi cukup push polos
+    //     tanpa extra. Desain "halaman aktif redirect ke papan": layar
+    //     terpisah hanya untuk order yang sudah tutup.
+    //   selesai → /orders/matched (MatchedScreen — rating).
+    //   batal / expired → /orders/detail (read-only + opsi order-lagi).
     // BiddingOrder di-pass via state.extra — object berat, gak realistic
     // di-encode lewat path/query.
     //
@@ -424,10 +427,16 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
     }
 
     final kind = _kindOf(o.status);
-    final isActive = kind == _StatusKind.sepakat ||
-        kind == _StatusKind.berjalan ||
-        kind == _StatusKind.selesai;
-    final route = isActive ? '/orders/matched' : '/orders/detail';
+    final isStillActive = kind == _StatusKind.mencari ||
+        kind == _StatusKind.nego ||
+        kind == _StatusKind.sepakat ||
+        kind == _StatusKind.berjalan;
+    if (isStillActive) {
+      context.push('/form');
+      return;
+    }
+    final route =
+        kind == _StatusKind.selesai ? '/orders/matched' : '/orders/detail';
     context.push(route, extra: o);
   }
 
