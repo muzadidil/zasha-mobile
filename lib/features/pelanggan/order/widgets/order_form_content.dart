@@ -453,14 +453,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                 color: Color(0xFF1A2240),
               ),
             ),
-            const SizedBox(height: 2),
-            const Text(
-              'Atur tawaranmu ala inDrive',
-              style: TextStyle(
-                fontSize: 12,
-                color: Color(0xFF4B5680),
-              ),
-            ),
             const SizedBox(height: 14),
             _buildKategoriCard(cat, list),
             if (cat.butuhAlamatPickup) ...[
