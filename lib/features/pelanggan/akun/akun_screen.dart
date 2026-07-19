@@ -117,6 +117,11 @@ class AkunScreen extends ConsumerWidget {
                                 onTap: () => context.push('/bantuan/faq'),
                               ),
                               _MenuItem(
+                                icon: Icons.info_outline_rounded,
+                                label: 'Tentang Zasha',
+                                onTap: () => context.push('/legal/tentang'),
+                              ),
+                              _MenuItem(
                                 icon: Icons.support_agent_outlined,
                                 label: 'Kontak Customer Service',
                                 onTap: () => context.push('/bantuan/cs'),

@@ -74,6 +74,7 @@ dependencies:
   # masuk pas chat kebuka. Single reusable AudioPlayer di ChatNotifier.
   audioplayers: ^6.1.0
   app_links: ^7.0.0
+  flutter_markdown: ^0.7.7+1
 
 dev_dependencies:
   flutter_test:
@@ -86,6 +87,7 @@ flutter:
   assets:
     - assets/images/
     - assets/sounds/
+    - assets/legal/
 
 flutter_launcher_icons:
   android: "launcher_icon"

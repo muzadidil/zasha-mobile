@@ -300,37 +300,74 @@ class _VarianGroupSection extends StatelessWidget {
               ],
             ],
           ),
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.slate200),
+          if (isSingle)
+            // Single-pilih pakai dropdown — grup dgn banyak opsi (mis. "5
+            // Sendok Sambal") supaya tidak bikin card memanjang ke bawah
+            // seperti list RadioListTile.
+            Container(
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.slate200),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButtonFormField<int>(
+                  initialValue: selected.isEmpty ? null : selected.first.id,
+                  isExpanded: true,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.slate600),
+                  hint: const Text(
+                    'Pilih salah satu',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate400,
+                    ),
+                  ),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  items: [
+                    for (final varian in group.varians)
+                      DropdownMenuItem(
+                        value: varian.id,
+                        child: _VarianLabel(varian: varian),
+                      ),
+                  ],
+                  onChanged: (id) {
+                    if (id == null) return;
+                    onToggle(group.varians.firstWhere((v) => v.id == id));
+                  },
+                ),
+              ),
+            )
+          else
+            Container(
+              margin: const EdgeInsets.only(top: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.slate200),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final varian in group.varians)
+                    CheckboxListTile(
+                      value: _isSelected(varian),
+                      onChanged: (_) => onToggle(varian),
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: AppColors.navy,
+                      title: _VarianLabel(varian: varian),
+                    ),
+                ],
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final varian in group.varians)
-                  isSingle
-                      ? RadioListTile<int>(
-                          value: varian.id,
-                          groupValue: selected.isEmpty ? null : selected.first.id,
-                          onChanged: (_) => onToggle(varian),
-                          dense: true,
-                          activeColor: AppColors.navy,
-                          title: _VarianLabel(varian: varian),
-                        )
-                      : CheckboxListTile(
-                          value: _isSelected(varian),
-                          onChanged: (_) => onToggle(varian),
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          activeColor: AppColors.navy,
-                          title: _VarianLabel(varian: varian),
-                        ),
-              ],
-            ),
-          ),
         ],
       ),
     );
