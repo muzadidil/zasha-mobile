@@ -52,13 +52,6 @@ class AkunScreen extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
                         children: [
-                          _JadiZashaBanner(
-                            // .push — /jadi-zasha bukan tab-switch, push
-                            // sebagai sub-screen supaya back fisik balik
-                            // ke /akun.
-                            onTap: () => context.push('/jadi-zasha'),
-                          ),
-                          const SizedBox(height: 16),
                           _SectionGroup(
                             title: 'AKUN',
                             items: [
@@ -535,84 +528,6 @@ class _ProfileHeader extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ============================================================
-// JADI ZASHA BANNER
-// ============================================================
-
-class _JadiZashaBanner extends StatelessWidget {
-  final VoidCallback onTap;
-
-  const _JadiZashaBanner({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [AppColors.gold, AppColors.goldDark],
-            ),
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.gold.withValues(alpha: 0.3),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: const Text('🎁', style: TextStyle(fontSize: 22)),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Daftar Jadi Zasha',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Bonus Rp 25.000 + penghasilan tambahan',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.navyDeepest,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: AppColors.navy),
-            ],
-          ),
-        ),
       ),
     );
   }
