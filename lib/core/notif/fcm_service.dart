@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../api/api_client.dart';
 import '../api/endpoints.dart';
 import '../storage/auth_storage.dart';
+import '../widgets/announcement_dialog.dart';
 import '../../router/app_router.dart';
 
 /// Top-level background message handler — wajib top-level + `@pragma(...)`
@@ -145,6 +146,27 @@ class FcmService {
       }
       unawaited(_pushTokenToBackend(newToken));
     });
+
+    // 6. App di-LAUNCH dari kondisi terminated via tap notif (baru — dulu
+    // belum ditangani, cuma onMessageOpenedApp yang cover background→
+    // foreground). Ditunda dikit supaya root navigator/GoRouter sudah siap.
+    unawaited(_handleInitialMessage());
+  }
+
+  /// Cuma tangani `announcement` di sini — route lain (`chat`, dst) TIDAK
+  /// pernah punya initial-message handling sebelumnya (tap dari terminated
+  /// silent no-op), sengaja tidak diperluas sekarang biar tidak mengubah
+  /// behavior existing yang tidak diminta.
+  Future<void> _handleInitialMessage() async {
+    try {
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial == null) return;
+      if (initial.data['type']?.toString() != 'announcement') return;
+      await Future.delayed(const Duration(milliseconds: 1500));
+      _showAnnouncementDialog(initial.data);
+    } catch (e) {
+      if (kDebugMode) debugPrint('[FcmService] initialMessage gagal: $e');
+    }
   }
 
   /// Render local notif untuk pesan foreground. Kalau payload pure-data
@@ -157,6 +179,15 @@ class FcmService {
         'notif=${message.notification?.title} data=${message.data}',
       );
     }
+    // Pengumuman admin (maintenance/perbaikan/info penting) → langsung
+    // tampil sebagai popup, BUKAN masuk system tray seperti notif biasa
+    // (order/chat) — konsisten dengan behavior saat notif di-tap dari
+    // background/terminated (lihat _routeByType).
+    if (message.data['type'] == 'announcement') {
+      _showAnnouncementDialog(message.data);
+      return;
+    }
+
     final notif = message.notification;
     if (notif == null) return;
     try {
@@ -211,6 +242,7 @@ class FcmService {
   ///
   /// Route untuk:
   ///   - `chat` → /orders/{orderId}/chat (Detail order + chat)
+  ///   - `announcement` → tampil popup (bukan navigasi ke route)
   void _routeByType(Map<String, dynamic> data) {
     final type = data['type']?.toString();
     if (type == 'chat') {
@@ -219,7 +251,24 @@ class FcmService {
         final orderIdStr = orderId.toString();
         _navigate('/orders/$orderIdStr/chat');
       }
+    } else if (type == 'announcement') {
+      _showAnnouncementDialog(data);
     }
+  }
+
+  /// Tampilkan popup pengumuman via root navigator context. No-op kalau
+  /// context belum tersedia (gagal aman, sama seperti `_navigate`).
+  void _showAnnouncementDialog(Map<String, dynamic> data) {
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null) {
+      if (kDebugMode) {
+        debugPrint('[FcmService] showAnnouncementDialog skip: navigator belum siap');
+      }
+      return;
+    }
+    final judul = data['judul']?.toString() ?? 'Pengumuman';
+    final deskripsi = data['deskripsi']?.toString() ?? '';
+    unawaited(AnnouncementDialog.show(ctx, judul: judul, deskripsi: deskripsi));
   }
 
   /// Push lokasi lewat root navigator (GoRouter). No-op kalau context belum
