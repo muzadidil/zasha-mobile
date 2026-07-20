@@ -38,7 +38,7 @@ class ChangelogScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: AppColors.navy,
         foregroundColor: Colors.white,
-        title: const Text('Riwayat Perubahan'),
+        title: const Text('Riwayat Perubahan', style: TextStyle(color: Colors.white)),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).maybePop(),
