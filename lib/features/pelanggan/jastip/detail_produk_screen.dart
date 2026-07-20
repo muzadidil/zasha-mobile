@@ -328,6 +328,10 @@ class _VarianGroupSection extends StatelessWidget {
                   ),
                   decoration: const InputDecoration(
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(vertical: 12),
                   ),
@@ -382,6 +386,20 @@ class _VarianLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
+        if (varian.fotoUrl != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: CachedNetworkImage(
+              imageUrl: varian.fotoUrl!,
+              width: 28,
+              height: 28,
+              fit: BoxFit.cover,
+              placeholder: (_, _) => const SizedBox(width: 28, height: 28),
+              errorWidget: (_, _, _) => const SizedBox(width: 28, height: 28),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         Expanded(
           child: Text(
             varian.nama,

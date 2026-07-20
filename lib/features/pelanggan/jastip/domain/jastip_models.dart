@@ -86,11 +86,13 @@ class JastipVarian {
   final int id;
   final String nama;
   final double tambahHarga;
+  final String? fotoUrl;
 
   const JastipVarian({
     required this.id,
     required this.nama,
     this.tambahHarga = 0,
+    this.fotoUrl,
   });
 
   factory JastipVarian.fromJson(Map<String, dynamic> json) {
@@ -98,6 +100,7 @@ class JastipVarian {
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
       tambahHarga: (json['tambah_harga'] as num?)?.toDouble() ?? 0,
+      fotoUrl: JastipToko._nonEmptyString(json['foto_url']),
     );
   }
 }
