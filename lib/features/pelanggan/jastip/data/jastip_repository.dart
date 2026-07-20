@@ -18,13 +18,13 @@ class JastipRepository {
   /// `{ data: [...], meta: { current_page, last_page, total } }`.
   /// Parsing tolerant terhadap dua-duanya.
   Future<JastipProdukPage> produkList({
-    JastipKategori? kategori,
+    JastipKategoriItem? kategori,
     JastipSortHarga? sort,
     int page = 1,
   }) async {
     try {
       final qp = <String, dynamic>{
-        if (kategori?.queryValue != null) 'kategori': kategori!.queryValue,
+        if (kategori != null) 'produk_kategori_id': kategori.id,
         if (sort != null) 'sort': sort.queryValue,
         if (page > 1) 'page': page,
       };
@@ -35,6 +35,22 @@ class JastipRepository {
       return _parseProdukPage(res.data);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat produk jastip.');
+    }
+  }
+
+  /// Daftar kategori produk jastip aktif — dipakai chip filter kategori
+  /// di beranda. No cache lokal, fetch fresh tiap dipanggil (provider
+  /// pemanggil yang atur frekuensi refetch).
+  Future<List<JastipKategoriItem>> kategoriList() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipKategoris);
+      final data = res.data;
+      final items = (data is Map ? data['items'] : null) as List? ?? const [];
+      return items
+          .map((e) => JastipKategoriItem.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat kategori jastip.');
     }
   }
 

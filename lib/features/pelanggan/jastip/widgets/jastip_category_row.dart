@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../theme/colors.dart';
 import '../domain/jastip_models.dart';
+import '../state/jastip_beranda_notifier.dart';
 
 /// Section kategori jastip — header + baris tile horizontal scroll.
-/// Tiap kategori punya warna aksen sendiri (ala grocery app modern);
-/// state aktif = tile terisi warna aksen + shadow + animasi halus.
-/// Tap = filter kategori (setKategori di notifier) — fungsi tidak berubah.
-class JastipCategoryRow extends StatelessWidget {
-  final JastipKategori active;
-  final ValueChanged<JastipKategori> onKategori;
+/// Kategori di-fetch dinamis dari backend ([jastipKategoriListProvider])
+/// supaya kategori baru yang admin tambah di Filament langsung muncul
+/// tanpa rebuild app. Tile pertama selalu "Semua" (kategori = null, no
+/// filter). Tiap kategori punya warna aksen sendiri (ala grocery app
+/// modern); state aktif = tile terisi warna aksen + shadow + animasi
+/// halus. Tap = filter kategori (setKategori di notifier).
+class JastipCategoryRow extends ConsumerWidget {
+  final JastipKategoriItem? active;
+  final ValueChanged<JastipKategoriItem?> onKategori;
   const JastipCategoryRow({
     super.key,
     required this.active,
@@ -17,8 +22,10 @@ class JastipCategoryRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final hPad = MediaQuery.sizeOf(context).width * 0.04;
+    final kategoris =
+        ref.watch(jastipKategoriListProvider).value ?? const <JastipKategoriItem>[];
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, 18, 0, 4),
       child: Column(
@@ -46,13 +53,20 @@ class JastipCategoryRow extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.only(right: hPad),
-              itemCount: JastipKategori.values.length,
+              itemCount: kategoris.length + 1,
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (_, i) {
-                final k = JastipKategori.values[i];
+                if (i == 0) {
+                  return _CategoryTile(
+                    kategori: null,
+                    active: active == null,
+                    onTap: () => onKategori(null),
+                  );
+                }
+                final k = kategoris[i - 1];
                 return _CategoryTile(
                   kategori: k,
-                  active: k == active,
+                  active: active?.id == k.id,
                   onTap: () => onKategori(k),
                 );
               },
@@ -68,7 +82,8 @@ class JastipCategoryRow extends StatelessWidget {
 /// Aktif → terisi penuh warna aksen, icon putih, shadow berwarna, dan
 /// label menebal — transisi via AnimatedContainer (250ms).
 class _CategoryTile extends StatelessWidget {
-  final JastipKategori kategori;
+  /// `null` = tile "Semua".
+  final JastipKategoriItem? kategori;
   final bool active;
   final VoidCallback onTap;
   const _CategoryTile({
@@ -77,21 +92,25 @@ class _CategoryTile extends StatelessWidget {
     required this.onTap,
   });
 
-  // Icon + warna aksen representatif per kategori (data kategori = enum
-  // tanpa gambar). Warna dari palet semantic yang sudah ada.
+  String get _label => kategori?.nama ?? 'Semua';
+
+  // Icon + warna aksen representatif per kategori. Slug lama (dari 5
+  // kategori bawaan) dapat mapping dedicated; kategori baru yang admin
+  // tambah di Filament (slug belum dikenal) fallback ke tampilan generik
+  // supaya tetap tampil dengan benar, bukan crash.
   (IconData, Color) get _look {
-    switch (kategori) {
-      case JastipKategori.semua:
+    switch (kategori?.slug) {
+      case null:
         return (Icons.grid_view_rounded, AppColors.navy);
-      case JastipKategori.makanan:
+      case 'makanan':
         return (Icons.ramen_dining_rounded, AppColors.warning);
-      case JastipKategori.minuman:
+      case 'minuman':
         return (Icons.emoji_food_beverage_rounded, AppColors.info);
-      case JastipKategori.snack:
+      case 'snack':
         return (Icons.cookie_rounded, AppColors.goldDark);
-      case JastipKategori.sembako:
+      case 'sembako':
         return (Icons.shopping_basket_rounded, AppColors.success);
-      case JastipKategori.lainnya:
+      default:
         return (Icons.auto_awesome_rounded, AppColors.slate600);
     }
   }
@@ -146,7 +165,7 @@ class _CategoryTile extends StatelessWidget {
                 color: active ? AppColors.navyDark : AppColors.slate600,
               ),
               child: Text(
-                kategori.label,
+                _label,
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

@@ -125,6 +125,9 @@ class ApiEndpoints {
   static const String jastipProduk = '/v1/jastip/produk';
   static const String jastipProdukPromo = '/v1/jastip/produk/promo';
   static const String jastipTokoList = '/v1/jastip/toko';
+  // Kategori produk jastip (master baru, dikelola admin Filament) —
+  // dynamic, no cache. Response: { items: [{id, slug, nama, icon}] }.
+  static const String jastipKategoris = '/v1/jastip/kategoris';
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 

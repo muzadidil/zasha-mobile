@@ -21,7 +21,7 @@ import 'widgets/jastip_skeletons.dart';
 /// infinite scroll).
 ///
 /// Catatan data: rating, jumlah review, badge vegetarian, dan gambar
-/// kategori TIDAK ada di model `JastipProduk`/`JastipKategori`, jadi
+/// kategori TIDAK ada di model `JastipProduk`/`JastipKategoriItem`, jadi
 /// elemen2 itu sengaja tidak dirender (aturan no-dummy). Yang dirender
 /// hanya data nyata: foto, nama, harga, hargaPromo (→ %diskon), stok.
 class BerandaJastipScreen extends ConsumerStatefulWidget {
@@ -152,9 +152,9 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                 child: JastipPromoCarousel(items: state.promo),
               ),
 
-            // 3. Explore Categories — horizontal scroll. Kategori = enum
-            //    tanpa gambar, jadi pakai icon tile (bukan foto). Tap =
-            //    setKategori (fungsi filter lama).
+            // 3. Explore Categories — horizontal scroll. Kategori fetch
+            //    dinamis dari backend (bukan gambar), jadi pakai icon tile.
+            //    Tap = setKategori (fungsi filter).
             SliverToBoxAdapter(
               child: JastipCategoryRow(
                 active: state.kategori,

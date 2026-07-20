@@ -252,32 +252,31 @@ class JastipProdukPage {
   bool get hasMore => currentPage < lastPage;
 }
 
-/// Kategori filter jastip — fixed di Bagian 1 (Semua + 5 kategori).
-/// `semua` = no filter param ke backend.
-enum JastipKategori { semua, makanan, minuman, snack, sembako, lainnya }
+/// Kategori produk jastip — fetch dinamis dari `GET /v1/jastip/kategoris`
+/// (master `ProdukKategori`, dikelola admin via Filament). `null` di UI
+/// filter = "Semua" (no filter param ke backend). Dulu hardcode `enum`
+/// 6 nilai tetap — kategori baru dari admin gak pernah muncul sampai
+/// rebuild app; diganti data class supaya kategori baru langsung tampil.
+class JastipKategoriItem {
+  final int id;
+  final String slug;
+  final String nama;
+  final String? icon;
 
-extension JastipKategoriX on JastipKategori {
-  String get label {
-    switch (this) {
-      case JastipKategori.semua:
-        return 'Semua';
-      case JastipKategori.makanan:
-        return 'Makanan';
-      case JastipKategori.minuman:
-        return 'Minuman';
-      case JastipKategori.snack:
-        return 'Snack';
-      case JastipKategori.sembako:
-        return 'Sembako';
-      case JastipKategori.lainnya:
-        return 'Lainnya';
-    }
-  }
+  const JastipKategoriItem({
+    required this.id,
+    required this.slug,
+    required this.nama,
+    this.icon,
+  });
 
-  /// Value query param `?kategori=`. Null = jangan kirim (semua).
-  String? get queryValue {
-    if (this == JastipKategori.semua) return null;
-    return name;
+  factory JastipKategoriItem.fromJson(Map<String, dynamic> json) {
+    return JastipKategoriItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      slug: (json['slug'] ?? '') as String,
+      nama: (json['nama'] ?? '') as String,
+      icon: json['icon'] as String?,
+    );
   }
 }
 

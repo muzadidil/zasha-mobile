@@ -12,7 +12,8 @@ import '../domain/jastip_models.dart';
 class JastipBerandaState {
   final List<JastipProduk> promo;
   final List<JastipProduk> produk;
-  final JastipKategori kategori;
+  /// `null` = "Semua" (no filter kategori).
+  final JastipKategoriItem? kategori;
   final JastipSortHarga sort;
   final int currentPage;
   final int lastPage;
@@ -29,7 +30,7 @@ class JastipBerandaState {
   const JastipBerandaState({
     this.promo = const [],
     this.produk = const [],
-    this.kategori = JastipKategori.semua,
+    this.kategori,
     this.sort = JastipSortHarga.hargaAsc,
     this.currentPage = 1,
     this.lastPage = 1,
@@ -57,7 +58,10 @@ class JastipBerandaState {
   JastipBerandaState copyWith({
     List<JastipProduk>? promo,
     List<JastipProduk>? produk,
-    JastipKategori? kategori,
+    JastipKategoriItem? kategori,
+    /// Set true untuk pilih "Semua" (kategori jadi null) — `kategori: null`
+    /// saja tidak cukup karena null berarti "tidak diubah" di pola copyWith ini.
+    bool clearKategori = false,
     JastipSortHarga? sort,
     int? currentPage,
     int? lastPage,
@@ -70,7 +74,7 @@ class JastipBerandaState {
     return JastipBerandaState(
       promo: promo ?? this.promo,
       produk: produk ?? this.produk,
-      kategori: kategori ?? this.kategori,
+      kategori: clearKategori ? null : (kategori ?? this.kategori),
       sort: sort ?? this.sort,
       currentPage: currentPage ?? this.currentPage,
       lastPage: lastPage ?? this.lastPage,
@@ -145,11 +149,12 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
     await _bootstrap();
   }
 
-  /// Ganti kategori — reset list, refetch page 1.
-  Future<void> setKategori(JastipKategori kategori) async {
-    if (state.kategori == kategori) return;
+  /// Ganti kategori — reset list, refetch page 1. `null` = "Semua".
+  Future<void> setKategori(JastipKategoriItem? kategori) async {
+    if (state.kategori?.id == kategori?.id) return;
     state = state.copyWith(
       kategori: kategori,
+      clearKategori: kategori == null,
       produk: const [],
       currentPage: 1,
       lastPage: 1,
@@ -257,6 +262,15 @@ final jastipTokoDetailProvider = FutureProvider.autoDispose
 final jastipTokoListProvider =
     FutureProvider.autoDispose<List<JastipTokoRingkas>>((ref) {
   return ref.read(jastipRepositoryProvider).tokoList();
+});
+
+/// Daftar kategori produk jastip aktif — dipakai chip filter "Explore
+/// Categories" di beranda. Fetch dinamis dari backend (bukan hardcode)
+/// supaya kategori baru yang admin tambah di Filament langsung muncul
+/// tanpa perlu rebuild app.
+final jastipKategoriListProvider =
+    FutureProvider.autoDispose<List<JastipKategoriItem>>((ref) {
+  return ref.read(jastipRepositoryProvider).kategoriList();
 });
 
 /// Promo standalone — dipakai banner di beranda utama (home_screen).
