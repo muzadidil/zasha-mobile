@@ -1,6 +1,8 @@
-/// Info build — dipakai tampilkan versi app di menu Akun (format
+﻿/// Info build - dipakai tampilkan versi app di menu Akun (format
 /// "v{versionName},{commitCount}").
 ///
-/// Update manual sebelum build: jalankan `git rev-list --count HEAD`
-/// di root repo, isi angkanya di sini.
-const int kCommitCount = 0; // TODO: update sebelum build
+/// FILE INI AUTO-GENERATED oleh build.ps1 (root repo) - JANGAN edit manual,
+/// perubahan bakal ketimpa build berikutnya. Generate ulang manual (tanpa
+/// build APK) via:
+///   .\build.ps1 -SkipBuild
+const int kCommitCount = 195;
