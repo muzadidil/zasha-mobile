@@ -14,7 +14,8 @@ import '../features/pelanggan/akun/pages/lapor_form_screen.dart';
 import '../features/pelanggan/akun/pages/rating_saya_screen.dart';
 import '../features/pelanggan/akun/pages/verifikasi_wa_screen.dart';
 import '../features/pelanggan/chat/chat_screen.dart';
-import '../shared/widgets/markdown_view_screen.dart';
+import '../shared/widgets/changelog_screen.dart';
+import '../shared/widgets/legal_page_screen.dart';
 import '../features/pelanggan/dashboard/category_picker_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
@@ -192,28 +193,34 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/bantuan/cara-kerja',
         builder: (context, state) => const CaraKerjaScreen(),
       ),
-      // Halaman legal/info — render markdown dari assets/legal/, dibaca
-      // langsung di app (bukan lempar ke browser/website).
+      // Halaman legal/info — fetch GET /v1/legal/{slug} (backend, dikelola
+      // admin via Filament — lihat DOKUMENTASI_ZASHA.md § 9 20 Juli 2026).
+      // Sebelumnya baca markdown statis dari assets/legal/ (MarkdownViewScreen,
+      // hardcode, cuma update via rebuild) — digantikan LegalPageScreen.
       GoRoute(
         path: '/legal/tos',
-        builder: (context, state) => const MarkdownViewScreen(
+        builder: (context, state) => const LegalPageScreen(
+          slug: 'tos-pelanggan',
           title: 'Syarat & Ketentuan',
-          assetPath: 'assets/legal/terms_of_service.md',
         ),
       ),
       GoRoute(
         path: '/legal/privacy',
-        builder: (context, state) => const MarkdownViewScreen(
+        builder: (context, state) => const LegalPageScreen(
+          slug: 'privacy-pelanggan',
           title: 'Kebijakan Privasi',
-          assetPath: 'assets/legal/privacy_policy.md',
         ),
       ),
       GoRoute(
         path: '/legal/tentang',
-        builder: (context, state) => const MarkdownViewScreen(
+        builder: (context, state) => const LegalPageScreen(
+          slug: 'tentang',
           title: 'Tentang Zasha',
-          assetPath: 'assets/legal/tentang.md',
         ),
+      ),
+      GoRoute(
+        path: '/legal/riwayat-perubahan',
+        builder: (context, state) => const ChangelogScreen(entries: kChangelogPelanggan),
       ),
       GoRoute(
         path: '/bantuan/faq',

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -205,10 +206,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              const _TosConsentText(),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Teks konsen TOS + Privacy Policy di bawah tombol Masuk. Link buka
+/// `LegalPageScreen` (fetch dari backend) DI DALAM APP, bukan browser.
+class _TosConsentText extends StatelessWidget {
+  const _TosConsentText();
+
+  @override
+  Widget build(BuildContext context) {
+    const baseStyle = TextStyle(fontSize: 11.5, color: AppColors.slate600, height: 1.5);
+    const linkStyle = TextStyle(
+      fontSize: 11.5,
+      color: AppColors.navy,
+      fontWeight: FontWeight.w700,
+      decoration: TextDecoration.underline,
+    );
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: [
+          const TextSpan(text: 'Dengan masuk, kamu menyetujui '),
+          TextSpan(
+            text: 'Syarat & Ketentuan',
+            style: linkStyle,
+            recognizer: TapGestureRecognizer()
+              ..onTap = () => context.push('/legal/tos'),
+          ),
+          const TextSpan(text: ' dan '),
+          TextSpan(
+            text: 'Kebijakan Privasi',
+            style: linkStyle,
+            recognizer: TapGestureRecognizer()
+              ..onTap = () => context.push('/legal/privacy'),
+          ),
+        ],
+      ),
+      textAlign: TextAlign.center,
     );
   }
 }

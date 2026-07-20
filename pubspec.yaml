@@ -75,6 +75,7 @@ dependencies:
   audioplayers: ^6.1.0
   app_links: ^7.0.0
   flutter_markdown: ^0.7.7+1
+  package_info_plus: ^8.1.2
 
 dev_dependencies:
   flutter_test:

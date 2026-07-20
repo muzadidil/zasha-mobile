@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import '../../../core/build_info.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/widgets/zasha_confirm_dialog.dart';
 import '../../../core/errors/user_friendly_error.dart';
@@ -684,8 +686,21 @@ class _LogoutButton extends StatelessWidget {
   }
 }
 
-class _AppFooter extends StatelessWidget {
+class _AppFooter extends StatefulWidget {
   const _AppFooter();
+
+  @override
+  State<_AppFooter> createState() => _AppFooterState();
+}
+
+class _AppFooterState extends State<_AppFooter> {
+  late Future<PackageInfo> _infoFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _infoFuture = PackageInfo.fromPlatform();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -708,11 +723,21 @@ class _AppFooter extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'v1.0.0 · Made in Jember',
-          style: TextStyle(
-            fontSize: 10,
-            color: AppColors.slate400,
+        GestureDetector(
+          onTap: () => context.push('/legal/riwayat-perubahan'),
+          child: FutureBuilder<PackageInfo>(
+            future: _infoFuture,
+            builder: (context, snapshot) {
+              final versi = snapshot.data?.version ?? '1.0.0';
+              return Text(
+                'v$versi,$kCommitCount · Made in Jember',
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: AppColors.slate400,
+                  decoration: TextDecoration.underline,
+                ),
+              );
+            },
           ),
         ),
       ],
