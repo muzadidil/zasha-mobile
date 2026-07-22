@@ -328,7 +328,7 @@ class _VarianGroupSection extends StatelessWidget {
               ],
             ],
           ),
-          if (isSingle)
+          if (isSingle) ...[
             // Single-pilih pakai dropdown — grup dgn banyak opsi (mis. "5
             // Sendok Sambal") supaya tidak bikin card memanjang ke bawah
             // seperti list RadioListTile.
@@ -376,8 +376,17 @@ class _VarianGroupSection extends StatelessWidget {
                   },
                 ),
               ),
-            )
-          else
+            ),
+            // Dropdown sub-opsi utk grup single/dropdown — paritas dengan
+            // cabang ceklist di bawah. Tanpa ini, varian ber-sub-opsi di
+            // grup dropdown tidak bisa dipilih sub-opsinya, padahal
+            // _canSubmit mewajibkannya → tombol submit terkunci selamanya.
+            if (selected.isNotEmpty && selected.first.subopsi.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: _subopsiDropdown(selected.first),
+              ),
+          ] else
             Container(
               margin: const EdgeInsets.only(top: 4),
               decoration: BoxDecoration(
@@ -402,67 +411,72 @@ class _VarianGroupSection extends StatelessWidget {
                     if (_isSelected(varian) && varian.subopsi.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(48, 0, 16, 10),
-                        child: Container(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: AppColors.bgWash,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.slate200),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButtonFormField<String>(
-                              initialValue:
-                                  _selectedOf(varian)?.subopsiTerpilih,
-                              isExpanded: true,
-                              icon: const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 20,
-                                  color: AppColors.slate600),
-                              hint: Text(
-                                'Pilih ${varian.nama.toLowerCase()}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.slate400,
-                                ),
-                              ),
-                              decoration: const InputDecoration(
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                isDense: true,
-                                contentPadding:
-                                    EdgeInsets.symmetric(vertical: 10),
-                              ),
-                              items: [
-                                for (final opsi in varian.subopsi)
-                                  DropdownMenuItem(
-                                    value: opsi.nama,
-                                    child: Text(
-                                      // Tampilkan harga tambahan kalau ada,
-                                      // mis. "Extra cabe (+Rp5.000)"
-                                      opsi.harga > 0
-                                          ? '${opsi.nama} (+${_formatRp(opsi.harga.round())})'
-                                          : opsi.nama,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.slate800,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (opsi) => onSubopsi(varian, opsi),
-                            ),
-                          ),
-                        ),
+                        child: _subopsiDropdown(varian),
                       ),
                   ],
                 ],
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Dropdown pilih sub-opsi untuk varian terpilih yang punya `subopsi`
+  /// (mis. "berapa sendok?"). Dipakai DUA cabang render: grup dropdown
+  /// (single-pilih) dan grup ceklist — supaya UI & behavior identik.
+  Widget _subopsiDropdown(JastipVarian varian) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButtonFormField<String>(
+          // Key per varian: reset state internal field saat pindah pilihan
+          // varian (tanpa ini nilai sub-opsi lama nyangkut di field baru).
+          key: ValueKey('subopsi-${varian.id}'),
+          initialValue: _selectedOf(varian)?.subopsiTerpilih,
+          isExpanded: true,
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              size: 20, color: AppColors.slate600),
+          hint: Text(
+            'Pilih ${varian.nama.toLowerCase()}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.slate400,
+            ),
+          ),
+          decoration: const InputDecoration(
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(vertical: 10),
+          ),
+          items: [
+            for (final opsi in varian.subopsi)
+              DropdownMenuItem(
+                value: opsi.nama,
+                child: Text(
+                  // Tampilkan harga tambahan kalau ada,
+                  // mis. "Extra cabe (+Rp5.000)"
+                  opsi.harga > 0
+                      ? '${opsi.nama} (+${_formatRp(opsi.harga.round())})'
+                      : opsi.nama,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.slate800,
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (opsi) => onSubopsi(varian, opsi),
+        ),
       ),
     );
   }
