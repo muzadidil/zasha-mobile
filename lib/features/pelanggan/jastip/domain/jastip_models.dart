@@ -85,6 +85,15 @@ class JastipToko {
   }
 }
 
+/// Satu pilihan sub-opsi dropdown milik varian — nama + harga tambahan
+/// opsional (mis. "Extra cabe" +5000, 0 = gratis).
+class JastipSubopsi {
+  final String nama;
+  final double harga;
+
+  const JastipSubopsi({required this.nama, this.harga = 0});
+}
+
 /// Satu pilihan varian dalam sebuah grup (mis. "Keju" dalam grup "Topping").
 class JastipVarian {
   final int id;
@@ -92,8 +101,9 @@ class JastipVarian {
   final double tambahHarga;
   final String? fotoUrl;
   // Sub-opsi dropdown yang muncul SETELAH varian dicentang (mis. "Saos" →
-  // ["1 sendok","2 sendok"]). Kosong = varian biasa tanpa dropdown.
-  final List<String> subopsi;
+  // [1 sendok, 2 sendok]). Kosong = varian biasa tanpa dropdown. Tiap opsi
+  // bisa punya harga tambahan sendiri (subopsi_detail dari backend).
+  final List<JastipSubopsi> subopsi;
   // Sub-opsi yang dipilih user — diisi UI saat add-to-cart, ikut terkirim
   // ke backend ({id, subopsi}). Null = varian tanpa sub-opsi.
   final String? subopsiTerpilih;
@@ -108,15 +118,35 @@ class JastipVarian {
   });
 
   factory JastipVarian.fromJson(Map<String, dynamic> json) {
+    // Prioritas 'subopsi_detail' ([{nama, harga}]) — fallback 'subopsi'
+    // (list nama saja, backend lama) dengan harga 0.
+    final detailRaw = json['subopsi_detail'];
     final subopsiRaw = json['subopsi'];
+    final List<JastipSubopsi> opsi;
+    if (detailRaw is List && detailRaw.isNotEmpty) {
+      opsi = detailRaw
+          .whereType<Map>()
+          .map((o) => JastipSubopsi(
+                nama: (o['nama'] ?? '') as String,
+                harga: (o['harga'] as num?)?.toDouble() ?? 0,
+              ))
+          .where((o) => o.nama.isNotEmpty)
+          .toList(growable: false);
+    } else if (subopsiRaw is List) {
+      opsi = subopsiRaw
+          .whereType<String>()
+          .map((s) => JastipSubopsi(nama: s))
+          .toList(growable: false);
+    } else {
+      opsi = const [];
+    }
+
     return JastipVarian(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
       tambahHarga: (json['tambah_harga'] as num?)?.toDouble() ?? 0,
       fotoUrl: JastipToko._nonEmptyString(json['foto_url']),
-      subopsi: subopsiRaw is List
-          ? subopsiRaw.whereType<String>().toList(growable: false)
-          : const [],
+      subopsi: opsi,
     );
   }
 
@@ -128,6 +158,18 @@ class JastipVarian {
         subopsi: subopsi,
         subopsiTerpilih: pilihan,
       );
+
+  /// Harga tambahan sub-opsi yang sedang terpilih (0 kalau belum/tak ada).
+  double get subopsiHargaTerpilih {
+    if (subopsiTerpilih == null) return 0;
+    for (final o in subopsi) {
+      if (o.nama == subopsiTerpilih) return o.harga;
+    }
+    return 0;
+  }
+
+  /// Total harga tambahan varian ini = delta varian + harga sub-opsi terpilih.
+  double get tambahHargaTotal => tambahHarga + subopsiHargaTerpilih;
 
   /// Label tampil: "Saos (2 sendok)" kalau ada sub-opsi terpilih.
   String get labelLengkap =>

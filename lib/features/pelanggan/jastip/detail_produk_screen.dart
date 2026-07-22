@@ -438,9 +438,13 @@ class _VarianGroupSection extends StatelessWidget {
                               items: [
                                 for (final opsi in varian.subopsi)
                                   DropdownMenuItem(
-                                    value: opsi,
+                                    value: opsi.nama,
                                     child: Text(
-                                      opsi,
+                                      // Tampilkan harga tambahan kalau ada,
+                                      // mis. "Extra cabe (+Rp5.000)"
+                                      opsi.harga > 0
+                                          ? '${opsi.nama} (+${_formatRp(opsi.harga.round())})'
+                                          : opsi.nama,
                                       style: const TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w600,
@@ -856,7 +860,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
     if (_qty > maxQty && maxQty > 0) _qty = maxQty;
     // Total realtime = (harga produk + tambah_harga varian terpilih) × qty.
     final tambahHargaVarian = widget.selectedVarians
-        .fold<double>(0, (sum, v) => sum + v.tambahHarga);
+        .fold<double>(0, (sum, v) => sum + v.tambahHargaTotal);
     final totalHarga =
         ((produk.hargaFinal + tambahHargaVarian) * _qty).round();
     return Container(

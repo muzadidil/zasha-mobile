@@ -21,9 +21,10 @@ class JastipCartItem {
     this.selectedVarians = const [],
   });
 
-  /// Total tambah_harga semua varian terpilih (per unit produk).
+  /// Total tambah_harga semua varian terpilih (per unit produk),
+  /// termasuk harga sub-opsi yang dipilih.
   double get tambahHargaVarian =>
-      selectedVarians.fold<double>(0, (sum, v) => sum + v.tambahHarga);
+      selectedVarians.fold<double>(0, (sum, v) => sum + v.tambahHargaTotal);
 
   /// Subtotal harga produk (qty * (hargaFinal + tambahHargaVarian)),
   /// TIDAK termasuk biaya admin.
