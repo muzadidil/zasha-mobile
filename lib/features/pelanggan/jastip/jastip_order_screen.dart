@@ -12,8 +12,10 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
+import '../../../shared/providers/auth_provider.dart';
 import '../order/data/bidding_repository.dart';
 import '../order/domain/bidding_order.dart';
+import '../order/widgets/nota_pdf.dart';
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
@@ -623,6 +625,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             ongkir: order.hargaSepakat ?? order.hargaAjuan,
             ongkirLabel: 'Ongkir disepakati',
           ),
+          const SizedBox(height: 16),
+          _notaButton(order),
         ],
       ),
     );
@@ -688,6 +692,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             ongkir: order.hargaSepakat ?? order.hargaAjuan,
             ongkirLabel: 'Ongkir disepakati',
           ),
+          const SizedBox(height: 16),
+          _notaButton(order),
         ],
       ),
     );
@@ -1024,6 +1030,43 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Tombol download nota PDF — dipakai view sepakat & berjalan.
+  Widget _notaButton(BiddingOrder order) {
+    return OutlinedButton.icon(
+      onPressed: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final nama = ref.read(authProvider).user?.nama ?? '';
+        try {
+          await exportPelangganNotaPdf(order: order, pelangganNama: nama);
+        } catch (_) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Gagal membuat PDF nota. Coba lagi.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      },
+      icon: const Icon(Icons.picture_as_pdf_outlined,
+          size: 18, color: AppColors.gold),
+      label: const Text(
+        'Download Nota PDF',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navy,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppColors.slate200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
       ),
     );
   }

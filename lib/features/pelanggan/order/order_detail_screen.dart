@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/domain/kategori.dart';
+import '../../../shared/providers/auth_provider.dart';
 import 'data/bidding_repository.dart';
 import 'domain/bidding_order.dart';
+import 'widgets/nota_pdf.dart';
 
 /// Layar detail order pelanggan — read-only view + 1 action button.
 ///
@@ -69,6 +71,22 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────
+
+  Future<void> _downloadNota() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final nama = ref.read(authProvider).user?.nama ?? '';
+    try {
+      await exportPelangganNotaPdf(order: o, pelangganNama: nama);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Gagal membuat PDF nota. Coba lagi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
 
   Future<void> _confirmCancel() async {
     final confirmed = await showDialog<bool>(
@@ -210,6 +228,33 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             if (_showMitra) ...[
               const SizedBox(height: 14),
               _MitraSection(zasha: o.zasha!),
+            ],
+            // Download nota PDF — tersedia setelah deal (sepakat/berjalan/
+            // selesai). Rincian nota diambil dari tabel rincian / item jastip.
+            if (_kind == _StatusKind.sepakat ||
+                _kind == _StatusKind.berjalan ||
+                _kind == _StatusKind.selesai) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: _downloadNota,
+                icon: const Icon(Icons.picture_as_pdf_outlined,
+                    size: 18, color: AppColors.gold),
+                label: const Text(
+                  'Download Nota PDF',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.slate200),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
             ],
           ],
         ),
