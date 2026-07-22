@@ -727,35 +727,58 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               ),
             ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final v in cat.rincianVarians)
-                  ChoiceChip(
-                    label: Text(v.nama),
-                    selected: _selectedVarian?.id == v.id,
-                    onSelected: (_) => _onPickVarian(cat, v),
-                    selectedColor: AppColors.navy,
-                    backgroundColor: AppColors.bgWash,
-                    showCheckmark: false,
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _selectedVarian?.id == v.id
-                          ? Colors.white
-                          : const Color(0xFF4B5680),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(
-                        color: _selectedVarian?.id == v.id
-                            ? AppColors.navy
-                            : AppColors.slate200,
-                      ),
-                    ),
+            // SESUAI KESEPAKATAN (docs backend): varian rincian = "opsi
+            // DROPDOWN jenis di form order" — nama varian bisa panjang
+            // (mis. rute travel "Mobil Pribadi - Jember - Surabaya").
+            // Beda dari aturan varian produk jastip (ceklist) — dua
+            // konteks berbeda, jangan disamakan.
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.slate200),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButtonFormField<int>(
+                  // Key per kategori — reset state field saat ganti kategori.
+                  key: ValueKey('rincian-varian-${cat.id}'),
+                  initialValue: _selectedVarian?.id,
+                  isExpanded: true,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                      color: Color(0xFF4B5680)),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 12),
                   ),
-              ],
+                  items: [
+                    for (final v in cat.rincianVarians)
+                      DropdownMenuItem(
+                        value: v.id,
+                        child: Text(
+                          v.nama,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1A2240),
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (id) {
+                    if (id == null) return;
+                    _onPickVarian(
+                      cat,
+                      cat.rincianVarians.firstWhere((v) => v.id == id),
+                    );
+                  },
+                ),
+              ),
             ),
           ],
           const SizedBox(height: 10),
