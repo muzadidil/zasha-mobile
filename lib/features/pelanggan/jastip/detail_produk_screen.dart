@@ -298,7 +298,6 @@ class _VarianGroupSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isSingle = group.maksPilih <= 1;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -328,66 +327,13 @@ class _VarianGroupSection extends StatelessWidget {
               ],
             ],
           ),
-          if (isSingle) ...[
-            // Single-pilih pakai dropdown — grup dgn banyak opsi (mis. "5
-            // Sendok Sambal") supaya tidak bikin card memanjang ke bawah
-            // seperti list RadioListTile.
-            Container(
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.slate200),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButtonFormField<int>(
-                  initialValue: selected.isEmpty ? null : selected.first.id,
-                  isExpanded: true,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                      color: AppColors.slate600),
-                  hint: const Text(
-                    'Pilih salah satu',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.slate400,
-                    ),
-                  ),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  items: [
-                    for (final varian in group.varians)
-                      DropdownMenuItem(
-                        value: varian.id,
-                        child: _VarianLabel(varian: varian),
-                      ),
-                  ],
-                  onChanged: (id) {
-                    if (id == null) return;
-                    onToggle(group.varians.firstWhere((v) => v.id == id));
-                  },
-                ),
-              ),
-            ),
-            // Dropdown sub-opsi utk grup single/dropdown — paritas dengan
-            // cabang ceklist di bawah. Tanpa ini, varian ber-sub-opsi di
-            // grup dropdown tidak bisa dipilih sub-opsinya, padahal
-            // _canSubmit mewajibkannya → tombol submit terkunci selamanya.
-            if (selected.isNotEmpty && selected.first.subopsi.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _subopsiDropdown(selected.first),
-              ),
-          ] else
-            Container(
+          // KESEPAKATAN UI VARIAN (final, jangan diubah tanpa perintah):
+          // varian SELALU tampil sebagai CEKLIST — termasuk grup
+          // single-select (radio behavior dijaga _toggleVarian: centang
+          // item lain otomatis mengganti pilihan). Dropdown HANYA untuk
+          // SUB-OPSI: muncul otomatis di bawah varian tercentang yang
+          // punya sub-opsi. TIDAK ada dropdown per-grup varian.
+          Container(
               margin: const EdgeInsets.only(top: 4),
               decoration: BoxDecoration(
                 color: Colors.white,
