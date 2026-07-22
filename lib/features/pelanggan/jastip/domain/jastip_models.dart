@@ -181,14 +181,24 @@ class JastipVarianGroup {
   final String nama;
   final bool wajib;
   final int maksPilih;
+
+  /// 'ganti' = harga varian menggantikan harga dasar (mis. Ukuran) →
+  /// pilih SATU (radio). 'tambahan' = topping/addon → boleh centang
+  /// BANYAK sekaligus. Di-set mitra per grup di form produk.
+  final String tipeHarga;
+
   final List<JastipVarian> varians;
 
   const JastipVarianGroup({
     required this.nama,
     this.wajib = false,
     this.maksPilih = 1,
+    this.tipeHarga = 'tambahan',
     this.varians = const [],
   });
+
+  /// Grup tipe "ganti harga dasar" → single-select (pilihan menggantikan).
+  bool get gantiHarga => tipeHarga == 'ganti';
 
   factory JastipVarianGroup.fromJson(Map<String, dynamic> json) {
     final variansRaw = json['varians'];
@@ -196,6 +206,10 @@ class JastipVarianGroup {
       nama: (json['nama'] ?? '') as String,
       wajib: json['wajib'] == true,
       maksPilih: (json['maks_pilih'] as num?)?.toInt() ?? 1,
+      // Fallback 'tambahan' (multi-select) kalau backend belum kirim
+      // field — perilaku paling sesuai ekspektasi ceklist.
+      tipeHarga:
+          (json['tipe_harga'] as String?) == 'ganti' ? 'ganti' : 'tambahan',
       varians: variansRaw is List
           ? variansRaw
               .whereType<Map<String, dynamic>>()

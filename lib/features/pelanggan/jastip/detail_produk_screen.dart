@@ -76,15 +76,20 @@ class _DetailBodyState extends State<_DetailBody> {
     setState(() {
       final current = List<JastipVarian>.from(_selected[groupIdx] ?? const []);
       final exists = current.any((v) => v.id == varian.id);
-      if (group.maksPilih <= 1) {
-        // Radio behavior — single-select, replace.
+      if (group.gantiHarga) {
+        // Grup "ganti harga dasar" (mis. Ukuran) — pilih SATU, radio
+        // behavior: centang varian lain otomatis mengganti pilihan.
         _selected[groupIdx] = exists ? [] : [varian];
         return;
       }
-      // Checkbox behavior — multi-select capped ke maksPilih.
+      // Grup "tambahan" (topping/bumbu dkk) — MULTI-SELECT bebas.
+      // maksPilih SENGAJA diabaikan: kolom itu hardcode 1 dari app mitra
+      // (tidak pernah ada UI-nya, lihat DOKUMENTASI_ZASHA.md 20 Juli) —
+      // bukan batas yang pernah di-set mitra secara sadar. Dulu justru
+      // bikin bug "cuma bisa pilih satu topping".
       if (exists) {
         current.removeWhere((v) => v.id == varian.id);
-      } else if (current.length < group.maksPilih) {
+      } else {
         current.add(varian);
       }
       _selected[groupIdx] = current;
