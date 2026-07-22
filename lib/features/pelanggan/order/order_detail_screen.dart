@@ -200,6 +200,22 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 ),
               ),
             ),
+            if (o.jadwalMulai != null) ...[
+              const SizedBox(height: 14),
+              _Section(
+                title: 'Jadwal acara',
+                icon: Icons.event_outlined,
+                child: Text(
+                  _formatJadwal(o.jadwalMulai!),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.slate800,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
             if ((o.deskripsi ?? '').trim().isNotEmpty) ...[
               const SizedBox(height: 14),
               _Section(
@@ -889,6 +905,19 @@ String _formatRp(int v) {
     if (fromEnd > 1 && (fromEnd - 1) % 3 == 0) buf.write('.');
   }
   return 'Rp $buf';
+}
+
+// Nama bulan hand-rolled (bukan DateFormat 'id_ID') — app tidak pernah
+// panggil initializeDateFormatting, locale id_ID belum tentu ter-load.
+const List<String> _bulanSingkatId = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+String _formatJadwal(DateTime d) {
+  final jam = '${d.hour.toString().padLeft(2, '0')}'
+      ':${d.minute.toString().padLeft(2, '0')}';
+  return '${d.day} ${_bulanSingkatId[d.month - 1]} ${d.year} · $jam';
 }
 
 String _formatRelative(DateTime? dt) {

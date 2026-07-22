@@ -1,5 +1,51 @@
 import 'package:flutter/material.dart';
 
+/// Opsi dropdown jenis di form order (mis. Charter Mobil: "Avanza/Xenia"
+/// vs "Elf"). Diisi admin per kategori via Filament. Kosong = kategori
+/// tanpa dropdown, item rincian langsung tampil semua.
+class KategoriRincianVarian {
+  final int id;
+  final String nama;
+
+  const KategoriRincianVarian({required this.id, required this.nama});
+
+  factory KategoriRincianVarian.fromJson(Map<String, dynamic> json) {
+    return KategoriRincianVarian(
+      id: (json['id'] as num).toInt(),
+      nama: (json['nama'] ?? '') as String,
+    );
+  }
+}
+
+/// Item template rincian harga per kategori (diisi admin, bukan mitra —
+/// saat pelanggan post order mitranya belum ada, bidding). `varianId` null
+/// = item selalu tampil; terisi = hanya saat varian itu dipilih.
+class KategoriRincianItem {
+  final int id;
+  final int? varianId;
+  final String nama;
+  final int hargaMinimum;
+  final String satuan; // "hari" / "jam" / "unit" — label stepper jumlah
+
+  const KategoriRincianItem({
+    required this.id,
+    this.varianId,
+    required this.nama,
+    required this.hargaMinimum,
+    required this.satuan,
+  });
+
+  factory KategoriRincianItem.fromJson(Map<String, dynamic> json) {
+    return KategoriRincianItem(
+      id: (json['id'] as num).toInt(),
+      varianId: (json['varian_id'] as num?)?.toInt(),
+      nama: (json['nama'] ?? '') as String,
+      hargaMinimum: (json['harga_minimum'] as num?)?.toInt() ?? 0,
+      satuan: (json['satuan'] ?? '') as String,
+    );
+  }
+}
+
 class Kategori {
   final int id;
   final String nama;
@@ -24,6 +70,27 @@ class Kategori {
   /// Jumlah order yang pernah dibuat di kategori ini (dari backend).
   final int orderCount;
 
+  /// Form order tampilkan field tanggal & jam acara (travel/charter perlu,
+  /// desain tidak). Default `false` kalau backend belum kirim field.
+  final bool butuhJadwal;
+
+  /// `true` = tombol minus harga tawaran aktif, boleh turun di bawah total
+  /// template (harga template cuma patokan pasaran — charter/travel).
+  /// `false` = total template jadi lantai, pelanggan cuma bisa naik
+  /// (anti tawar ngawur, mis. kuli ditawar 5.000).
+  final bool bolehTawarBawah;
+
+  /// Judul dropdown varian rincian (mis. "Jenis Mobil"). Null = tanpa label
+  /// khusus (fallback UI "Pilih Jenis").
+  final String? labelVarian;
+
+  final List<KategoriRincianVarian> rincianVarians;
+  final List<KategoriRincianItem> rincianItems;
+
+  /// Kategori punya template rincian harga (diisi admin) — form order render
+  /// ceklis item + stepper jumlah, bukan tabel manual.
+  bool get hasTemplateRincian => rincianItems.isNotEmpty;
+
   const Kategori({
     required this.id,
     required this.nama,
@@ -34,6 +101,11 @@ class Kategori {
     this.tarifPerKm = 0,
     this.mitraCount = 0,
     this.orderCount = 0,
+    this.butuhJadwal = false,
+    this.bolehTawarBawah = false,
+    this.labelVarian,
+    this.rincianVarians = const [],
+    this.rincianItems = const [],
   });
 
   factory Kategori.fromJson(Map<String, dynamic> json) {
@@ -47,6 +119,20 @@ class Kategori {
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
       mitraCount: (json['mitra_count'] as num?)?.toInt() ?? 0,
       orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
+      butuhJadwal: json['butuh_jadwal'] == true,
+      bolehTawarBawah: json['boleh_tawar_bawah'] == true,
+      labelVarian: (json['label_varian'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['label_varian'] as String).trim(),
+      rincianVarians: (json['rincian_varians'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) =>
+              KategoriRincianVarian.fromJson(e.cast<String, dynamic>()))
+          .toList(growable: false),
+      rincianItems: (json['rincian_items'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => KategoriRincianItem.fromJson(e.cast<String, dynamic>()))
+          .toList(growable: false),
     );
   }
 

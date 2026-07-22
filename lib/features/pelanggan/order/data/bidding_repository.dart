@@ -69,6 +69,9 @@ class BiddingRepository {
     String? metodeBayar,
     required int timeoutSeconds,
     dynamic rincian,
+    // Jadwal pelaksanaan/acara (ISO8601) — hanya dikirim untuk kategori
+    // dgn `butuh_jadwal=true` (travel/charter).
+    String? jadwalMulai,
     // Jastip-style: lokasi pickup (toko/tempat beli). Opsional — hanya
     // dikirim untuk kategori dgn `butuh_alamat_pickup=true`.
     String? alamatPickup,
@@ -90,6 +93,7 @@ class BiddingRepository {
           'metode_bayar': ?metodeBayar,
           'timeout_seconds': timeoutSeconds,
           'rincian': ?rincian,
+          'jadwal_mulai': ?jadwalMulai,
           'alamat_pickup':
               ?((alamatPickup?.isNotEmpty ?? false) ? alamatPickup : null),
           'alamat_pickup_lat': ?alamatPickupLat,

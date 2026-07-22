@@ -177,6 +177,8 @@ pw.Document _buildDocument(
           _footerRow('Pelanggan', pelangganNama.isEmpty ? '-' : pelangganNama),
           _footerRow(
               'Alamat', order.alamat.trim().isEmpty ? '-' : order.alamat),
+          if (order.jadwalMulai != null)
+            _footerRow('Jadwal acara', _formatJadwal(order.jadwalMulai!)),
           _footerRow('Toko/mitra', tokoMitra.isEmpty ? '-' : tokoMitra),
           pw.SizedBox(height: 8),
           pw.Divider(color: _slate200, thickness: 0.75),
@@ -201,6 +203,19 @@ int _asInt(dynamic v) {
   if (v == null) return 0;
   if (v is num) return v.toInt();
   return int.tryParse(v.toString()) ?? 0;
+}
+
+// Nama bulan hand-rolled — DateFormat 'id_ID' butuh initializeDateFormatting
+// yang tidak pernah dipanggil app; aman tanpa dependensi locale data.
+const List<String> _bulanSingkatId = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+String _formatJadwal(DateTime d) {
+  final jam = '${d.hour.toString().padLeft(2, '0')}'
+      ':${d.minute.toString().padLeft(2, '0')}';
+  return '${d.day} ${_bulanSingkatId[d.month - 1]} ${d.year}, $jam';
 }
 
 // ── Bagian layout (mirror builder mitra) ────────────────────────────────

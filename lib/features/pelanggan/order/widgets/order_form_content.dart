@@ -96,6 +96,18 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   bool _useTabel = true;
   final List<_TabelRow> _tabelRows = <_TabelRow>[];
 
+  // ── Template rincian harga per kategori (diisi admin via Filament) ──
+  // Kategori dengan template (charter/travel/kuli/design) render ceklis
+  // item + stepper jumlah, bukan tabel manual. Lihat backend:
+  // GET /v1/kategoris → rincian_varians[] + rincian_items[].
+  KategoriRincianVarian? _selectedVarian;
+  final Set<int> _templateChecked = <int>{};
+  final Map<int, int> _templateQty = <int, int>{};
+
+  // Jadwal pelaksanaan/acara — hanya untuk kategori butuh_jadwal=true
+  // (travel/charter). Wajib diisi sebelum submit.
+  DateTime? _jadwalMulai;
+
   int _budget = _budgetFloor;
   final String _metodeBayar = 'cash';
   bool _submitting = false;
@@ -123,12 +135,82 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   bool _resolvingDisplay = false;
   int _displayTicket = 0;
 
-  int get _budgetMin => _selectedCategory?.hargaMinimum ?? _budgetFloor;
+  /// Lantai harga tawaran. Kategori dengan template rincian dan
+  /// boleh_tawar_bawah=false: total template jadi lantai (tombol minus
+  /// terkunci, pelanggan cuma bisa naik — anti tawar ngawur). Kategori
+  /// boleh_tawar_bawah=true (charter/travel): lantai balik ke
+  /// harga_minimum kategori — template cuma patokan pasaran.
+  int get _budgetMin {
+    final cat = _selectedCategory;
+    if (cat == null) return _budgetFloor;
+    if (cat.hasTemplateRincian && !cat.bolehTawarBawah) {
+      final total = _templateTotal(cat);
+      return total > cat.hargaMinimum ? total : cat.hargaMinimum;
+    }
+    return cat.hargaMinimum;
+  }
 
   static const double _defaultLat = -7.1556;
   static const double _defaultLng = 112.6531;
 
   int get _totalTabel => _tabelRows.fold(0, (s, r) => s + r.nominal);
+
+  // ── Helper template rincian ─────────────────────────────────────────
+
+  /// Item yang tampil untuk state varian sekarang: varian_id null = selalu
+  /// tampil; terisi = hanya saat varian itu dipilih.
+  List<KategoriRincianItem> _visibleTemplateItems(Kategori cat) {
+    return cat.rincianItems
+        .where((i) =>
+            i.varianId == null || i.varianId == _selectedVarian?.id)
+        .toList(growable: false);
+  }
+
+  int _templateTotal(Kategori cat) {
+    var total = 0;
+    for (final item in _visibleTemplateItems(cat)) {
+      if (!_templateChecked.contains(item.id)) continue;
+      total += item.hargaMinimum * (_templateQty[item.id] ?? 1);
+    }
+    return total;
+  }
+
+  int get _templateCheckedCount {
+    final cat = _selectedCategory;
+    if (cat == null) return 0;
+    return _visibleTemplateItems(cat)
+        .where((i) => _templateChecked.contains(i.id))
+        .length;
+  }
+
+  /// Reset state template saat kategori berganti: pilih varian pertama,
+  /// centang semua item tampil (qty 1), sync harga tawaran ke total.
+  /// Dipanggil DI DALAM setState pemanggil (mutasi field polos).
+  void _resetTemplate(Kategori cat) {
+    _selectedVarian =
+        cat.rincianVarians.isNotEmpty ? cat.rincianVarians.first : null;
+    _templateChecked.clear();
+    _templateQty.clear();
+    if (cat.hasTemplateRincian) {
+      for (final item in _visibleTemplateItems(cat)) {
+        _templateChecked.add(item.id);
+        _templateQty[item.id] = 1;
+      }
+      _applyTemplateBudget(cat);
+    }
+    if (!cat.butuhJadwal) _jadwalMulai = null;
+  }
+
+  /// Harga tawaran mengikuti total rincian tiap kali template berubah
+  /// (ceklis/qty/varian). Pelanggan tetap bisa +/- sesudahnya —
+  /// batas bawahnya diatur getter [_budgetMin].
+  void _applyTemplateBudget(Kategori cat) {
+    final total = _templateTotal(cat);
+    var next = total > cat.hargaMinimum ? total : cat.hargaMinimum;
+    if (next < _budgetFloor) next = _budgetFloor;
+    _budget = next > _budgetMax ? _budgetMax : next;
+    _budgetFromEstimasi = false;
+  }
 
   @override
   void initState() {
@@ -186,7 +268,8 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       if (!mounted) return;
       setState(() {
         _selectedCategory = picked;
-        if (_budget < picked!.hargaMinimum) {
+        _resetTemplate(picked!);
+        if (_budget < picked.hargaMinimum) {
           _budget = picked.hargaMinimum;
         }
       });
@@ -204,11 +287,17 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   }
 
   bool get _isFormValid {
-    if (_selectedCategory == null) return false;
+    final cat = _selectedCategory;
+    if (cat == null) return false;
     if (_budget < _budgetMin) return false;
-    if ((_selectedCategory?.butuhAlamatPickup ?? false)) {
+    if (cat.butuhAlamatPickup) {
       if (_pickupLat == null || _pickupLng == null) return false;
     }
+    // Template rincian: minimal 1 item dicentang — tanpa item, mitra
+    // tidak tahu apa yang dipesan.
+    if (cat.hasTemplateRincian && _templateCheckedCount == 0) return false;
+    // Kategori travel/charter: jadwal acara wajib sebelum cari mitra.
+    if (cat.butuhJadwal && _jadwalMulai == null) return false;
     return true;
   }
 
@@ -226,7 +315,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   void _onMinus() {
     if (_budget > _budgetMin) {
       setState(() {
-        _budget -= _budgetStep;
+        // Clamp ke lantai — total template bisa bukan kelipatan step.
+        final next = _budget - _budgetStep;
+        _budget = next < _budgetMin ? _budgetMin : next;
         _budgetFromEstimasi = false;
       });
     }
@@ -255,6 +346,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _selectedCategory?.butuhAlamatPickup ?? false;
       setState(() {
         _selectedCategory = picked;
+        _resetTemplate(picked);
         if (_budget < picked.hargaMinimum) {
           _budget = picked.hargaMinimum;
           _budgetFromEstimasi = false;
@@ -297,6 +389,28 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   }
 
   List<Map<String, dynamic>>? _buildRincian() {
+    final cat = _selectedCategory;
+    // Kategori bertemplate: rincian dibangun dari item yang dicentang.
+    // Bentuk {keterangan, nominal} SAMA dengan tabel manual — otomatis
+    // ter-render di detail order, nota, dan board mitra (renderer existing).
+    if (cat != null && cat.hasTemplateRincian) {
+      final rows = <Map<String, dynamic>>[];
+      for (final item in _visibleTemplateItems(cat)) {
+        if (!_templateChecked.contains(item.id)) continue;
+        final qty = _templateQty[item.id] ?? 1;
+        final varianLabel =
+            (item.varianId != null && _selectedVarian != null)
+                ? ' (${_selectedVarian!.nama})'
+                : '';
+        final satuan = item.satuan.trim().isEmpty ? 'x' : item.satuan;
+        rows.add({
+          'keterangan':
+              '${item.nama}$varianLabel · $qty $satuan × ${_formatRp(item.hargaMinimum)}',
+          'nominal': item.hargaMinimum * qty,
+        });
+      }
+      return rows.isEmpty ? null : rows;
+    }
     if (!_useTabel) return null;
     final filled = _tabelRows
         .where((r) =>
@@ -344,6 +458,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             metodeBayar: _metodeBayar,
             timeoutSeconds: 60,
             rincian: _buildRincian(),
+            jadwalMulai: (_selectedCategory?.butuhJadwal ?? false)
+                ? _jadwalMulai?.toIso8601String()
+                : null,
             alamatPickup: needsPickup ? _pickupAlamat : null,
             alamatPickupLat: needsPickup ? _pickupLat : null,
             alamatPickupLng: needsPickup ? _pickupLng : null,
@@ -455,6 +572,14 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             ),
             const SizedBox(height: 14),
             _buildKategoriCard(cat, list),
+            if (cat.hasTemplateRincian) ...[
+              const SizedBox(height: 14),
+              _buildTemplateCard(cat),
+            ],
+            if (cat.butuhJadwal) ...[
+              const SizedBox(height: 14),
+              _buildJadwalCard(),
+            ],
             if (cat.butuhAlamatPickup) ...[
               const SizedBox(height: 14),
               _buildPickupCard(),
@@ -526,6 +651,364 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             ),
           ),
           const Icon(Icons.chevron_right, color: Color(0xFF8892B0)),
+        ],
+      ),
+    );
+  }
+
+  // ── Card template rincian (ceklis item + stepper jumlah) ────────────
+
+  void _onPickVarian(Kategori cat, KategoriRincianVarian v) {
+    if (v.id == _selectedVarian?.id) return;
+    setState(() {
+      _selectedVarian = v;
+      // Item milik varian baru default tercentang qty 1 (fresh); state
+      // item umum (varian_id null) dipertahankan apa adanya.
+      for (final item in cat.rincianItems) {
+        if (item.varianId == null) continue;
+        if (item.varianId == v.id) {
+          _templateChecked.add(item.id);
+          _templateQty[item.id] = 1;
+        } else {
+          _templateChecked.remove(item.id);
+          _templateQty.remove(item.id);
+        }
+      }
+      _applyTemplateBudget(cat);
+    });
+  }
+
+  void _onToggleTemplateItem(Kategori cat, KategoriRincianItem item) {
+    setState(() {
+      if (_templateChecked.contains(item.id)) {
+        _templateChecked.remove(item.id);
+      } else {
+        _templateChecked.add(item.id);
+        _templateQty.putIfAbsent(item.id, () => 1);
+      }
+      _applyTemplateBudget(cat);
+    });
+  }
+
+  void _onTemplateQty(Kategori cat, KategoriRincianItem item, int delta) {
+    final next = (_templateQty[item.id] ?? 1) + delta;
+    if (next < 1 || next > 99) return;
+    setState(() {
+      _templateQty[item.id] = next;
+      _applyTemplateBudget(cat);
+    });
+  }
+
+  Widget _buildTemplateCard(Kategori cat) {
+    final items = _visibleTemplateItems(cat);
+    final total = _templateTotal(cat);
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'RINCIAN PESANAN',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.5,
+            ),
+          ),
+          if (cat.rincianVarians.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              (cat.labelVarian ?? 'Pilih Jenis').toUpperCase(),
+              style: const TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF8892B0),
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final v in cat.rincianVarians)
+                  ChoiceChip(
+                    label: Text(v.nama),
+                    selected: _selectedVarian?.id == v.id,
+                    onSelected: (_) => _onPickVarian(cat, v),
+                    selectedColor: AppColors.navy,
+                    backgroundColor: AppColors.bgWash,
+                    showCheckmark: false,
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _selectedVarian?.id == v.id
+                          ? Colors.white
+                          : const Color(0xFF4B5680),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(
+                        color: _selectedVarian?.id == v.id
+                            ? AppColors.navy
+                            : AppColors.slate200,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          for (final item in items) _buildTemplateItemRow(cat, item),
+          const Divider(height: 18, color: AppColors.slate200),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total rincian',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF4B5680),
+                ),
+              ),
+              Text(
+                _formatRp(total),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.navy,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            cat.bolehTawarBawah
+                ? 'Harga di atas patokan pasaran — tawaranmu boleh di bawah total ini.'
+                : 'Harga minimum — tawaranmu tidak bisa turun di bawah total ini.',
+            style: const TextStyle(
+              fontSize: 10.5,
+              color: Color(0xFF8892B0),
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTemplateItemRow(Kategori cat, KategoriRincianItem item) {
+    final checked = _templateChecked.contains(item.id);
+    final qty = _templateQty[item.id] ?? 1;
+    final satuan = item.satuan.trim().isEmpty ? 'x' : item.satuan;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          GestureDetector(
+            onTap: () => _onToggleTemplateItem(cat, item),
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: checked ? AppColors.navy : Colors.white,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: checked ? AppColors.navy : AppColors.slate200,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: checked
+                      ? const Icon(Icons.check,
+                          size: 15, color: Colors.white)
+                      : null,
+                ),
+                const SizedBox(width: 10),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _onToggleTemplateItem(cat, item),
+              behavior: HitTestBehavior.opaque,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.nama,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: checked
+                          ? const Color(0xFF1A2240)
+                          : const Color(0xFF8892B0),
+                    ),
+                  ),
+                  Text(
+                    '${_formatRp(item.hargaMinimum)} / $satuan',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF8892B0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (checked) ...[
+            _qtyBtn(
+              icon: Icons.remove,
+              enabled: qty > 1,
+              onTap: () => _onTemplateQty(cat, item, -1),
+            ),
+            SizedBox(
+              width: 44,
+              child: Text(
+                '$qty $satuan',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A2240),
+                ),
+              ),
+            ),
+            _qtyBtn(
+              icon: Icons.add,
+              enabled: qty < 99,
+              onTap: () => _onTemplateQty(cat, item, 1),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _qtyBtn({
+    required IconData icon,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: enabled
+              ? AppColors.navy.withValues(alpha: 0.08)
+              : AppColors.bgWash,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: enabled
+                ? AppColors.navy.withValues(alpha: 0.35)
+                : AppColors.slate200,
+          ),
+        ),
+        child: Icon(
+          icon,
+          size: 16,
+          color: enabled ? AppColors.navy : AppColors.slate400,
+        ),
+      ),
+    );
+  }
+
+  // ── Card jadwal acara (kategori butuh_jadwal — travel/charter) ──────
+
+  Future<void> _pickJadwal() async {
+    final now = DateTime.now();
+    final initial = _jadwalMulai ?? now.add(const Duration(days: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(now) ? now : initial,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: 'Pilih tanggal acara',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: 'Pilih jam mulai',
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      _jadwalMulai =
+          DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    });
+  }
+
+  Widget _buildJadwalCard() {
+    final has = _jadwalMulai != null;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'JADWAL ACARA',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tanggal & jam pelaksanaan — mitra perlu tahu sebelum menawar',
+            style: TextStyle(fontSize: 11, color: Color(0xFF8892B0)),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: _pickJadwal,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: has
+                    ? AppColors.navy.withValues(alpha: 0.04)
+                    : Colors.white,
+                border: Border.all(
+                  color: has ? AppColors.navy : AppColors.slate200,
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.event_outlined,
+                    size: 20,
+                    color: has ? AppColors.navy : AppColors.slate400,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      has
+                          ? _formatJadwal(_jadwalMulai!)
+                          : 'Pilih tanggal & jam acara',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: has ? AppColors.navy : AppColors.slate400,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    has ? Icons.edit_outlined : Icons.calendar_month,
+                    size: 16,
+                    color: AppColors.slate400,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -690,6 +1173,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   }
 
   Widget _buildDeskripsiCard() {
+    // Kategori bertemplate: rincian sudah dari ceklis template — tabel
+    // manual disembunyikan, sisakan catatan bebas saja.
+    final templateActive = _selectedCategory?.hasTemplateRincian ?? false;
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -707,11 +1193,11 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                   ),
                 ),
               ),
-              _modeToggle(),
+              if (!templateActive) _modeToggle(),
             ],
           ),
           const SizedBox(height: 10),
-          if (_useTabel) _buildTabel() else _buildCatatan(),
+          if (!templateActive && _useTabel) _buildTabel() else _buildCatatan(),
         ],
       ),
     );
@@ -1288,6 +1774,19 @@ String _formatRp(int n) {
     buf.write(s[i]);
   }
   return 'Rp ${buf.toString()}';
+}
+
+// Nama bulan hand-rolled (bukan DateFormat 'id_ID') — app tidak pernah
+// panggil initializeDateFormatting, locale id_ID belum tentu ter-load.
+const List<String> _bulanSingkatId = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+String _formatJadwal(DateTime d) {
+  final jam = '${d.hour.toString().padLeft(2, '0')}'
+      ':${d.minute.toString().padLeft(2, '0')}';
+  return '${d.day} ${_bulanSingkatId[d.month - 1]} ${d.year} · $jam';
 }
 
 // ════════════════════════════════════════════════════════════════════════

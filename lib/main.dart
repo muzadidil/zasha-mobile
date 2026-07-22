@@ -3,13 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'app.dart';
 import 'core/config/polling_config.dart';
 import 'core/deeplink/deep_link_service.dart';
 import 'core/notif/fcm_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Locale id_ID untuk DateFormat (dipakai nota PDF) — tanpa ini
+  // DateFormat('...', 'id_ID') throw LocaleDataException. Data statis
+  // embedded (bukan network), selesai dalam hitungan ms — tidak menahan
+  // first frame secara berarti. Mirror zasha_mitra main.dart.
+  await initializeDateFormatting('id_ID');
 
   // Batasi memori image cache global supaya bitmap full-res (mis. foto produk
   // jastip di beranda) gak numpuk decode penuh di memori. Default Flutter ~100MB

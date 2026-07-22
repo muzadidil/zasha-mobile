@@ -94,6 +94,10 @@ class BiddingOrder {
   final DateTime? batalAt;
   final String? batalReason;
   final DateTime? createdAt;
+
+  /// Jadwal pelaksanaan/acara (kategori `butuh_jadwal`, mis. travel/charter).
+  /// Backend: `BiddingPresenter`, field `jadwal_mulai` (ISO8601, nullable).
+  final DateTime? jadwalMulai;
   final double lokasiLat;
   final double lokasiLng;
   final String alamat;
@@ -120,6 +124,7 @@ class BiddingOrder {
     this.batalAt,
     this.batalReason,
     this.createdAt,
+    this.jadwalMulai,
     required this.lokasiLat,
     required this.lokasiLng,
     required this.alamat,
@@ -180,6 +185,7 @@ class BiddingOrder {
       batalAt: _parseDate(json['batal_at']),
       batalReason: json['batal_reason'] as String?,
       createdAt: _parseDate(json['created_at']),
+      jadwalMulai: _parseDate(json['jadwal_mulai']),
       lokasiLat: _toDouble(json['lokasi_lat']),
       lokasiLng: _toDouble(json['lokasi_lng']),
       alamat: (json['alamat'] ?? '') as String,
@@ -237,6 +243,7 @@ class BiddingOrder {
       batalAt: batalAt ?? this.batalAt,
       batalReason: batalReason ?? this.batalReason,
       createdAt: createdAt,
+      jadwalMulai: jadwalMulai,
       lokasiLat: lokasiLat,
       lokasiLng: lokasiLng,
       alamat: alamat,
