@@ -248,10 +248,12 @@ pw.Widget _header(
       ),
       pw.SizedBox(height: 2),
       // Cop nota — ID + tanggal SATU baris hemat ruang.
+      // Pemisah pakai '|' ASCII — glyph '•'/'·' TIDAK ada di font bawaan
+      // PDF (Helvetica base-14), render jadi kotak rusak di nota.
       pw.FittedBox(
         fit: pw.BoxFit.scaleDown,
         child: pw.Text(
-          'ID Order: $kode  •  $tanggal',
+          'ID Order: $kode | $tanggal',
           maxLines: 1,
           style: const pw.TextStyle(fontSize: 6.5, color: _slate600),
         ),
@@ -392,49 +394,65 @@ pw.Widget _footerRow(String label, String value) {
   );
 }
 
-/// Footer promosi ekosistem Zasha — link tanpa https/www.
+/// Footer promosi ekosistem Zasha — font kecil (6pt) + tiap nilai dikunci
+/// 1 baris (FittedBox scaleDown) supaya TIDAK pernah wrap/bertumpuk di
+/// kertas 58mm. cs.zasha.online sengaja DIHAPUS (permintaan Muzadidil,
+/// 23 Juli 2026) — 3 link saja. Mirror builder nota mitra.
 pw.Widget _footerPromo() {
   const links = [
     _SubRow('Web Pelanggan', 'zasha.online'),
     _SubRow('Web Mitra', 'mitra.zasha.online'),
     _SubRow('Blog Info', 'blog.zasha.online'),
-    _SubRow('Bantuan', 'cs.zasha.online'),
   ];
   return pw.Column(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     children: [
       pw.Table(
         columnWidths: const {
-          0: pw.FixedColumnWidth(16 * PdfPageFormat.mm),
-          1: pw.FixedColumnWidth(2.2 * PdfPageFormat.mm),
+          0: pw.FixedColumnWidth(15 * PdfPageFormat.mm),
+          1: pw.FixedColumnWidth(2 * PdfPageFormat.mm),
           2: pw.FlexColumnWidth(),
         },
+        defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
         children: [
           for (final l in links)
             pw.TableRow(
               children: [
-                pw.Text(l.label,
-                    style:
-                        const pw.TextStyle(fontSize: 6.5, color: _slate600)),
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 2),
+                  child: pw.Text(l.label,
+                      maxLines: 1,
+                      style:
+                          const pw.TextStyle(fontSize: 6, color: _slate600)),
+                ),
                 pw.Text(':',
-                    style:
-                        const pw.TextStyle(fontSize: 6.5, color: _slate600)),
-                pw.Text(l.value,
-                    style: pw.TextStyle(
-                      fontSize: 6.5,
-                      color: _navy,
-                      fontWeight: pw.FontWeight.bold,
-                    )),
+                    style: const pw.TextStyle(fontSize: 6, color: _slate600)),
+                pw.Align(
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    child: pw.Text(l.value,
+                        maxLines: 1,
+                        style: pw.TextStyle(
+                          fontSize: 6,
+                          color: _navy,
+                          fontWeight: pw.FontWeight.bold,
+                        )),
+                  ),
+                ),
               ],
             ),
         ],
       ),
-      pw.SizedBox(height: 5),
+      pw.SizedBox(height: 4),
       pw.Center(
-        child: pw.Text(
-          'Terima kasih sudah pesan lewat Zasha.online',
-          textAlign: pw.TextAlign.center,
-          style: const pw.TextStyle(fontSize: 7, color: _slate600),
+        child: pw.FittedBox(
+          fit: pw.BoxFit.scaleDown,
+          child: pw.Text(
+            'Terima kasih sudah pesan lewat Zasha.online',
+            maxLines: 1,
+            style: const pw.TextStyle(fontSize: 6.5, color: _slate600),
+          ),
         ),
       ),
     ],
