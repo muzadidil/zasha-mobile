@@ -91,11 +91,26 @@ class _DetailBodyState extends State<_DetailBody> {
     });
   }
 
-  /// True kalau semua grup wajib sudah punya minimal 1 pilihan.
+  /// Set sub-opsi terpilih untuk varian yang sudah dicentang di grup itu.
+  void _setSubopsi(int groupIdx, JastipVarian varian, String? pilihan) {
+    setState(() {
+      final current = List<JastipVarian>.from(_selected[groupIdx] ?? const []);
+      final idx = current.indexWhere((v) => v.id == varian.id);
+      if (idx < 0) return;
+      current[idx] = current[idx].withSubopsi(pilihan);
+      _selected[groupIdx] = current;
+    });
+  }
+
+  /// True kalau semua grup wajib sudah punya minimal 1 pilihan DAN semua
+  /// varian tercentang yang punya sub-opsi sudah dipilih dropdown-nya.
   bool get isValid {
     for (var i = 0; i < produk.varianGroups.length; i++) {
       final group = produk.varianGroups[i];
       if (group.wajib && (_selected[i] ?? const []).isEmpty) return false;
+    }
+    for (final v in _selected.values.expand((l) => l)) {
+      if (v.subopsi.isNotEmpty && v.subopsiTerpilih == null) return false;
     }
     return true;
   }
@@ -212,6 +227,8 @@ class _DetailBodyState extends State<_DetailBody> {
                           selected: _selected[i] ?? const [],
                           onToggle: (varian) =>
                               _toggleVarian(i, produk.varianGroups[i], varian),
+                          onSubopsi: (varian, pilihan) =>
+                              _setSubopsi(i, varian, pilihan),
                         ),
                       const SizedBox(height: 4),
                     ],
@@ -259,14 +276,25 @@ class _VarianGroupSection extends StatelessWidget {
   final JastipVarianGroup group;
   final List<JastipVarian> selected;
   final ValueChanged<JastipVarian> onToggle;
+  // Callback pilih sub-opsi (varian, pilihan) — hanya relevan untuk varian
+  // tercentang yang punya `subopsi`.
+  final void Function(JastipVarian, String?) onSubopsi;
 
   const _VarianGroupSection({
     required this.group,
     required this.selected,
     required this.onToggle,
+    required this.onSubopsi,
   });
 
   bool _isSelected(JastipVarian v) => selected.any((s) => s.id == v.id);
+
+  JastipVarian? _selectedOf(JastipVarian v) {
+    for (final s in selected) {
+      if (s.id == v.id) return s;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +388,7 @@ class _VarianGroupSection extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final varian in group.varians)
+                  for (final varian in group.varians) ...[
                     CheckboxListTile(
                       value: _isSelected(varian),
                       onChanged: (_) => onToggle(varian),
@@ -369,6 +397,64 @@ class _VarianGroupSection extends StatelessWidget {
                       activeColor: AppColors.navy,
                       title: _VarianLabel(varian: varian),
                     ),
+                    // Dropdown sub-opsi — muncul hanya saat varian dicentang
+                    // dan mitra set daftar sub-opsi (mis. "berapa sendok?").
+                    if (_isSelected(varian) && varian.subopsi.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(48, 0, 16, 10),
+                        child: Container(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgWash,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.slate200),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButtonFormField<String>(
+                              initialValue:
+                                  _selectedOf(varian)?.subopsiTerpilih,
+                              isExpanded: true,
+                              icon: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 20,
+                                  color: AppColors.slate600),
+                              hint: Text(
+                                'Pilih ${varian.nama.toLowerCase()}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.slate400,
+                                ),
+                              ),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                isDense: true,
+                                contentPadding:
+                                    EdgeInsets.symmetric(vertical: 10),
+                              ),
+                              items: [
+                                for (final opsi in varian.subopsi)
+                                  DropdownMenuItem(
+                                    value: opsi,
+                                    child: Text(
+                                      opsi,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.slate800,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (opsi) => onSubopsi(varian, opsi),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -679,7 +765,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(
-          content: Text('Pilih dulu varian yang wajib.'),
+          content: Text('Lengkapi dulu pilihan varian (termasuk sub-opsinya).'),
           behavior: SnackBarBehavior.floating,
         ));
       return false;

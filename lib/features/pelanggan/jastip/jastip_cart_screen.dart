@@ -141,7 +141,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
                 (
                   produkId: it.produk.id,
                   qty: it.qty,
-                  varianIds: [for (final v in it.selectedVarians) v.id],
+                  varians: it.selectedVarians,
                 ),
             ],
             alamat: picker.composeLabel(),
@@ -486,7 +486,7 @@ class _CartItemTile extends ConsumerWidget {
                 if (item.selectedVarians.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
-                    item.selectedVarians.map((v) => v.nama).join(', '),
+                    item.selectedVarians.map((v) => v.labelLengkap).join(', '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

@@ -197,12 +197,52 @@ class _TokoHeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final alamat = toko.alamatToko ?? toko.alamat;
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.navy,
-      ),
+    final content = Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      child: Column(
+      child: _infoColumn(context, alamat),
+    );
+
+    // Tanpa cover: header navy polos (perilaku lama). Dengan cover:
+    // foto full-bleed + overlay gelap supaya teks putih tetap terbaca.
+    if (toko.fotoCover == null) {
+      return Container(
+        decoration: const BoxDecoration(color: AppColors.navy),
+        child: content,
+      );
+    }
+
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: CachedNetworkImage(
+            imageUrl: toko.fotoCover!,
+            fit: BoxFit.cover,
+            placeholder: (_, _) => Container(color: AppColors.navy),
+            errorWidget: (_, _, _) => Container(color: AppColors.navy),
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.navy.withValues(alpha: 0.55),
+                  AppColors.navy.withValues(alpha: 0.85),
+                ],
+              ),
+            ),
+          ),
+        ),
+        content,
+      ],
+    );
+  }
+
+  Widget _infoColumn(BuildContext context, String? alamat) {
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -306,8 +346,7 @@ class _TokoHeroHeader extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
+      ],
     );
   }
 

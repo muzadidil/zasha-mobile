@@ -1050,6 +1050,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                           .map((v) => _VarianVm(
                                 namaGroup: (v['nama_group'] as String?) ?? '',
                                 namaVarian: (v['nama_varian'] as String?) ?? '',
+                                subopsi: v['subopsi'] as String?,
                                 tambahHarga:
                                     (v['tambah_harga'] as num?)?.toDouble() ??
                                         0,
@@ -1509,8 +1510,8 @@ class _RincianItemRow extends StatelessWidget {
             padding: const EdgeInsets.only(top: 3),
             child: Text(
               v.tambahHarga > 0
-                  ? '${v.namaGroup}: ${v.namaVarian} (+${_JastipOrderScreenState._rupiahFormat(v.tambahHarga.round())})'
-                  : '${v.namaGroup}: ${v.namaVarian}',
+                  ? '${v.namaGroup}: ${v.label} (+${_JastipOrderScreenState._rupiahFormat(v.tambahHarga.round())})'
+                  : '${v.namaGroup}: ${v.label}',
               style: const TextStyle(fontSize: 12, color: AppColors.slate600),
             ),
           ),
@@ -1701,10 +1702,15 @@ class _ItemVm {
 class _VarianVm {
   final String namaGroup;
   final String namaVarian;
+  final String? subopsi;
   final double tambahHarga;
   const _VarianVm({
     required this.namaGroup,
     required this.namaVarian,
+    this.subopsi,
     this.tambahHarga = 0,
   });
+
+  /// "Saos (2 sendok)" kalau ada snapshot sub-opsi.
+  String get label => subopsi == null ? namaVarian : '$namaVarian ($subopsi)';
 }

@@ -29,6 +29,8 @@ class JastipToko {
   final int id;
   final String namaToko;
   final String? foto;
+  // Foto background/cover toko (upload mitra) — dipakai header detail toko.
+  final String? fotoCover;
   final String? alamat;
   // Alamat toko dari relasi produk.toko.alamat_toko — field baru backend.
   // Dipisah dari `alamat` (legacy, kemungkinan dari toko detail endpoint
@@ -47,6 +49,7 @@ class JastipToko {
     required this.id,
     required this.namaToko,
     this.foto,
+    this.fotoCover,
     this.alamat,
     this.alamatToko,
     this.lat,
@@ -60,6 +63,7 @@ class JastipToko {
       id: (json['id'] as num?)?.toInt() ?? 0,
       namaToko: (json['nama_toko'] ?? '') as String,
       foto: _nonEmptyString(json['foto']),
+      fotoCover: _nonEmptyString(json['foto_cover']),
       alamat: _nonEmptyString(json['alamat']),
       alamatToko: _nonEmptyString(json['alamat_toko']),
       lat: (json['lat'] as num?)?.toDouble(),
@@ -87,22 +91,47 @@ class JastipVarian {
   final String nama;
   final double tambahHarga;
   final String? fotoUrl;
+  // Sub-opsi dropdown yang muncul SETELAH varian dicentang (mis. "Saos" →
+  // ["1 sendok","2 sendok"]). Kosong = varian biasa tanpa dropdown.
+  final List<String> subopsi;
+  // Sub-opsi yang dipilih user — diisi UI saat add-to-cart, ikut terkirim
+  // ke backend ({id, subopsi}). Null = varian tanpa sub-opsi.
+  final String? subopsiTerpilih;
 
   const JastipVarian({
     required this.id,
     required this.nama,
     this.tambahHarga = 0,
     this.fotoUrl,
+    this.subopsi = const [],
+    this.subopsiTerpilih,
   });
 
   factory JastipVarian.fromJson(Map<String, dynamic> json) {
+    final subopsiRaw = json['subopsi'];
     return JastipVarian(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
       tambahHarga: (json['tambah_harga'] as num?)?.toDouble() ?? 0,
       fotoUrl: JastipToko._nonEmptyString(json['foto_url']),
+      subopsi: subopsiRaw is List
+          ? subopsiRaw.whereType<String>().toList(growable: false)
+          : const [],
     );
   }
+
+  JastipVarian withSubopsi(String? pilihan) => JastipVarian(
+        id: id,
+        nama: nama,
+        tambahHarga: tambahHarga,
+        fotoUrl: fotoUrl,
+        subopsi: subopsi,
+        subopsiTerpilih: pilihan,
+      );
+
+  /// Label tampil: "Saos (2 sendok)" kalau ada sub-opsi terpilih.
+  String get labelLengkap =>
+      subopsiTerpilih == null ? nama : '$nama ($subopsiTerpilih)';
 }
 
 /// Grup pilihan varian produk (mis. "Topping", "Ukuran").

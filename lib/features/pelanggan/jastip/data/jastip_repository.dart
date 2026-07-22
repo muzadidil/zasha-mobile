@@ -207,7 +207,7 @@ class JastipRepository {
   /// ApiException supaya UI nampilkan error proper.
   Future<String> createJastipOrder({
     required int tokoId,
-    required List<({int produkId, int qty, List<int> varianIds})> items,
+    required List<({int produkId, int qty, List<JastipVarian> varians})> items,
     required String alamat,
     required double lat,
     required double lng,
@@ -226,7 +226,17 @@ class JastipRepository {
               {
                 'produk_id': it.produkId,
                 'qty': it.qty,
-                if (it.varianIds.isNotEmpty) 'varians': it.varianIds,
+                // Kirim {id, subopsi} per varian — backend terima int
+                // (klien lama) atau object (klien baru dengan sub-opsi).
+                if (it.varians.isNotEmpty)
+                  'varians': [
+                    for (final v in it.varians)
+                      {
+                        'id': v.id,
+                        if (v.subopsiTerpilih != null)
+                          'subopsi': v.subopsiTerpilih,
+                      },
+                  ],
               },
           ],
           'alamat': alamat,

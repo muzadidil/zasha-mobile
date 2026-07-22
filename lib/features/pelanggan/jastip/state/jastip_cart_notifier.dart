@@ -106,8 +106,13 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
   /// user tidak mempengaruhi kecocokan (mis. pilih "Ya" lalu "Pedas" harus
   /// sama dengan pilih "Pedas" lalu "Ya").
   static String _varianSignature(List<JastipVarian> varians) {
-    final ids = varians.map((v) => v.id).toList()..sort();
-    return ids.join(',');
+    // Ikutkan sub-opsi terpilih — varian sama dgn sub-opsi beda (mis. Saos
+    // 1 sendok vs 2 sendok) harus jadi baris cart terpisah.
+    final keys = varians
+        .map((v) => '${v.id}:${v.subopsiTerpilih ?? ''}')
+        .toList()
+      ..sort();
+    return keys.join(',');
   }
 
   /// Cari index baris cart untuk kombinasi produk+varian tsb. -1 kalau
