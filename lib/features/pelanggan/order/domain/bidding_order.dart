@@ -106,6 +106,14 @@ class BiddingOrder {
   final MitraLocation? mitraLocation;
   final JastipTokoRef? jastipToko;
 
+  /// Order toko sudah dilempar ke kurir lain (pemilik toko sedang mengantar
+  /// order lain) tapi belum ada kurir yang mengambil.
+  ///
+  /// Status DB tetap `nego`, jadi tanpa flag ini layar akan menampilkan lagi
+  /// tombol Terima/Tolak Ongkir seolah tawarannya belum direspons — padahal
+  /// pelanggan sudah menekan Terima. Backend: `BiddingPresenter.menunggu_kurir`.
+  final bool menungguKurir;
+
   const BiddingOrder({
     this.id = 0,
     required this.uuid,
@@ -132,6 +140,7 @@ class BiddingOrder {
     this.zasha,
     this.mitraLocation,
     this.jastipToko,
+    this.menungguKurir = false,
   });
 
   // ── Status canonical (sumber: backend Order model) ──────────────────────
@@ -203,6 +212,8 @@ class BiddingOrder {
           : JastipTokoRef.fromJson(
               json['jastip_toko'] as Map<String, dynamic>,
             ),
+      // Absent di backend lama → false (perilaku lama, tidak ada jalur kurir).
+      menungguKurir: json['menunggu_kurir'] == true,
     );
   }
 
@@ -251,6 +262,7 @@ class BiddingOrder {
       zasha: zasha ?? this.zasha,
       mitraLocation: mitraLocation ?? this.mitraLocation,
       jastipToko: jastipToko,
+      menungguKurir: menungguKurir,
     );
   }
 

@@ -382,9 +382,57 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
     );
   }
 
+  // ── nego → menunggu kurir ────────────────────────────────────────────────
+
+  /// Ongkir sudah diterima pelanggan, tapi pemilik toko sedang mengantar
+  /// pesanan lain sehingga order ditawarkan ke kurir terdekat.
+  ///
+  /// Sengaja TIDAK menampilkan tombol Terima/Tolak lagi — keputusan pelanggan
+  /// sudah diambil dan harganya tidak berubah walau yang mengantar kurir lain.
+  /// Tombol batal tetap ada supaya pelanggan tidak terkunci menunggu.
+  Widget _buildMenungguKurirView(BiddingOrder order) {
+    return RefreshIndicator(
+      onRefresh: _fetchStatus,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _JastipTimeline(status: order.status),
+          const SizedBox(height: 32),
+          const Center(child: _PulsingIcon(icon: Icons.delivery_dining_rounded)),
+          const SizedBox(height: 24),
+          const Text(
+            'Mencari kurir…',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Toko sedang mengantar pesanan lain, jadi pesananmu\n'
+            'ditawarkan ke kurir terdekat. Ongkirmu tidak berubah.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.slate400),
+          ),
+          const SizedBox(height: 40),
+          _buildOrderSummaryCard(order),
+          const SizedBox(height: 24),
+          _CancelButton(loading: _cancelling, onTap: _batalkan),
+        ],
+      ),
+    );
+  }
+
   // ── nego ──────────────────────────────────────────────────────────────────
 
   Widget _buildNegoView(BiddingOrder order) {
+    // Toko sedang mengantar order lain — pesanan sudah dilempar ke kurir
+    // terdekat. Ongkirnya sudah dikunci (tarif toko), jadi tidak ada lagi
+    // yang perlu pelanggan setujui: cukup tunggu.
+    if (order.menungguKurir) return _buildMenungguKurirView(order);
+
     return RefreshIndicator(
       onRefresh: _fetchStatus,
       child: ListView(
