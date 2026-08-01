@@ -56,6 +56,19 @@ class AppConfig {
   static bool get pusherConfigured =>
       pusherKey.isNotEmpty && pusherHost.isNotEmpty;
 
+  /// URL Realtime Database — WAJIB eksplisit karena region-nya
+  /// asia-southeast1 (bukan us-central1 default). google-services.json tidak
+  /// menyertakan `database_url` (project ini dulunya dikonfigurasi cuma
+  /// untuk FCM), jadi `FirebaseDatabase.instance` tanpa parameter akan gagal
+  /// resolve host. Dipakai via `FirebaseDatabase.instanceFor(databaseURL: ...)`
+  /// di RtdbAuthService — SATU sumber tunggal URL ini, sinkron dengan
+  /// `FIREBASE_DATABASE_URL` di backend `.env` (zasha-app).
+  static const String firebaseDatabaseUrl = String.fromEnvironment(
+    'FIREBASE_DATABASE_URL',
+    defaultValue:
+        'https://zasha-online-jember-default-rtdb.asia-southeast1.firebasedatabase.app',
+  );
+
   /// Polling interval untuk bidding/matched screen.
   ///
   /// Saat realtime configured → 15s (cuma reconciliation untuk missed event).

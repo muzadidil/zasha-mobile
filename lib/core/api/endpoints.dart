@@ -84,6 +84,12 @@ class ApiEndpoints {
   //  - DELETE /fcm-token              → unregister pas logout
   static const String pelangganFcmToken = '/v1/pelanggan/fcm-token';
 
+  // Firebase custom token (jembatan Sanctum → RTDB, lihat RtdbAuthService).
+  // 503 kalau layer RTDB belum aktif di backend (FIREBASE_RTDB_ENABLED=false)
+  // — bukan error, cuma berarti fitur realtime belum nyala, silent-skip.
+  // Response: { data: { firebase_token, uid, expires_in_seconds } }
+  static const String pelangganFirebaseToken = '/v1/pelanggan/firebase/token';
+
   // Rating yang DITERIMA pelanggan (dari mitra). Paginated 15.
   // Response: { stats: {rating_avg, total_rating}, ratings: [...], pagination }
   static const String pelangganRatings = '/v1/pelanggan/ratings';

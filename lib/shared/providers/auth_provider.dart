@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/errors/api_exception.dart';
 import '../../core/notif/fcm_service.dart';
+import '../../core/realtime/rtdb_auth_service.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/auth_models.dart';
@@ -77,6 +78,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
       // Sync FCM token ke backend SETELAH bearer Sanctum tersimpan (Dio
       // interceptor baca dari AuthStorage). Fire-and-forget — UI gak nunggu.
       unawaited(FcmService.instance.syncTokenToBackend());
+      // Sign-in RTDB — sama alasan dgn FCM sync di atas (butuh bearer
+      // Sanctum tersimpan dulu, endpoint /firebase/token pakai itu).
+      unawaited(RtdbAuthService.instance.signIn());
       return true;
     } catch (e) {
       // Pesan bersih dari ApiException.message ("Nomor HP atau password
@@ -112,6 +116,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false, user: response.user);
       // Sync FCM token — sama alasan dgn login (lihat komen di sana).
       unawaited(FcmService.instance.syncTokenToBackend());
+      unawaited(RtdbAuthService.instance.signIn());
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -131,6 +136,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // (clear dulu), DELETE return 401 dan token nyangkut di DB → notif
     // bisa jatuh ke device user yang udah logout.
     await FcmService.instance.deleteServerToken();
+    // RTDB signOut boleh SETELAH clear (tidak butuh Sanctum, cuma Firebase
+    // Auth lokal) — tapi dipanggil di sini juga supaya sesi Firebase tidak
+    // nyangkut hidup lebih lama dari sesi Sanctum-nya.
+    await RtdbAuthService.instance.signOut();
     await _repo.logout();
     await AuthStorage.clear();
     state = const AuthState();
@@ -145,6 +154,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Dipanggil dari SessionExpiry handler di app.dart.
   Future<void> sessionExpired() async {
     await AuthStorage.clear();
+    // Sama seperti logout(): tidak boleh ada sesi Firebase Auth nyangkut
+    // hidup setelah Sanctum mati. signOut() sendiri no-op kalau memang
+    // belum pernah sign-in.
+    unawaited(RtdbAuthService.instance.signOut());
     state = const AuthState(error: 'Sesi kamu berakhir. Silakan login ulang.');
     _ref.invalidate(profileProvider);
   }

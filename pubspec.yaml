@@ -70,6 +70,15 @@ dependencies:
   # Firebase
   firebase_core: ^2.27.0
   firebase_messaging: ^14.7.20
+  # RTDB layer (lokasi/chat/notifikasi realtime) — signInWithCustomToken
+  # pakai token dari Laravel (Sanctum tetap satu-satunya auth "asli", ini
+  # cuma jembatan biar client boleh baca RTDB langsung). Versi dipin biar
+  # kompatibel dgn firebase_core ^2.27.0 (BoM Firebase Aug 2024) — JANGAN
+  # naikkan firebase_auth/firebase_database ke seri 5.x/11.x sendirian
+  # tanpa naikkan firebase_core juga, nanti resolve gagal (plugin version
+  # mismatch di Android/iOS native side, bukan cuma pub_get).
+  firebase_auth: ^4.17.0
+  firebase_database: ^10.4.0
   vibration: ^3.1.8
   flutter_local_notifications: ^18.0.1
 

@@ -8,6 +8,7 @@ import 'app.dart';
 import 'core/config/polling_config.dart';
 import 'core/deeplink/deep_link_service.dart';
 import 'core/notif/fcm_service.dart';
+import 'core/realtime/rtdb_auth_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +65,10 @@ Future<void> _bootstrapFirebaseMessaging() async {
     // Sync FCM token kalau user udah login (case: app restart). Fire-and-
     // forget — gak nahan apa pun.
     unawaited(FcmService.instance.syncTokenToBackend());
+    // Sign-in RTDB kalau user udah login (case: app restart) — sama alasan
+    // dgn FCM sync di atas. Fail-soft internal (no-op kalau belum login /
+    // layer RTDB belum aktif di backend).
+    unawaited(RtdbAuthService.instance.signIn());
   } catch (e) {
     debugPrint('Firebase / FCM init failed: $e');
   }
