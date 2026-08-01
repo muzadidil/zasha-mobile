@@ -114,6 +114,19 @@ class BiddingOrder {
   /// pelanggan sudah menekan Terima. Backend: `BiddingPresenter.menunggu_kurir`.
   final bool menungguKurir;
 
+  /// Berapa pesanan yang sedang dibawa mitra/kurir ini SEKALIGUS (multi-order
+  /// satu toko — kurir menunggu di toko lalu menerima pesanan tambahan dari
+  /// toko yang sama, diantar satu per satu ala kurir JNT).
+  ///
+  /// Dipakai untuk label "Kurir membawa N pesanan" supaya pelanggan yang
+  /// diantar belakangan tidak panik melihat kurirnya menjauh di peta.
+  /// SENGAJA bukan nomor antrean — kurir bebas memilih urutan antar sesuai
+  /// kondisi jalan, jadi nomor apa pun pasti sering meleset.
+  ///
+  /// 1 = normal (cuma pesanan ini). Backend hanya mengirim saat status
+  /// sepakat/berjalan; absent/lama → default 1 (perilaku lama).
+  final int pesananDibawa;
+
   const BiddingOrder({
     this.id = 0,
     required this.uuid,
@@ -141,6 +154,7 @@ class BiddingOrder {
     this.mitraLocation,
     this.jastipToko,
     this.menungguKurir = false,
+    this.pesananDibawa = 1,
   });
 
   // ── Status canonical (sumber: backend Order model) ──────────────────────
@@ -214,6 +228,10 @@ class BiddingOrder {
             ),
       // Absent di backend lama → false (perilaku lama, tidak ada jalur kurir).
       menungguKurir: json['menunggu_kurir'] == true,
+      // Absent (backend lama / status di luar sepakat-berjalan) → 1 = normal.
+      // Clamp minimal 1 supaya UI tidak pernah menampilkan "0 pesanan".
+      pesananDibawa: ((json['pesanan_dibawa'] as num?)?.toInt() ?? 1)
+          .clamp(1, 999),
     );
   }
 
@@ -235,6 +253,7 @@ class BiddingOrder {
     String? pin,
     ZashaInfo? zasha,
     MitraLocation? mitraLocation,
+    int? pesananDibawa,
   }) {
     return BiddingOrder(
       id: id,
@@ -263,6 +282,7 @@ class BiddingOrder {
       mitraLocation: mitraLocation ?? this.mitraLocation,
       jastipToko: jastipToko,
       menungguKurir: menungguKurir,
+      pesananDibawa: pesananDibawa ?? this.pesananDibawa,
     );
   }
 

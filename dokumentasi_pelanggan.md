@@ -89,3 +89,42 @@ runtime di sesi ini) — perlu dicek manual: buka order jastip di tiap status,
 pastikan peta+marker+rute tampil benar, sheet bisa digeser, dan semua
 tombol (Terima/Tolak Ongkir, Batalkan, Chat/Telepon mitra, PIN banner,
 submit rating, Download Nota, "Pesan lagi") tetap berfungsi sama persis.
+
+**Catatan susulan (1 Agustus 2026):** asumsi `mitra_location` di status
+`berjalan` di atas ternyata BENAR jadi masalah — backend memang cuma
+mengekspos saat `sepakat`. Sudah diperbaiki bersamaan dengan fitur
+multi-order (lihat bagian berikutnya), jadi peta pelanggan kini tetap hidup
+selama kurir mengantar.
+
+---
+
+## SELESAI: Label "Kurir membawa N pesanan" (multi-order satu toko)
+
+**Status:** Sudah dikerjakan. **Belum diuji di lapangan.**
+
+**Sumber:** Bagian sisi-pelanggan dari fitur multi-order kurir — desain
+lengkap + keputusannya dicatat di `zasha-mitra/dokumentasi_mitra.md`
+("Multi-order satu toko"). Ringkasnya: kurir yang menunggu pesanan dibuat
+di sebuah toko kini boleh menerima pesanan tambahan dari toko yang SAMA,
+lalu mengantarnya satu per satu ala kurir JNT.
+
+**Masalah yang dicegah:** pelanggan yang diantar belakangan melihat kurirnya
+BERGERAK MENJAUH di peta (karena mengantar pelanggan lain dulu) dan mengira
+pesanannya diabaikan atau kurirnya nyasar — komplain yang gampang dicegah
+dengan satu kalimat informasi.
+
+**Perubahan:**
+- `BiddingOrder.pesananDibawa` (`../order/domain/bidding_order.dart`) —
+  parse field `pesanan_dibawa` dari backend, default 1 (backend lama /
+  status di luar sepakat-berjalan), di-clamp minimal 1 supaya UI tidak
+  pernah menampilkan "0 pesanan". Ikut dipertahankan di `copyWith` supaya
+  tidak hilang saat update parsial dari Pusher.
+- `_MultiPesananNotice` di `jastip_order_screen.dart` — banner yang HANYA
+  muncul kalau N > 1, ditampilkan di konten status `sepakat` dan `berjalan`.
+
+**Keputusan penting:** **TANPA nomor antrean**, hanya jumlah ("Kurir membawa
+3 pesanan sekaligus dan mengantar satu per satu. Rutenya bisa terlihat
+memutar."). Alasannya: kurir bebas memilih urutan antar sesuai kondisi jalan,
+jadi nomor antrean apa pun yang dijanjikan di sini pasti sering meleset dan
+justru memperburuk kepercayaan pelanggan — lebih baik jujur soal jumlah
+daripada berjanji urutan yang tidak bisa dijamin.

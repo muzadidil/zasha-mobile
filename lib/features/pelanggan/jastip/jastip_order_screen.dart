@@ -728,7 +728,9 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 13, color: AppColors.slate400),
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
+      _MultiPesananNotice(jumlah: order.pesananDibawa),
+      const SizedBox(height: 8),
       if (_extractItems(order).isNotEmpty) ...[
         _RincianPesananCard(
           items: _extractItems(order),
@@ -789,7 +791,9 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 13, color: AppColors.slate400),
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
+      _MultiPesananNotice(jumlah: order.pesananDibawa),
+      const SizedBox(height: 8),
       if (_extractItems(order).isNotEmpty) ...[
         _RincianPesananCard(
           items: _extractItems(order),
@@ -1981,6 +1985,53 @@ class _PinBanner extends StatelessWidget {
               fontWeight: FontWeight.w900,
               color: AppColors.navyDark,
               letterSpacing: 4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Info "kurir membawa N pesanan sekaligus" — HANYA tampil kalau N > 1.
+///
+/// Kurir boleh menerima beberapa pesanan dari toko yang SAMA lalu mengantar
+/// satu per satu (multi-order satu toko). Tanpa info ini pelanggan yang
+/// diantar belakangan melihat kurirnya menjauh/memutar di peta dan mengira
+/// pesanannya diabaikan — sumber komplain yang gampang dicegah.
+///
+/// SENGAJA tidak menyebut nomor antrean: kurir bebas memilih urutan antar
+/// sesuai kondisi jalan, jadi nomor apa pun yang dijanjikan pasti sering
+/// meleset dan justru memperburuk kepercayaan.
+class _MultiPesananNotice extends StatelessWidget {
+  final int jumlah;
+  const _MultiPesananNotice({required this.jumlah});
+
+  @override
+  Widget build(BuildContext context) {
+    if (jumlah <= 1) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.navy.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.navy.withValues(alpha: 0.15)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.delivery_dining_rounded,
+              color: AppColors.navy, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Kurir membawa $jumlah pesanan sekaligus dan mengantar '
+              'satu per satu. Rutenya bisa terlihat memutar.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.navyDark,
+                height: 1.4,
+              ),
             ),
           ),
         ],
