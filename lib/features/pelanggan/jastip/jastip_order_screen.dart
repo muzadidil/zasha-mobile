@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
@@ -14,6 +16,7 @@ import '../../../core/realtime/pusher_service.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../order/data/bidding_repository.dart';
+import '../order/data/route_repository.dart';
 import '../order/domain/bidding_order.dart';
 import '../order/widgets/nota_pdf.dart';
 
@@ -300,87 +303,183 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         if (didPop) return;
         context.go('/jastip');
       },
-      child: Scaffold(
+      child: _buildBody(),
+    );
+  }
+
+  AppBar _plainAppBar() => AppBar(
+        backgroundColor: AppColors.navyDark,
+        foregroundColor: Colors.white,
+        title: const Text('Order Jastip',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        elevation: 0,
+      );
+
+  Widget _buildBody() {
+    if (_loading) {
+      return Scaffold(
         backgroundColor: AppColors.bgWash,
-        appBar: AppBar(
-          backgroundColor: AppColors.navyDark,
-          foregroundColor: Colors.white,
-          title: const Text('Order Jastip',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          elevation: 0,
-        ),
-        body: _buildBody(),
+        appBar: _plainAppBar(),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_error != null && _order == null) {
+      return Scaffold(
+        backgroundColor: AppColors.bgWash,
+        appBar: _plainAppBar(),
+        body: _buildErrorState(),
+      );
+    }
+
+    final order = _order!;
+
+    // "Terima kasih" setelah submit rating — flag lokal transient, BUKAN
+    // salah satu dari 6 status order, jadi tetap full-screen center tanpa
+    // peta (sama seperti loading/error di atas).
+    if (_ratingDone) {
+      return Scaffold(
+        backgroundColor: AppColors.bgWash,
+        appBar: _plainAppBar(),
+        body: _buildRatingDoneView(),
+      );
+    }
+
+    // Order berhasil dimuat → gaya Gojek: peta full-screen + sheet geser,
+    // sama pola dengan matched_screen.dart (order bidding biasa). Isi sheet
+    // beralih per status via _statusContent, sama persis dengan branching
+    // status yang dulu ada di sini.
+    return _buildTrackingScaffold(order);
+  }
+
+  // ── Tampilan gaya Gojek (map full-screen + sheet) ─────────────────────────
+
+  Widget _buildTrackingScaffold(BiddingOrder order) {
+    return Scaffold(
+      backgroundColor: AppColors.bgWash,
+      body: Stack(
+        children: [
+          Positioned.fill(child: _JastipCustomerMap(order: order)),
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            left: 12,
+            child: Material(
+              color: Colors.white,
+              shape: const CircleBorder(),
+              elevation: 4,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/jastip');
+                  }
+                },
+                child: const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Icon(
+                    Icons.arrow_back_rounded,
+                    color: AppColors.slate800,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          _buildTrackingSheet(order),
+        ],
       ),
     );
   }
 
-  Widget _buildBody() {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null && _order == null) {
-      return _buildErrorState();
-    }
+  Widget _buildTrackingSheet(BiddingOrder order) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.40,
+      minChildSize: 0.24,
+      maxChildSize: 0.86,
+      builder: (context, scrollCtrl) => Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.12),
+              blurRadius: 24,
+              offset: const Offset(0, -6),
+            ),
+          ],
+        ),
+        child: RefreshIndicator(
+          onRefresh: _fetchStatus,
+          child: ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4.5,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate200,
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ..._statusContent(order),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-    final order = _order!;
+  /// Isi sheet per status — sama persis branching yang dulu ada di
+  /// `_buildBody()`, cuma sekarang tiap cabang return `List<Widget>` (isi
+  /// konten kartu), bukan `Widget` Scaffold/ListView lengkap.
+  List<Widget> _statusContent(BiddingOrder order) {
     final status = order.status;
-
-    if (_ratingDone) return _buildRatingDoneView();
-    if (status == 'selesai') return _buildRatingView();
-    if (status == 'batal' || status == 'expired') return _buildBatalView(order);
-    if (status == 'berjalan') return _buildBerjalanView(order);
-    if (status == 'sepakat') return _buildSepakatView(order);
-    if (status == 'nego') return _buildNegoView(order);
-    return _buildMencariView(order);
+    if (status == 'selesai') return _ratingContent();
+    if (status == 'batal' || status == 'expired') {
+      return _batalContent(order);
+    }
+    if (status == 'berjalan') return _berjalanContent(order);
+    if (status == 'sepakat') return _sepakatContent(order);
+    if (status == 'nego') {
+      return order.menungguKurir
+          ? _menungguKurirContent(order)
+          : _negoContent(order);
+    }
+    return _mencariContent(order);
   }
 
   // ── mencari ───────────────────────────────────────────────────────────────
 
-  Widget _buildMencariView(BiddingOrder order) {
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: Image.asset(
-            'assets/images/zasha_doodle_bg.png',
-            repeat: ImageRepeat.repeat,
-            alignment: Alignment.topLeft,
-            fit: BoxFit.none,
+  List<Widget> _mencariContent(BiddingOrder order) => [
+        _JastipTimeline(status: order.status),
+        const SizedBox(height: 32),
+        const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
+        const SizedBox(height: 24),
+        const Text(
+          'Menghubungi toko…',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.navyDark,
           ),
         ),
-        RefreshIndicator(
-          onRefresh: _fetchStatus,
-          child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          _JastipTimeline(status: order.status),
-          const SizedBox(height: 32),
-          const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
-          const SizedBox(height: 24),
-          const Text(
-            'Menghubungi toko…',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Toko sedang menyiapkan ongkir untuk ordermu.\nMohon tunggu sebentar.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.slate400),
-          ),
-          const SizedBox(height: 40),
-          _buildOrderSummaryCard(order),
-          const SizedBox(height: 24),
-          _CancelButton(loading: _cancelling, onTap: _batalkan),
-        ],
-      ),
+        const SizedBox(height: 8),
+        const Text(
+          'Toko sedang menyiapkan ongkir untuk ordermu.\nMohon tunggu sebentar.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.slate400),
         ),
-      ],
-    );
-  }
+        const SizedBox(height: 40),
+        _buildOrderSummaryCard(order),
+        const SizedBox(height: 24),
+        _CancelButton(loading: _cancelling, onTap: _batalkan),
+      ];
 
   // ── nego → menunggu kurir ────────────────────────────────────────────────
 
@@ -390,127 +489,106 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   /// Sengaja TIDAK menampilkan tombol Terima/Tolak lagi — keputusan pelanggan
   /// sudah diambil dan harganya tidak berubah walau yang mengantar kurir lain.
   /// Tombol batal tetap ada supaya pelanggan tidak terkunci menunggu.
-  Widget _buildMenungguKurirView(BiddingOrder order) {
-    return RefreshIndicator(
-      onRefresh: _fetchStatus,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _JastipTimeline(status: order.status),
-          const SizedBox(height: 32),
-          const Center(child: _PulsingIcon(icon: Icons.delivery_dining_rounded)),
-          const SizedBox(height: 24),
-          const Text(
-            'Mencari kurir…',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
-            ),
+  List<Widget> _menungguKurirContent(BiddingOrder order) => [
+        _JastipTimeline(status: order.status),
+        const SizedBox(height: 32),
+        const Center(child: _PulsingIcon(icon: Icons.delivery_dining_rounded)),
+        const SizedBox(height: 24),
+        const Text(
+          'Mencari kurir…',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.navyDark,
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Toko sedang mengantar pesanan lain, jadi pesananmu\n'
-            'ditawarkan ke kurir terdekat. Ongkirmu tidak berubah.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.slate400),
-          ),
-          const SizedBox(height: 40),
-          _buildOrderSummaryCard(order),
-          const SizedBox(height: 24),
-          _CancelButton(loading: _cancelling, onTap: _batalkan),
-        ],
-      ),
-    );
-  }
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Toko sedang mengantar pesanan lain, jadi pesananmu\n'
+          'ditawarkan ke kurir terdekat. Ongkirmu tidak berubah.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.slate400),
+        ),
+        const SizedBox(height: 40),
+        _buildOrderSummaryCard(order),
+        const SizedBox(height: 24),
+        _CancelButton(loading: _cancelling, onTap: _batalkan),
+      ];
 
   // ── nego ──────────────────────────────────────────────────────────────────
 
-  Widget _buildNegoView(BiddingOrder order) {
-    // Toko sedang mengantar order lain — pesanan sudah dilempar ke kurir
-    // terdekat. Ongkirnya sudah dikunci (tarif toko), jadi tidak ada lagi
-    // yang perlu pelanggan setujui: cukup tunggu.
-    if (order.menungguKurir) return _buildMenungguKurirView(order);
-
-    return RefreshIndicator(
-      onRefresh: _fetchStatus,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _JastipTimeline(status: order.status),
-          const SizedBox(height: 8),
-          _buildOrderSummaryCard(order),
-          const SizedBox(height: 16),
-          _buildRincianOngkirCard(
-            order,
-            ongkir: order.hargaAjuan,
-            ongkirLabel: 'Ongkos kirim',
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _rejecting || _accepting ? null : _tolakOngkir,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.danger),
-                    foregroundColor: AppColors.danger,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: _rejecting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.danger),
-                        )
-                      : const Text('Tolak',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
+  List<Widget> _negoContent(BiddingOrder order) => [
+        _JastipTimeline(status: order.status),
+        const SizedBox(height: 8),
+        _buildOrderSummaryCard(order),
+        const SizedBox(height: 16),
+        _buildRincianOngkirCard(
+          order,
+          ongkir: order.hargaAjuan,
+          ongkirLabel: 'Ongkos kirim',
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _rejecting || _accepting ? null : _tolakOngkir,
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.danger),
+                  foregroundColor: AppColors.danger,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                 ),
+                child: _rejecting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.danger),
+                      )
+                    : const Text('Tolak',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: ElevatedButton(
-                  onPressed: _accepting || _rejecting ? null : _terimaOngkir,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: _accepting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Terima Ongkir',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 15)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: TextButton(
-              onPressed: _cancelling ? null : _batalkan,
-              child: const Text('Batalkan order',
-                  style: TextStyle(color: AppColors.slate400, fontSize: 12)),
             ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed: _accepting || _rejecting ? null : _terimaOngkir,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+                child: _accepting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Terima Ongkir',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: _cancelling ? null : _batalkan,
+            child: const Text('Batalkan order',
+                style: TextStyle(color: AppColors.slate400, fontSize: 12)),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ];
 
   /// Kartu rincian ongkir + harga produk + total — pola sama dipakai di
   /// nego, sepakat, dan berjalan (extract dari tampilan nego yang sudah ada).
@@ -610,149 +688,135 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   // ── berjalan ──────────────────────────────────────────────────────────────
 
-  Widget _buildBerjalanView(BiddingOrder order) {
-    // PIN tetap WAJIB tampil di status berjalan — mitra baru minta PIN ke
-    // pelanggan saat serah barang DI status ini (sesuai flow jastip:
-    // sepakat → [Proses Belanja] → berjalan → [mitra minta PIN] → selesai).
-    // Backend OrderApiController::buildOrderPayload() sudah include field
-    // `pin` untuk status sepakat DAN berjalan — lihat perubahan terkait.
+  // PIN tetap WAJIB tampil di status berjalan — mitra baru minta PIN ke
+  // pelanggan saat serah barang DI status ini (sesuai flow jastip:
+  // sepakat → [Proses Belanja] → berjalan → [mitra minta PIN] → selesai).
+  // Backend OrderApiController::buildOrderPayload() sudah include field
+  // `pin` untuk status sepakat DAN berjalan — lihat perubahan terkait.
+  List<Widget> _berjalanContent(BiddingOrder order) {
     final pin = order.pin;
     final hasPinData = pin != null && pin.isNotEmpty;
 
-    return RefreshIndicator(
-      onRefresh: _fetchStatus,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _JastipTimeline(status: order.status),
-          const SizedBox(height: 24),
-          Center(
-            child: Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: AppColors.navyDark.withValues(alpha: 0.08),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.shopping_bag_rounded,
-                  color: AppColors.navyDark, size: 44),
-            ),
+    return [
+      _JastipTimeline(status: order.status),
+      const SizedBox(height: 24),
+      Center(
+        child: Container(
+          width: 80,
+          height: 80,
+          decoration: BoxDecoration(
+            color: AppColors.navyDark.withValues(alpha: 0.08),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(height: 16),
-          const Text(
-            'Mitra sedang belanja',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Mitra sedang belanja pesananmu.\nMohon tunggu sebentar.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.slate400),
-          ),
-          const SizedBox(height: 24),
-          if (_extractItems(order).isNotEmpty) ...[
-            _RincianPesananCard(
-              items: _extractItems(order),
-              ongkir: order.hargaSepakat ?? order.hargaAjuan,
-            ),
-            const SizedBox(height: 16),
-          ],
-          if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
-          const SizedBox(height: 16),
-          _KontakMitraButtons(order: order),
-          const SizedBox(height: 16),
-          _buildOrderSummaryCard(order),
-          const SizedBox(height: 16),
-          _buildRincianOngkirCard(
-            order,
-            ongkir: order.hargaSepakat ?? order.hargaAjuan,
-            ongkirLabel: 'Ongkir disepakati',
-          ),
-          const SizedBox(height: 16),
-          _notaButton(order),
-        ],
+          child: const Icon(Icons.shopping_bag_rounded,
+              color: AppColors.navyDark, size: 44),
+        ),
       ),
-    );
+      const SizedBox(height: 16),
+      const Text(
+        'Mitra sedang belanja',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyDark,
+        ),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'Mitra sedang belanja pesananmu.\nMohon tunggu sebentar.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 13, color: AppColors.slate400),
+      ),
+      const SizedBox(height: 24),
+      if (_extractItems(order).isNotEmpty) ...[
+        _RincianPesananCard(
+          items: _extractItems(order),
+          ongkir: order.hargaSepakat ?? order.hargaAjuan,
+        ),
+        const SizedBox(height: 16),
+      ],
+      if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
+      const SizedBox(height: 16),
+      _KontakMitraButtons(order: order),
+      const SizedBox(height: 16),
+      _buildOrderSummaryCard(order),
+      const SizedBox(height: 16),
+      _buildRincianOngkirCard(
+        order,
+        ongkir: order.hargaSepakat ?? order.hargaAjuan,
+        ongkirLabel: 'Ongkir disepakati',
+      ),
+      const SizedBox(height: 16),
+      _notaButton(order),
+    ];
   }
 
   // ── sepakat ───────────────────────────────────────────────────────────────
 
-  Widget _buildSepakatView(BiddingOrder order) {
+  List<Widget> _sepakatContent(BiddingOrder order) {
     final pin = order.pin;
     final hasPinData = pin != null && pin.isNotEmpty;
 
-    return RefreshIndicator(
-      onRefresh: _fetchStatus,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _JastipTimeline(status: order.status),
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.check_circle_rounded,
-                  color: AppColors.success, size: 44),
-            ),
+    return [
+      _JastipTimeline(status: order.status),
+      const SizedBox(height: 16),
+      Center(
+        child: Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(
+            color: AppColors.success.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Order disepakati!',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Mitra sedang menuju toko untuk mengambil produkmu.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.slate400),
-          ),
-          const SizedBox(height: 24),
-          if (_extractItems(order).isNotEmpty) ...[
-            _RincianPesananCard(
-              items: _extractItems(order),
-              ongkir: order.hargaSepakat ?? order.hargaAjuan,
-            ),
-            const SizedBox(height: 16),
-          ],
-          if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
-          const SizedBox(height: 16),
-          _KontakMitraButtons(order: order),
-          const SizedBox(height: 16),
-          _buildOrderSummaryCard(order),
-          const SizedBox(height: 16),
-          _buildRincianOngkirCard(
-            order,
-            ongkir: order.hargaSepakat ?? order.hargaAjuan,
-            ongkirLabel: 'Ongkir disepakati',
-          ),
-          const SizedBox(height: 16),
-          _notaButton(order),
-        ],
+          child: const Icon(Icons.check_circle_rounded,
+              color: AppColors.success, size: 44),
+        ),
       ),
-    );
+      const SizedBox(height: 12),
+      const Text(
+        'Order disepakati!',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyDark,
+        ),
+      ),
+      const SizedBox(height: 4),
+      const Text(
+        'Mitra sedang menuju toko untuk mengambil produkmu.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 13, color: AppColors.slate400),
+      ),
+      const SizedBox(height: 24),
+      if (_extractItems(order).isNotEmpty) ...[
+        _RincianPesananCard(
+          items: _extractItems(order),
+          ongkir: order.hargaSepakat ?? order.hargaAjuan,
+        ),
+        const SizedBox(height: 16),
+      ],
+      if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
+      const SizedBox(height: 16),
+      _KontakMitraButtons(order: order),
+      const SizedBox(height: 16),
+      _buildOrderSummaryCard(order),
+      const SizedBox(height: 16),
+      _buildRincianOngkirCard(
+        order,
+        ongkir: order.hargaSepakat ?? order.hargaAjuan,
+        ongkirLabel: 'Ongkir disepakati',
+      ),
+      const SizedBox(height: 16),
+      _notaButton(order),
+    ];
   }
 
   // ── selesai → form rating ─────────────────────────────────────────────────
 
-  Widget _buildRatingView() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+  List<Widget> _ratingContent() {
+    return [
         const _JastipTimeline(status: 'selesai'),
         const SizedBox(height: 16),
         Center(
@@ -854,8 +918,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           onPressed: () => context.go('/riwayat'),
           child: const Text('Lewati'),
         ),
-      ],
-    );
+      ];
   }
 
   Widget _buildRatingDoneView() {
@@ -903,54 +966,52 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   // ── batal / expired ───────────────────────────────────────────────────────
 
-  Widget _buildBatalView(BiddingOrder order) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cancel_rounded,
-                color: AppColors.danger, size: 64),
-            const SizedBox(height: 16),
-            Text(
-              order.status == 'expired'
-                  ? 'Order expired'
-                  : 'Order dibatalkan',
-              style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyDark),
-            ),
-            if (order.batalReason != null &&
-                order.batalReason!.isNotEmpty) ...[
-              const SizedBox(height: 8),
+  List<Widget> _batalContent(BiddingOrder order) => [
+        const SizedBox(height: 16),
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cancel_rounded,
+                  color: AppColors.danger, size: 64),
+              const SizedBox(height: 16),
               Text(
-                order.batalReason!,
-                textAlign: TextAlign.center,
+                order.status == 'expired'
+                    ? 'Order expired'
+                    : 'Order dibatalkan',
                 style: const TextStyle(
-                    color: AppColors.slate600, fontSize: 13),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark),
+              ),
+              if (order.batalReason != null &&
+                  order.batalReason!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  order.batalReason!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: AppColors.slate600, fontSize: 13),
+                ),
+              ],
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: () => context.go('/jastip'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyDark,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 32, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Pesan lagi',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
               ),
             ],
-            const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: () => context.go('/jastip'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyDark,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 32, vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('Pesan lagi',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
+      ];
 
   // ── error state ───────────────────────────────────────────────────────────
 
@@ -1173,6 +1234,220 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   }
 }
 
+// ─── Peta full-screen (toko + pelanggan + mitra live) ─────────────────────
+
+/// Peta full-screen di belakang sheet — marker toko (oranye, dari
+/// `order.jastipToko`), pelanggan (merah, `order.lokasiLat/lokasiLng` —
+/// selalu ada), dan mitra (kuning, `order.mitraLocation`, cuma kalau mitra
+/// sudah bergerak). Rute OSRM: mitra→pelanggan kalau mitra sudah ada
+/// (leg toko sudah lewat), atau toko→pelanggan sebagai preview kalau
+/// belum ada mitra — `RouteRepository.getRoute` cuma terima 2 titik (lihat
+/// `../order/data/route_repository.dart`), sama yang dipakai
+/// `matched_screen.dart`. Throttle refetch rute: copy pola
+/// `matched_screen._maybeUpdateRoute` (≥100m ATAU ≥20 detik).
+class _JastipCustomerMap extends ConsumerStatefulWidget {
+  final BiddingOrder order;
+  const _JastipCustomerMap({required this.order});
+
+  @override
+  ConsumerState<_JastipCustomerMap> createState() =>
+      _JastipCustomerMapState();
+}
+
+class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
+  gmaps.GoogleMapController? _mapCtrl;
+  List<LatLng>? _routePoints;
+  LatLng? _lastRouteFrom;
+  DateTime? _lastRouteAt;
+  bool _routeFetching = false;
+  bool _fitDone = false;
+
+  static const Distance _distance = Distance();
+  static const double _routeRecalcMinMeters = 100;
+  static const Duration _routeRecalcMinInterval = Duration(seconds: 20);
+
+  gmaps.LatLng get _pelangganPos =>
+      gmaps.LatLng(widget.order.lokasiLat, widget.order.lokasiLng);
+
+  gmaps.LatLng? get _tokoPos {
+    final toko = widget.order.jastipToko;
+    if (toko == null) return null;
+    return gmaps.LatLng(toko.lat, toko.lng);
+  }
+
+  gmaps.LatLng? get _mitraPos {
+    final loc = widget.order.mitraLocation;
+    if (loc == null) return null;
+    return gmaps.LatLng(loc.lat, loc.lng);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeUpdateRoute();
+  }
+
+  @override
+  void didUpdateWidget(covariant _JastipCustomerMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _maybeUpdateRoute();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeFitBounds());
+  }
+
+  Future<void> _maybeUpdateRoute() async {
+    if (_routeFetching) return;
+    final mitra = _mitraPos;
+    final toko = _tokoPos;
+    final fromGmaps = mitra ?? toko;
+    if (fromGmaps == null) return;
+    final from = LatLng(fromGmaps.latitude, fromGmaps.longitude);
+    final pelanggan = LatLng(_pelangganPos.latitude, _pelangganPos.longitude);
+
+    final lastFrom = _lastRouteFrom;
+    final lastAt = _lastRouteAt;
+    if (lastFrom != null && lastAt != null) {
+      final moved = _distance.as(LengthUnit.Meter, lastFrom, from);
+      final elapsed = DateTime.now().difference(lastAt);
+      if (moved < _routeRecalcMinMeters && elapsed < _routeRecalcMinInterval) {
+        return;
+      }
+    }
+
+    _routeFetching = true;
+    final points =
+        await ref.read(routeRepositoryProvider).getRoute(from, pelanggan);
+    if (!mounted) {
+      _routeFetching = false;
+      return;
+    }
+    setState(() {
+      _routePoints = points;
+      _lastRouteFrom = from;
+      _lastRouteAt = DateTime.now();
+      _routeFetching = false;
+    });
+  }
+
+  /// Fit-bounds sekali di awal (toko/mitra + pelanggan) supaya semua titik
+  /// yang tersedia kelihatan saat peta pertama render.
+  Future<void> _maybeFitBounds() async {
+    if (_fitDone) return;
+    final ctrl = _mapCtrl;
+    if (ctrl == null) return;
+    final points = <gmaps.LatLng>[
+      _pelangganPos,
+      ?_tokoPos,
+      ?_mitraPos,
+    ];
+    if (points.length < 2) return;
+    _fitDone = true;
+    double minLat = points.first.latitude, maxLat = points.first.latitude;
+    double minLng = points.first.longitude, maxLng = points.first.longitude;
+    for (final p in points) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    await ctrl.animateCamera(
+      gmaps.CameraUpdate.newLatLngBounds(
+        gmaps.LatLngBounds(
+          southwest: gmaps.LatLng(minLat, minLng),
+          northeast: gmaps.LatLng(maxLat, maxLng),
+        ),
+        56,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pelanggan = _pelangganPos;
+    final toko = _tokoPos;
+    final mitra = _mitraPos;
+    final bottomPad = MediaQuery.sizeOf(context).height * 0.40;
+
+    final markers = <gmaps.Marker>{
+      gmaps.Marker(
+        markerId: const gmaps.MarkerId('pelanggan'),
+        position: pelanggan,
+        icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
+          gmaps.BitmapDescriptor.hueRed,
+        ),
+        infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
+      ),
+      if (toko != null)
+        gmaps.Marker(
+          markerId: const gmaps.MarkerId('toko'),
+          position: toko,
+          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
+            gmaps.BitmapDescriptor.hueOrange,
+          ),
+          infoWindow: const gmaps.InfoWindow(title: 'Toko'),
+        ),
+      if (mitra != null)
+        gmaps.Marker(
+          markerId: const gmaps.MarkerId('mitra'),
+          position: mitra,
+          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
+            gmaps.BitmapDescriptor.hueYellow,
+          ),
+          infoWindow: const gmaps.InfoWindow(title: 'Mitra'),
+        ),
+    };
+
+    final route = _routePoints;
+    final polylines = <gmaps.Polyline>{
+      if (route != null && route.length >= 2)
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute'),
+          points: [
+            for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
+          ],
+          width: 5,
+          color: const Color(0xFF2A6FDB),
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
+        )
+      else if (mitra != null)
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute-lurus'),
+          points: [mitra, pelanggan],
+          width: 3,
+          color: const Color(0xFF2A6FDB).withValues(alpha: 0.45),
+          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
+        )
+      else if (toko != null)
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute-lurus'),
+          points: [toko, pelanggan],
+          width: 3,
+          color: const Color(0xFF2A6FDB).withValues(alpha: 0.45),
+          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
+        ),
+    };
+
+    return gmaps.GoogleMap(
+      initialCameraPosition: gmaps.CameraPosition(
+        target: toko ?? pelanggan,
+        zoom: 14,
+      ),
+      onMapCreated: (c) {
+        _mapCtrl = c;
+        _maybeFitBounds();
+      },
+      padding: EdgeInsets.only(bottom: bottomPad),
+      markers: markers,
+      polylines: polylines,
+      myLocationEnabled: false,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: false,
+      mapToolbarEnabled: false,
+      compassEnabled: false,
+    );
+  }
+}
+
 // ─── Reusable Widgets ─────────────────────────────────────────────────────────
 
 /// Timeline progress 5 tahap gaya Shopee untuk order jastip.
@@ -1369,7 +1644,7 @@ class _PulsingIconState extends State<_PulsingIcon>
 
 // Tombol Chat & Telepon ke mitra — pola SAMA dengan MatchedScreen
 // (matched_screen.dart baris 568-623), di-extract jadi widget reusable
-// supaya bisa dipakai di _buildSepakatView DAN _buildBerjalanView tanpa
+// supaya bisa dipakai di _sepakatContent DAN _berjalanContent tanpa
 // duplikasi. Data (order.zasha.hp, order.id) sudah tersedia di response
 // API jastip — TIDAK perlu perubahan backend.
 class _KontakMitraButtons extends StatelessWidget {
