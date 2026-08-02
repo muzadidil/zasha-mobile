@@ -6,6 +6,7 @@ import '../../../../theme/colors.dart';
 import '../domain/jastip_models.dart';
 import '../state/jastip_cart_notifier.dart';
 import 'jastip_format.dart';
+import 'ongkir_sash_badge.dart';
 
 /// Jumlah kolom grid produk — 2 kolom tetap (semua ukuran HP). Card lebih
 /// lebar sehingga harga tidak terpotong dan gambar lebih jelas.
@@ -126,20 +127,23 @@ class JastipProdukTile extends ConsumerWidget {
                     borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(18),
                     ),
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: isHabis
-                          // Habis → foto grayscale, lebih jelas dari badge kecil.
-                          ? ColorFiltered(
-                              colorFilter: const ColorFilter.matrix(<double>[
-                                0.2126, 0.7152, 0.0722, 0, 0,
-                                0.2126, 0.7152, 0.0722, 0, 0,
-                                0.2126, 0.7152, 0.0722, 0, 0,
-                                0, 0, 0, 1, 0,
-                              ]),
-                              child: _ProdukImage(url: produk.foto),
-                            )
-                          : _ProdukImage(url: produk.foto),
+                    child: OngkirSashBadge(
+                      label: produk.ongkirBadgeLabel,
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: isHabis
+                            // Habis → foto grayscale, lebih jelas dari badge kecil.
+                            ? ColorFiltered(
+                                colorFilter: const ColorFilter.matrix(<double>[
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0, 0, 0, 1, 0,
+                                ]),
+                                child: _ProdukImage(url: produk.foto),
+                              )
+                            : _ProdukImage(url: produk.foto),
+                      ),
                     ),
                   ),
                   // Badge diskon — kiri-atas foto, merah solid.

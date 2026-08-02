@@ -11,6 +11,7 @@ import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
 import 'state/jastip_cart_notifier.dart';
 import 'widgets/cart_app_bar_action.dart';
+import 'widgets/ongkir_sash_badge.dart';
 
 /// Detail produk jastip — foto besar, nama, harga, kategori, varian,
 /// deskripsi, card toko (non-aktif sementara), CTA add-to-cart/beli langsung.
@@ -132,7 +133,10 @@ class _DetailBodyState extends State<_DetailBody> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              _HeroGallery(urls: produk.galeriFotos),
+              OngkirSashBadge(
+                label: produk.ongkirBadgeLabel,
+                child: _HeroGallery(urls: produk.galeriFotos),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Column(

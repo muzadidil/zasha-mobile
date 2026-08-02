@@ -250,6 +250,9 @@ class JastipProduk {
   // Grup varian/topping (mis. Topping, Ukuran) — kosong = produk tanpa
   // varian, UI hide section-nya (backward compatible).
   final List<JastipVarianGroup> varianGroups;
+  // Label selempang ongkir (mis. "GRATIS ONGKIR" / "ONGKIR -20%"). Null =
+  // ongkir normal, UI tidak render selempang. Lihat docs/fitur/ongkir-per-produk.md
+  final String? ongkirBadgeLabel;
 
   const JastipProduk({
     required this.id,
@@ -266,6 +269,7 @@ class JastipProduk {
     this.biayaAdmin,
     this.toko,
     this.varianGroups = const [],
+    this.ongkirBadgeLabel,
   });
 
   /// Galeri untuk UI (mis. slide di halaman detail): pakai `fotos` kalau
@@ -301,6 +305,7 @@ class JastipProduk {
               .map(JastipVarianGroup.fromJson)
               .toList(growable: false)
           : const [],
+      ongkirBadgeLabel: JastipToko._nonEmptyString(json['ongkir_badge_label']),
     );
   }
 
