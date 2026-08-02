@@ -19,6 +19,15 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${mapsApiKey}" />
+        <!-- Icon status bar notifikasi FCM (siluet putih, gaya inDrive) —
+             dipakai sistem saat app di background/killed. Foreground pakai
+             param sama di flutter_local_notifications (fcm_service.dart). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

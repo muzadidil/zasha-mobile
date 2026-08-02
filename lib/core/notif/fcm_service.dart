@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -76,7 +77,7 @@ class FcmService {
     try {
       await _localNotif.initialize(
         const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/launcher_icon'),
+          android: AndroidInitializationSettings('@drawable/ic_stat_notify'),
           iOS: DarwinInitializationSettings(),
         ),
         // Tap dari tray (saat app jalan / di-resume dari foreground notif
@@ -207,7 +208,11 @@ class FcmService {
             priority: Priority.high,
             playSound: true,
             enableVibration: true,
-            icon: '@mipmap/launcher_icon',
+            icon: '@drawable/ic_stat_notify',
+            // Tint lingkaran di belakang siluet putih — samakan brand navy
+            // (default_notification_color di AndroidManifest handle notif
+            // background/killed, ini untuk notif foreground/local).
+            color: const Color(0xFF1F2F65),
             // ticker = teks pendek di status bar (Android lama).
             ticker: notif.title,
           ),

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Tint lingkaran di belakang notification icon siluet putih (status bar +
+         notifikasi list) — samakan brand navy Flutter AppColors.navy. -->
+    <color name="notification_color">#1F2F65</color>
 </resources>
