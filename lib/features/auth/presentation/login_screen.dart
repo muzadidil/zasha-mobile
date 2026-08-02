@@ -206,10 +206,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const _TosConsentText(),
             ],
           ),
+        ),
+      ),
+      // Konsen TOS dipasang sebagai footer yang menempel di dasar layar
+      // (pola app profesional), BUKAN item terakhir di dalam area scroll —
+      // dulu begitu, jadi teksnya menggantung tepat di bawah baris "Daftar"
+      // dengan ruang kosong menganga di bawahnya (konten login lebih pendek
+      // dari tinggi layar). bottomNavigationBar = slot footer permanen
+      // Scaffold, isinya bebas (tidak harus nav bar). SafeArea(top: false)
+      // supaya tidak ketiban gesture bar Android.
+      bottomNavigationBar: const SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
+          child: _TosConsentText(),
         ),
       ),
     );
@@ -234,7 +246,11 @@ class _TosConsentText extends StatelessWidget {
       TextSpan(
         style: baseStyle,
         children: [
-          const TextSpan(text: 'Dengan masuk, kamu menyetujui '),
+          // \n eksplisit: tanpa ini semua span mengalir jadi satu paragraf
+          // dan titik putusnya ikut lebar layar, sehingga nama link kepotong
+          // di tengah ("Syarat &" / "Ketentuan"). Dipaksa 2 baris rapi:
+          // kalimat di baris 1, kedua link di baris 2.
+          const TextSpan(text: 'Dengan masuk, kamu menyetujui\n'),
           TextSpan(
             text: 'Syarat & Ketentuan',
             style: linkStyle,
