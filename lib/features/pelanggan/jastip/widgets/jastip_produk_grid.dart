@@ -99,6 +99,11 @@ class JastipProdukTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isHabis = produk.stok <= 0;
+    // Toko/warung asal produk sedang tutup — backend sudah resolve status
+    // EFEKTIF (warung kalau ada, fallback toko). Default true (buka) kalau
+    // field belum ke-load, biar tidak salah nge-grey produk saat loading.
+    final isTutup = produk.toko?.sedangBuka == false;
+    final isUnavailable = isHabis || isTutup;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -131,8 +136,8 @@ class JastipProdukTile extends ConsumerWidget {
                       label: produk.ongkirBadgeLabel,
                       child: AspectRatio(
                         aspectRatio: 1,
-                        child: isHabis
-                            // Habis → foto grayscale, lebih jelas dari badge kecil.
+                        child: isUnavailable
+                            // Habis/tutup → foto grayscale, lebih jelas dari badge kecil.
                             ? ColorFiltered(
                                 colorFilter: const ColorFilter.matrix(<double>[
                                   0.2126, 0.7152, 0.0722, 0, 0,
@@ -147,7 +152,7 @@ class JastipProdukTile extends ConsumerWidget {
                     ),
                   ),
                   // Badge diskon — kiri-atas foto, merah solid.
-                  if (produk.hasPromo && !isHabis)
+                  if (produk.hasPromo && !isUnavailable)
                     Positioned(
                       top: 8,
                       left: 8,
@@ -177,8 +182,9 @@ class JastipProdukTile extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  // Overlay "Stok Habis" — pita tengah foto.
-                  if (isHabis)
+                  // Overlay "Stok Habis" / "Tutup" — pita tengah foto. Habis
+                  // menang kalau dua-duanya (lebih spesifik ke produk itu).
+                  if (isUnavailable)
                     Positioned.fill(
                       child: Center(
                         child: Container(
@@ -190,9 +196,9 @@ class JastipProdukTile extends ConsumerWidget {
                             color: AppColors.slate800.withValues(alpha: 0.78),
                             borderRadius: BorderRadius.circular(100),
                           ),
-                          child: const Text(
-                            'Stok Habis',
-                            style: TextStyle(
+                          child: Text(
+                            isHabis ? 'Stok Habis' : 'Tutup',
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
@@ -208,7 +214,7 @@ class JastipProdukTile extends ConsumerWidget {
                     right: 8,
                     bottom: -16,
                     child: _AddToCartBubble(
-                      enabled: !isHabis,
+                      enabled: !isUnavailable,
                       onTap: () => _tryAddToCart(context, ref, produk),
                     ),
                   ),

@@ -4,11 +4,13 @@ class JastipTokoRingkas {
   final int id;
   final String namaToko;
   final String? foto;
+  final bool sedangBuka;
 
   const JastipTokoRingkas({
     required this.id,
     required this.namaToko,
     this.foto,
+    this.sedangBuka = true,
   });
 
   factory JastipTokoRingkas.fromJson(Map<String, dynamic> json) {
@@ -16,6 +18,7 @@ class JastipTokoRingkas {
       id: (json['id'] as num).toInt(),
       namaToko: (json['nama_toko'] ?? '') as String,
       foto: json['foto'] as String?,
+      sedangBuka: json['sedang_buka'] != false,
     );
   }
 }
@@ -44,6 +47,12 @@ class JastipToko {
   final double? lng;
   final int? tarifPerKm;
   final String? deskripsi;
+  // Status buka/tutup EFEKTIF — untuk produk, ini sudah resolve warung asal
+  // produk itu (kalau ada) sebelum fallback ke toko. Lihat
+  // docs/fitur/warung-per-produk.md di repo backend.
+  final String? jamBuka;
+  final String? jamTutup;
+  final bool sedangBuka;
 
   const JastipToko({
     required this.id,
@@ -56,6 +65,9 @@ class JastipToko {
     this.lng,
     this.tarifPerKm,
     this.deskripsi,
+    this.jamBuka,
+    this.jamTutup,
+    this.sedangBuka = true,
   });
 
   factory JastipToko.fromJson(Map<String, dynamic> json) {
@@ -70,6 +82,9 @@ class JastipToko {
       lng: (json['lng'] as num?)?.toDouble(),
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt(),
       deskripsi: _nonEmptyString(json['deskripsi']),
+      jamBuka: _nonEmptyString(json['jam_buka']),
+      jamTutup: _nonEmptyString(json['jam_tutup']),
+      sedangBuka: json['sedang_buka'] != false,
     );
   }
 

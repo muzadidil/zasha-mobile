@@ -135,6 +135,8 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
   ///   - Qty <= 0 di parameter → diabaikan, dianggap +1.
   ///   - Produk stok 0 → throw StateError (UI seharusnya disable tombol,
   ///     tapi defensive di sini supaya gak ada cart oversell.)
+  ///   - Toko/warung asal produk sedang tutup → throw StateError (UI
+  ///     seharusnya disable tombol juga — docs/fitur/warung-per-produk.md).
   void addItem(
     JastipProduk produk, {
     int qty = 1,
@@ -145,6 +147,9 @@ class JastipCartNotifier extends StateNotifier<JastipCartState> {
     }
     if (produk.stok <= 0) {
       throw StateError('Produk habis, tidak bisa ditambahkan.');
+    }
+    if (produk.toko?.sedangBuka == false) {
+      throw StateError('Toko sedang tutup, tidak bisa ditambahkan.');
     }
     final addQty = qty <= 0 ? 1 : qty;
 

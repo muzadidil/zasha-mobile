@@ -212,6 +212,26 @@ class _DetailBodyState extends State<_DetailBody> {
                               ),
                             ),
                           ),
+                        // Toko/warung asal produk sedang tutup — status
+                        // EFEKTIF dari backend (warung kalau ada, fallback
+                        // toko). docs/fitur/warung-per-produk.md
+                        if (produk.toko?.sedangBuka == false)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.slate600.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Tutup',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.slate600,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -822,8 +842,12 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
     // Disable kalau stok habis — backstop terhadap data refresh (badge
     // "Habis" sudah ada di header, ini guard tombolnya).
     final isHabis = produk.stok <= 0;
+    // Toko/warung asal produk sedang tutup — status EFEKTIF dari backend
+    // (warung kalau ada, fallback toko). docs/fitur/warung-per-produk.md
+    final isTutup = produk.toko?.sedangBuka == false;
+    final isUnavailable = isHabis || isTutup;
     // Disable kalau ada grup varian wajib yang belum dipilih.
-    final canBuy = !isHabis && widget.isValid;
+    final canBuy = !isUnavailable && widget.isValid;
     // Clamp qty kalau stok berkurang via refresh (mis. dari 5 → 2).
     final maxQty = produk.stok;
     if (_qty > maxQty && maxQty > 0) _qty = maxQty;
@@ -850,7 +874,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
         mainAxisSize: MainAxisSize.min,
         children: [
           // Qty selector — hanya saat stok ada. Pola sama dgn stepper cart.
-          if (!isHabis)
+          if (!isUnavailable)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Row(
@@ -877,7 +901,7 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
                 ],
               ),
             ),
-          if (!isHabis)
+          if (!isUnavailable)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(
@@ -945,7 +969,9 @@ class _CtaBarState extends ConsumerState<_CtaBar> {
                   canBuy ? () => _beliLangsung(context) : null,
               icon: const Icon(Icons.flash_on_rounded, size: 18),
               label: Text(
-                isHabis ? 'Stok Habis' : 'Beli Langsung',
+                isHabis
+                    ? 'Stok Habis'
+                    : (isTutup ? 'Toko Tutup' : 'Beli Langsung'),
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
