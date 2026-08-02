@@ -17,9 +17,11 @@ import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
+import '../../../shared/constants/dark_map_style.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
+import '../dashboard/domain/kategori.dart';
 import 'data/bidding_repository.dart';
 import 'domain/bidding_order.dart';
 import 'domain/order_offer.dart';
@@ -585,6 +587,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               target: gmaps.LatLng(_displayLat!, _displayLng!),
               zoom: 16,
             ),
+            style: darkMapStyle,
             onMapCreated: (c) => _gmapCtrl = c,
             padding: EdgeInsets.only(bottom: mapBottomPad),
             zoomControlsEnabled: false,
@@ -709,7 +712,7 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
-              child: Icon(cat.icon, size: 26, color: AppColors.navyDark),
+              child: KategoriIconWidget(kategori: cat, size: 26, color: AppColors.navyDark),
             ),
           ),
           const SizedBox(width: 12),
@@ -1621,8 +1624,8 @@ class _CategorySheet extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            c.icon,
+                          KategoriIconWidget(
+                            kategori: c,
                             size: 28,
                             color: isSel ? Colors.white : AppColors.navy,
                           ),
@@ -2235,8 +2238,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    Icon(
-                      widget.kategori.icon,
+                    KategoriIconWidget(
+                      kategori: widget.kategori,
                       color: Colors.white70,
                       size: 14,
                     ),
@@ -2272,6 +2275,7 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
             target: gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
             zoom: _radarStartZoom,
           ),
+          style: darkMapStyle,
           onMapCreated: (c) => _radarGmapCtrl = c,
           minMaxZoomPreference:
               const gmaps.MinMaxZoomPreference(_radarMinZoom, 19),

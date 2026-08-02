@@ -6,6 +6,7 @@ import '../../../shared/widgets/screen_header.dart';
 import '../../../theme/colors.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
+import 'domain/kategori.dart';
 
 class CategoryPickerScreen extends ConsumerStatefulWidget {
   const CategoryPickerScreen({super.key});
@@ -228,7 +229,7 @@ class _CategoryTile extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(category.icon, size: 30, color: AppColors.navy),
+              KategoriIconWidget(kategori: category, size: 30, color: AppColors.navy),
               const SizedBox(height: 6),
               Text(
                 category.nama,

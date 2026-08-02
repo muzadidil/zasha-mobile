@@ -27,6 +27,7 @@ import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../core/realtime/pusher_service.dart';
 import '../../../../theme/colors.dart';
 import '../../dashboard/categories.dart';
+import '../../dashboard/domain/kategori.dart';
 import '../data/bidding_repository.dart';
 import '../domain/bidding_order.dart';
 import '../domain/order_offer.dart';
@@ -505,8 +506,8 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    Icon(
-                      widget.kategori.icon,
+                    KategoriIconWidget(
+                      kategori: widget.kategori,
                       color: Colors.white70,
                       size: 14,
                     ),
@@ -528,17 +529,18 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
     );
   }
 
-  // Konten radar TANPA peta — cuma countdown chip + _RadarPulse (animasi
-  // visual murni) + 2 baris status. Dulu ini overlay di atas GoogleMap
-  // (lihat _buildSearchingWithMap di form_order_screen.dart) — di sini
-  // dirender langsung sebagai konten sheet, peta ada di belakangnya
-  // (OrderFlowMap milik host, bukan bagian widget ini).
+  // Konten radar TANPA peta — cuma countdown chip + _RadarPulseCompact
+  // (animasi visual murni) + 2 baris status. Dulu ini overlay di atas
+  // GoogleMap (lihat _buildSearchingWithMap di form_order_screen.dart) —
+  // di sini dirender langsung sebagai konten sheet, peta ada di
+  // belakangnya (OrderFlowMap milik host, bukan bagian widget ini).
   // Bug fix (2 layer only): dulu pakai _RadarPulse (lingkaran 120x120
   // mengembang) yang terkesan overlay terpisah di atas peta walau secara
-  // struktur sudah di dalam Column sheet. Animasi zoom-out radar yang
-  // "asli" sudah jadi tanggung jawab peta (host, OrderFlowMap) — di dalam
-  // sheet cukup indikator loading ringan yang jelas menyatu sebagai
-  // konten sheet, bukan elemen besar yang terasa melayang.
+  // struktur sudah di dalam Column sheet. Sempat diganti
+  // CircularProgressIndicator kecil polos. Atas permintaan user, animasi
+  // radar dikembalikan tapi didesain ulang jadi _RadarPulseCompact
+  // (64x64, di bawah) supaya menyatu sebagai konten sheet — bukan
+  // diulang mentah-mentah ukuran 120x120 yang jadi masalah sebelumnya.
   Widget _buildSearchingOverlay() {
     final hasTimeout = _order.timeoutAt != null;
     return Padding(
@@ -548,15 +550,8 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
         children: [
           if (hasTimeout) _buildCountdownChip(),
           if (hasTimeout) const SizedBox(height: 18),
-          const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.4,
-              color: AppColors.navy,
-            ),
-          ),
-          const SizedBox(height: 14),
+          const _RadarPulseCompact(),
+          const SizedBox(height: 10),
           Text(
             'Menyebar ke mitra terdekat…',
             textAlign: TextAlign.center,
@@ -1162,9 +1157,98 @@ class _OfferLocationRow extends StatelessWidget {
   }
 }
 
-// _RadarPulse (dulu di sini, disalin dari form_order_screen.dart) DIHAPUS —
-// bug fix "2 layer only": lingkaran radar 120x120 terkesan overlay
-// terpisah di atas peta walau secara struktur sudah di dalam Column
-// sheet. Animasi zoom-out radar tetap ada, tapi jadi tanggung jawab peta
-// (host, OrderFlowMap) — bukan widget ini. Lihat _buildSearchingOverlay()
-// untuk indikator loading ringan penggantinya.
+// _RadarPulse (dulu di sini, disalin dari form_order_screen.dart) SEMPAT
+// DIHAPUS — bug fix "2 layer only": lingkaran radar 120x120 terkesan
+// overlay terpisah di atas peta walau secara struktur sudah di dalam
+// Column sheet. Animasi zoom-out radar tetap jadi tanggung jawab peta
+// (host, OrderFlowMap) — bukan widget ini.
+//
+// Atas permintaan user, animasi radar dikembalikan sebagai
+// _RadarPulseCompact — versi diperkecil (64x64, 2 ring bukan 3) supaya
+// menyatu sebagai konten sheet, bukan elemen besar yang melayang
+// terpisah seperti versi asli 120x120. Dipakai di _buildSearchingOverlay().
+class _RadarPulseCompact extends StatefulWidget {
+  const _RadarPulseCompact();
+  @override
+  State<_RadarPulseCompact> createState() => _RadarPulseCompactState();
+}
+
+class _RadarPulseCompactState extends State<_RadarPulseCompact>
+    with TickerProviderStateMixin {
+  late final List<AnimationController> _ctrls;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrls = List.generate(
+      2,
+      (_) => AnimationController(
+        vsync: this,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    for (var i = 0; i < _ctrls.length; i++) {
+      Future.delayed(Duration(milliseconds: i * 700), () {
+        if (mounted) _ctrls[i].repeat();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 64,
+      height: 64,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ..._ctrls.map(
+            (c) => AnimatedBuilder(
+              animation: c,
+              builder: (ctx, child) => Opacity(
+                opacity: (1 - c.value) * 0.4,
+                child: Transform.scale(
+                  scale: 0.6 + c.value * 0.9,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.navy, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [AppColors.navy, AppColors.navyDark],
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.navy.withValues(alpha: 0.35),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.radar, color: AppColors.gold, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}

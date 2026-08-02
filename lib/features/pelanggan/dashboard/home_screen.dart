@@ -16,6 +16,7 @@ import '../jastip/state/jastip_beranda_notifier.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
 import 'data/kategori_repository.dart';
+import 'domain/kategori.dart';
 import 'data/home_stats_repository.dart';
 import 'domain/home_stats.dart';
 
@@ -1238,7 +1239,7 @@ class _CategoryTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(category.icon, size: 28, color: AppColors.navy),
+              KategoriIconWidget(kategori: category, size: 28, color: AppColors.navy),
               const SizedBox(height: 4),
               Text(
                 category.nama,

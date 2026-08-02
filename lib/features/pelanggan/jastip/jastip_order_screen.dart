@@ -13,6 +13,9 @@ import '../../../core/api/endpoints.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
+import '../../../shared/constants/dark_map_style.dart';
+import '../../../shared/constants/neon_route_style.dart';
+import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
 import '../order/data/bidding_repository.dart';
@@ -1265,6 +1268,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
   DateTime? _lastRouteAt;
   bool _routeFetching = false;
   bool _fitDone = false;
+  gmaps.BitmapDescriptor? _pelangganIcon;
 
   static const Distance _distance = Distance();
   static const double _routeRecalcMinMeters = 100;
@@ -1289,6 +1293,9 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
   void initState() {
     super.initState();
     _maybeUpdateRoute();
+    zashaDestinationMarkerIcon().then((icon) {
+      if (mounted) setState(() => _pelangganIcon = icon);
+    });
   }
 
   @override
@@ -1375,9 +1382,10 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
       gmaps.Marker(
         markerId: const gmaps.MarkerId('pelanggan'),
         position: pelanggan,
-        icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-          gmaps.BitmapDescriptor.hueRed,
-        ),
+        icon: _pelangganIcon ??
+            gmaps.BitmapDescriptor.defaultMarkerWithHue(
+              gmaps.BitmapDescriptor.hueRed,
+            ),
         infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
       ),
       if (toko != null)
@@ -1403,22 +1411,19 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
     final route = _routePoints;
     final polylines = <gmaps.Polyline>{
       if (route != null && route.length >= 2)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute'),
+        ...buildNeonPolyline(
+          id: 'rute',
           points: [
             for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
           ],
-          width: 5,
-          color: const Color(0xFF2A6FDB),
-          startCap: gmaps.Cap.roundCap,
-          endCap: gmaps.Cap.roundCap,
+          baseWidth: 5,
         )
       else if (mitra != null)
         gmaps.Polyline(
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [mitra, pelanggan],
           width: 3,
-          color: const Color(0xFF2A6FDB).withValues(alpha: 0.45),
+          color: neonRouteColor.withValues(alpha: 0.6),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         )
       else if (toko != null)
@@ -1426,7 +1431,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [toko, pelanggan],
           width: 3,
-          color: const Color(0xFF2A6FDB).withValues(alpha: 0.45),
+          color: neonRouteColor.withValues(alpha: 0.6),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         ),
     };
@@ -1436,6 +1441,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
         target: toko ?? pelanggan,
         zoom: 14,
       ),
+      style: darkMapStyle,
       onMapCreated: (c) {
         _mapCtrl = c;
         _maybeFitBounds();

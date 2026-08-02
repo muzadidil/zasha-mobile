@@ -7,6 +7,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
+import '../../../shared/constants/dark_map_style.dart';
 import '../../../theme/colors.dart';
 import '../akun/data/places_repository.dart';
 
@@ -279,6 +280,7 @@ class _GooglePickupMapPickerScreenState
               target: _center,
               zoom: _initialZoom,
             ),
+            style: darkMapStyle,
             onMapCreated: (controller) => _mapController = controller,
             onCameraMove: _onCameraMove,
             onCameraIdle: _onCameraIdle,

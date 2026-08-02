@@ -87,6 +87,10 @@ class Kategori {
   final List<KategoriRincianVarian> rincianVarians;
   final List<KategoriRincianItem> rincianItems;
 
+  /// URL gambar icon (WebP, upload admin via Filament). Null = belum
+  /// diupload, tampilan fallback ke [icon] (Material icon lokal).
+  final String? iconImageUrl;
+
   /// Kategori punya template rincian harga (diisi admin) — form order render
   /// ceklis item + stepper jumlah, bukan tabel manual.
   bool get hasTemplateRincian => rincianItems.isNotEmpty;
@@ -106,6 +110,7 @@ class Kategori {
     this.labelVarian,
     this.rincianVarians = const [],
     this.rincianItems = const [],
+    this.iconImageUrl,
   });
 
   factory Kategori.fromJson(Map<String, dynamic> json) {
@@ -133,6 +138,9 @@ class Kategori {
           .whereType<Map>()
           .map((e) => KategoriRincianItem.fromJson(e.cast<String, dynamic>()))
           .toList(growable: false),
+      iconImageUrl: (json['icon_image_url'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['icon_image_url'] as String).trim(),
     );
   }
 
@@ -180,4 +188,39 @@ IconData iconForKategori({String? slug, String? nama}) {
     if (hit != null) return hit;
   }
   return Icons.category_rounded;
+}
+
+/// Render icon kategori: gambar upload admin (WebP) kalau ada, kalau tidak
+/// fallback ke Material icon lokal ([kSlugToIcon]). Dipakai di semua layar
+/// yang sebelumnya cuma `Icon(kategori.icon)`.
+class KategoriIconWidget extends StatelessWidget {
+  final Kategori kategori;
+  final double size;
+  final Color color;
+
+  const KategoriIconWidget({
+    super.key,
+    required this.kategori,
+    required this.size,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = kategori.iconImageUrl;
+    if (url == null) {
+      return Icon(kategori.icon, size: size, color: color);
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size),
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) =>
+            Icon(kategori.icon, size: size, color: color),
+      ),
+    );
+  }
 }

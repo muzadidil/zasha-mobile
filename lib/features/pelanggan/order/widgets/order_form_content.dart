@@ -23,6 +23,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import '../../../../theme/colors.dart';
 import '../../dashboard/categories.dart';
 import '../../dashboard/data/kategori_repository.dart';
+import '../../dashboard/domain/kategori.dart';
 import '../data/bidding_repository.dart';
 import '../domain/bidding_order.dart';
 import '../google_pickup_map_picker_screen.dart';
@@ -613,7 +614,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
-              child: Icon(cat.icon, size: 26, color: AppColors.navyDark),
+              child: KategoriIconWidget(kategori: cat, size: 26, color: AppColors.navyDark),
             ),
           ),
           const SizedBox(width: 12),
@@ -1856,7 +1857,7 @@ class _CategorySheet extends StatelessWidget {
             final isSelected = selected?.id == k.id;
             return ListTile(
               onTap: () => Navigator.of(context).pop(k),
-              leading: Icon(k.icon, color: AppColors.navyDark),
+              leading: KategoriIconWidget(kategori: k, size: 24, color: AppColors.navyDark),
               title: Text(k.nama),
               subtitle: Text('Mulai ${_formatRp(k.hargaMinimum)}'),
               trailing: isSelected

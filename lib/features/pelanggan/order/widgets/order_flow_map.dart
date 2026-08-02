@@ -11,6 +11,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 
+import '../../../../shared/constants/dark_map_style.dart';
+import '../../../../shared/constants/zasha_marker_icon.dart';
+
 enum OrderFlowMapMode { radar, tracking, static }
 
 class OrderFlowMap extends StatefulWidget {
@@ -64,6 +67,16 @@ class _OrderFlowMapState extends State<OrderFlowMap>
     vsync: this,
     duration: const Duration(milliseconds: 1500),
   )..addListener(_onMitraAnimTick);
+
+  gmaps.BitmapDescriptor? _pelangganIcon;
+
+  @override
+  void initState() {
+    super.initState();
+    zashaDestinationMarkerIcon().then((icon) {
+      if (mounted) setState(() => _pelangganIcon = icon);
+    });
+  }
 
   void _onMitraAnimTick() {
     final from = _animFrom;
@@ -127,9 +140,10 @@ class _OrderFlowMapState extends State<OrderFlowMap>
         gmaps.Marker(
           markerId: const gmaps.MarkerId('pelanggan'),
           position: center,
-          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-            gmaps.BitmapDescriptor.hueRed,
-          ),
+          icon: _pelangganIcon ??
+              gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                gmaps.BitmapDescriptor.hueRed,
+              ),
           infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
         ),
       // Marker mitra — cuma mode tracking, cuma kalau posisi ada.
@@ -159,6 +173,7 @@ class _OrderFlowMapState extends State<OrderFlowMap>
         target: center,
         zoom: widget.mode == OrderFlowMapMode.radar ? widget.radarZoom : 15,
       ),
+      style: darkMapStyle,
       onMapCreated: widget.onMapCreated,
       padding: EdgeInsets.only(bottom: widget.mapBottomPad),
       markers: markers,

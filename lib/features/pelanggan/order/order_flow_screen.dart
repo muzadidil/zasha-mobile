@@ -421,10 +421,21 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
             ref.read(orderFlowProvider.notifier).submitOrder(createdOrder);
           },
           // Bug fix (peta step form pakai GPS asli, bukan fallback Gresik).
-          onLocationUpdated: (coord) =>
-              _deferredSetState(() {
+          // setState doang TIDAK cukup — GoogleMap.initialCameraPosition
+          // cuma dibaca sekali saat peta pertama kali dibuat (bukan tiap
+          // rebuild), jadi kalau map sudah lebih dulu render duluan
+          // sebelum GPS resolve, kamera diam di fallback walau marker
+          // sudah pindah ke koordinat asli. animateCamera eksplisit
+          // (sama seperti _goToMyLocation) supaya kamera ikut bergerak
+          // begitu GPS pertama kali resolve.
+          onLocationUpdated: (coord) => _deferredSetState(() {
             _gpsLat = coord.lat;
             _gpsLng = coord.lng;
+            _mapController?.animateCamera(
+              gmaps.CameraUpdate.newLatLng(
+                gmaps.LatLng(coord.lat, coord.lng),
+              ),
+            );
           }),
         );
       case OrderFlowStep.searching:
