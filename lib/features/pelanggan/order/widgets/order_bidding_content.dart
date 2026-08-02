@@ -339,11 +339,25 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
     if (_accepting || _timedOut || _cancellingForTimeout) return;
     setState(() => _accepting = true);
     try {
-      final updated =
-          await ref.read(biddingRepositoryProvider).acceptOffer(
-                _order.uuid,
-                o.id,
-              );
+      var updated = await ref.read(biddingRepositoryProvider).acceptOffer(
+            _order.uuid,
+            o.id,
+          );
+      // Beda dari _poll() (baris ~283) yang mensyaratkan zasha != null
+      // sebelum transisi ke matched — di sini pelanggan sudah tegas
+      // menerima tawaran, jadi TETAP lanjut walau data mitra belum
+      // lengkap (jangan bikin macet), tapi coba 1x refresh best-effort
+      // dulu supaya OrderMatchedContent tidak render placeholder
+      // "Mitra"/rating 0.0 kalau bisa dihindari.
+      if (updated.zasha == null) {
+        try {
+          final res =
+              await ref.read(biddingRepositoryProvider).getStatus(_order.uuid);
+          if (res.order.zasha != null) updated = res.order;
+        } catch (_) {
+          // Telan — lanjut pakai `updated` apa adanya.
+        }
+      }
       if (!mounted) return;
       _countdownTimer?.cancel();
       setState(() {
@@ -529,18 +543,13 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
     );
   }
 
-  // Konten radar TANPA peta — cuma countdown chip + _RadarPulseCompact
-  // (animasi visual murni) + 2 baris status. Dulu ini overlay di atas
-  // GoogleMap (lihat _buildSearchingWithMap di form_order_screen.dart) —
-  // di sini dirender langsung sebagai konten sheet, peta ada di
-  // belakangnya (OrderFlowMap milik host, bukan bagian widget ini).
-  // Bug fix (2 layer only): dulu pakai _RadarPulse (lingkaran 120x120
-  // mengembang) yang terkesan overlay terpisah di atas peta walau secara
-  // struktur sudah di dalam Column sheet. Sempat diganti
-  // CircularProgressIndicator kecil polos. Atas permintaan user, animasi
-  // radar dikembalikan tapi didesain ulang jadi _RadarPulseCompact
-  // (64x64, di bawah) supaya menyatu sebagai konten sheet — bukan
-  // diulang mentah-mentah ukuran 120x120 yang jadi masalah sebelumnya.
+  // Konten radar TANPA peta — cuma countdown chip + spinner + 2 baris
+  // status. Animasi pulse "radar" (lingkaran mengembang) SENGAJA TIDAK di
+  // sini — sempat dicoba 2 versi (120x120 lalu 64x64 compact), tapi user
+  // tegaskan radar mestinya nempel ke peta seperti Gojek/inDrive, bukan
+  // jadi elemen di dalam bottom sheet. Animasinya sekarang di
+  // `_RadarPulseOverlay` (order_flow_screen.dart), overlay di atas
+  // GoogleMap milik host, muncul selama step searching/offers.
   Widget _buildSearchingOverlay() {
     final hasTimeout = _order.timeoutAt != null;
     return Padding(
@@ -550,8 +559,15 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
         children: [
           if (hasTimeout) _buildCountdownChip(),
           if (hasTimeout) const SizedBox(height: 18),
-          const _RadarPulseCompact(),
-          const SizedBox(height: 10),
+          const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.4,
+              color: AppColors.navy,
+            ),
+          ),
+          const SizedBox(height: 14),
           Text(
             'Menyebar ke mitra terdekat…',
             textAlign: TextAlign.center,
@@ -1157,98 +1173,8 @@ class _OfferLocationRow extends StatelessWidget {
   }
 }
 
-// _RadarPulse (dulu di sini, disalin dari form_order_screen.dart) SEMPAT
-// DIHAPUS — bug fix "2 layer only": lingkaran radar 120x120 terkesan
-// overlay terpisah di atas peta walau secara struktur sudah di dalam
-// Column sheet. Animasi zoom-out radar tetap jadi tanggung jawab peta
-// (host, OrderFlowMap) — bukan widget ini.
-//
-// Atas permintaan user, animasi radar dikembalikan sebagai
-// _RadarPulseCompact — versi diperkecil (64x64, 2 ring bukan 3) supaya
-// menyatu sebagai konten sheet, bukan elemen besar yang melayang
-// terpisah seperti versi asli 120x120. Dipakai di _buildSearchingOverlay().
-class _RadarPulseCompact extends StatefulWidget {
-  const _RadarPulseCompact();
-  @override
-  State<_RadarPulseCompact> createState() => _RadarPulseCompactState();
-}
-
-class _RadarPulseCompactState extends State<_RadarPulseCompact>
-    with TickerProviderStateMixin {
-  late final List<AnimationController> _ctrls;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrls = List.generate(
-      2,
-      (_) => AnimationController(
-        vsync: this,
-        duration: const Duration(seconds: 2),
-      ),
-    );
-    for (var i = 0; i < _ctrls.length; i++) {
-      Future.delayed(Duration(milliseconds: i * 700), () {
-        if (mounted) _ctrls[i].repeat();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final c in _ctrls) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          ..._ctrls.map(
-            (c) => AnimatedBuilder(
-              animation: c,
-              builder: (ctx, child) => Opacity(
-                opacity: (1 - c.value) * 0.4,
-                child: Transform.scale(
-                  scale: 0.6 + c.value * 0.9,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.navy, width: 2),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [AppColors.navy, AppColors.navyDark],
-              ),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.navy.withValues(alpha: 0.35),
-                  blurRadius: 12,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: const Icon(Icons.radar, color: AppColors.gold, size: 18),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// _RadarPulseCompact (animasi pulse di dalam sheet) DIHAPUS — atas
+// klarifikasi user, radar mestinya nempel ke peta seperti Gojek/inDrive,
+// bukan jadi elemen di dalam bottom sheet. Animasinya sekarang
+// `_RadarPulseOverlay` di order_flow_screen.dart, overlay di atas GoogleMap
+// milik host.

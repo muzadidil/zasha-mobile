@@ -99,6 +99,15 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   // supaya form tidak sempat muncul lalu tiba-tiba berganti step.
   bool _checkingActive = true;
 
+  // Reset sheet ke initialChildSize tiap kali step berganti — tanpa ini,
+  // sheet tetap di posisi drag terakhir user (mis. di-geser ke minChildSize
+  // 0.15 saat lihat radar/offers), sehingga konten step baru (mis. "Mitra
+  // ditemukan!" setelah accept offer) render tapi nyaris tidak terlihat,
+  // kepotong di tepi sheet — gejalanya mirip "blank" walau sebenarnya ada
+  // isinya.
+  final _sheetController = DraggableScrollableController();
+  OrderFlowStep? _lastSheetStep;
+
   @override
   void initState() {
     super.initState();
@@ -170,6 +179,7 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     // widget (initState/dispose sendiri) — tidak ada yang perlu
     // di-dispose di level host untuk itu.
     _zoomOutTimer?.cancel();
+    _sheetController.dispose();
     super.dispose();
   }
 
@@ -340,6 +350,21 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     // sama dengan panggilan build() sebelumnya (guard _zoomTimerStep).
     _syncZoomTimerForStep(step);
 
+    // Step berganti → jadwalkan reset sheet ke initialChildSize (0.50) post-
+    // frame. Post-frame supaya animateTo dipanggil setelah sheet dengan
+    // konten step BARU selesai ke-layout (controller butuh sheet ter-attach).
+    if (_lastSheetStep != step) {
+      _lastSheetStep = step;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_sheetController.isAttached) return;
+        _sheetController.animateTo(
+          0.50,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      });
+    }
+
     // Bug fix: order.lokasiLat/Lng cuma ada SETELAH order dibuat (step
     // searching dst.). Selama step form, pakai GPS asli yang di-feed dari
     // OrderFormContent (_gpsLat/_gpsLng) — fallback Gresik cuma dipakai
@@ -353,6 +378,15 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
         children: [
           Positioned.fill(
             child: OrderFlowMap(
+              // Key per mode: paksa Flutter buang platform view lama & buat
+              // baru saat radar→tracking dkk, bukan update in-place lewat
+              // didUpdateWidget. Mitigasi bug dikenal google_maps_flutter di
+              // Android: ganti myLocationEnabled/gesturesEnabled/mode
+              // bersamaan pada AndroidView yang sama bisa bikin platform
+              // view itu menggambar ulang MENUTUPI widget Flutter lain
+              // (termasuk bottom sheet) — gejala "sheet blank putih" setelah
+              // bidding accepted (step searching/offers → matched).
+              key: ValueKey(_mapModeFromStep(step)),
               mode: _mapModeFromStep(step),
               centerLat: centerLat,
               centerLng: centerLng,
@@ -379,6 +413,21 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
             builder: (context, scrollController) =>
                 _buildSheetContent(step, order, scrollController),
           ),
+          // Radar pulse — DI ATAS PETA (bukan konten sheet). Sempat dipindah
+          // ke dalam sheet (_RadarPulseCompact di order_bidding_content.dart)
+          // lalu direvisi lagi atas permintaan user: radar mestinya nempel
+          // ke peta seperti Gojek/inDrive, bukan jadi elemen dalam bottom
+          // sheet. Diposisikan di tengah area peta yang TIDAK ketutup sheet
+          // (top 50% layar — sinkron dengan mapBottomPad OrderFlowMap di
+          // atas, supaya pulse kira-kira senter dengan marker pelanggan).
+          // IgnorePointer supaya tidak menutup tap ke FAB/back button.
+          if (step == OrderFlowStep.searching || step == OrderFlowStep.offers)
+            IgnorePointer(
+              child: Positioned.fill(
+                bottom: MediaQuery.of(context).size.height * 0.50,
+                child: const Center(child: _RadarPulseOverlay()),
+              ),
+            ),
           if (step != OrderFlowStep.form) _buildBackButton(context, step),
           // Bug 2 — tombol My Location. Positioned langsung di Stack host
           // (bukan konten sheet), di atas peta, sejajar bagian atas sheet
@@ -641,5 +690,95 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
       }
     }
     if (mounted) _resetFlow();
+  }
+}
+
+// ── Radar pulse — overlay DI ATAS PETA (step searching/offers) ────────────
+// Desain 3-ring mengembang, disalin dari _RadarPulse asli
+// (form_order_screen.dart, layar lama) — file itu TIDAK disentuh, versi ini
+// instance baru khusus host OrderFlowScreen supaya independen dari kode lama.
+class _RadarPulseOverlay extends StatefulWidget {
+  const _RadarPulseOverlay();
+  @override
+  State<_RadarPulseOverlay> createState() => _RadarPulseOverlayState();
+}
+
+class _RadarPulseOverlayState extends State<_RadarPulseOverlay>
+    with TickerProviderStateMixin {
+  late final List<AnimationController> _ctrls;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrls = List.generate(
+      3,
+      (_) => AnimationController(
+        vsync: this,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    for (var i = 0; i < _ctrls.length; i++) {
+      Future.delayed(Duration(milliseconds: i * 600), () {
+        if (mounted) _ctrls[i].repeat();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 120,
+      height: 120,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ..._ctrls.map(
+            (c) => AnimatedBuilder(
+              animation: c,
+              builder: (ctx, child) => Opacity(
+                opacity: (1 - c.value) * 0.45,
+                child: Transform.scale(
+                  scale: 0.5 + c.value * 1.4,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.navy, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [AppColors.navy, AppColors.navyDark],
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.navy.withValues(alpha: 0.35),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.radar, color: AppColors.gold, size: 24),
+          ),
+        ],
+      ),
+    );
   }
 }
