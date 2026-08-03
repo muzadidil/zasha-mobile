@@ -243,7 +243,7 @@ class _JastipTokoRow extends ConsumerWidget {
       data: (tokos) {
         if (tokos.isEmpty) return const SizedBox.shrink();
         return SizedBox(
-          height: 90,
+          height: 96,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             scrollDirection: Axis.horizontal,

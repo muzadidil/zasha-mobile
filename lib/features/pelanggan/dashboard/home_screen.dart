@@ -1118,14 +1118,19 @@ class _CategoryGrid extends ConsumerWidget {
                 onRetry: null,
               );
             }
-            final items = list.take(8).toList(growable: false);
+            // 4 kolom x 4 baris = 16 kategori, dibulatkan ke kelipatan 4
+            // supaya baris terakhir grid selalu penuh — tidak bolong.
+            const crossAxisCount = 4;
+            const maxRows = 4;
+            final itemCount = (maxRows * crossAxisCount).clamp(0, list.length);
+            final items = list.take(itemCount).toList(growable: false);
             return GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 4,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.75,
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 6,
+              childAspectRatio: 1.15,
               children: [
                 for (int i = 0; i < items.length; i++)
                   _CategoryTile(category: items[i], indexEven: i.isEven),
@@ -1239,41 +1244,40 @@ class _CategoryTile extends StatelessWidget {
         [?statsLine, ?hargaLine].join('\n');
 
     final card = Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
       child: InkWell(
         onTap: () => context.push('/form?kategori=${category.slug}'),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tint.withValues(alpha: 0.18)),
-            color: tint.withValues(alpha: 0.04),
-          ),
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Ukuran dinaikkan dari 28 → 40 — gambar upload admin (Filament,
-              // auto-WebP 128x128) sekarang jadi elemen utama card, bukan
-              // ikon kecil berdesak-desakan dengan 3 baris teks di bawahnya.
-              KategoriIconWidget(kategori: category, size: 40, color: AppColors.navy),
-              const SizedBox(height: 6),
-              Text(
-                category.nama,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.slate800,
-                  height: 1.2,
-                ),
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Ikon sekarang berupa kotak solid (rounded square), seperti
+            // referensi Before/After — bukan lagi lingkaran/kartu putih
+            // dengan border tipis.
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: tint.withValues(alpha: 0.12),
               ),
-            ],
-          ),
+              alignment: Alignment.center,
+              child: KategoriIconWidget(kategori: category, size: 30, color: tint),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              category.nama,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.slate800,
+                height: 1.2,
+              ),
+            ),
+          ],
         ),
       ),
     );

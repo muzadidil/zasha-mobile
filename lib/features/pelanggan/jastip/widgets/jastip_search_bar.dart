@@ -91,15 +91,18 @@ class JastipSearchBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          // Tombol menu (☰) gold — toggle sort harga (Termurah/Termahal).
+          // Tombol filter — buka bottom sheet pilihan urutan harga
+          // (Termurah/Termahal). Dulu ikon menu (☰) yang cuma toggle diam2
+          // tanpa feedback visual jelas kalau tersentuh; sekarang eksplisit
+          // ikon filter + sheet supaya jelas fungsinya & ada label pilihan.
           Material(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
-              onTap: onToggleSort,
+              onTap: () => _showFilterSheet(context),
               borderRadius: BorderRadius.circular(14),
               child: Tooltip(
-                message: 'Urutkan: ${sort.label}',
+                message: 'Filter: ${sort.label}',
                 child: Container(
                   width: 46,
                   height: 46,
@@ -114,7 +117,7 @@ class JastipSearchBar extends StatelessWidget {
                     ],
                   ),
                   child: const Icon(
-                    Icons.menu_rounded,
+                    Icons.tune_rounded,
                     color: AppColors.gold,
                     size: 22,
                   ),
@@ -124,6 +127,56 @@ class JastipSearchBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  void _showFilterSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Urutkan Harga',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final opt in JastipSortHarga.values)
+                  RadioListTile<JastipSortHarga>(
+                    value: opt,
+                    groupValue: sort,
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: AppColors.navy,
+                    title: Text(
+                      opt.label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.slate800,
+                      ),
+                    ),
+                    onChanged: (_) {
+                      Navigator.of(sheetContext).pop();
+                      if (opt != sort) onToggleSort();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
