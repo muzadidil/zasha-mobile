@@ -378,15 +378,18 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
         children: [
           Positioned.fill(
             child: OrderFlowMap(
-              // Key per mode: paksa Flutter buang platform view lama & buat
-              // baru saat radar→tracking dkk, bukan update in-place lewat
-              // didUpdateWidget. Mitigasi bug dikenal google_maps_flutter di
-              // Android: ganti myLocationEnabled/gesturesEnabled/mode
-              // bersamaan pada AndroidView yang sama bisa bikin platform
-              // view itu menggambar ulang MENUTUPI widget Flutter lain
-              // (termasuk bottom sheet) — gejala "sheet blank putih" setelah
-              // bidding accepted (step searching/offers → matched).
-              key: ValueKey(_mapModeFromStep(step)),
+              // TIDAK pakai key per mode di sini lagi — versi sebelumnya
+              // sengaja paksa Flutter buang & buat ulang platform view Google
+              // Maps setiap ganti mode (radar→tracking dkk) untuk menghindari
+              // race saat properti (myLocationEnabled/gesturesEnabled/mode)
+              // berubah bersamaan. Ternyata destroy+recreate itu SENDIRI yang
+              // memicu bug: platform view baru sempat menggambar ulang
+              // MENUTUPI widget Flutter lain (termasuk bottom sheet) selagi
+              // surface belum ter-attach — gejala "sheet blank" persis
+              // setelah bidding accepted (step searching/offers → matched).
+              // OrderFlowMap sudah reaktif penuh lewat didUpdateWidget/build
+              // (lihat widgets/order_flow_map.dart) jadi tidak butuh
+              // recreate — cukup update in-place, platform view tetap sama.
               mode: _mapModeFromStep(step),
               centerLat: centerLat,
               centerLng: centerLng,
