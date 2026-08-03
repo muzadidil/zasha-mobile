@@ -128,25 +128,13 @@ class _CategoryPickerScreenState extends ConsumerState<CategoryPickerScreen> {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.only(left: 6, top: 6, bottom: 10),
-                      child: Text(
-                        'POPULER',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.slate600,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    ),
                     GridView.count(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 0.92,
+                      crossAxisCount: 4,
+                      mainAxisSpacing: 4,
+                      crossAxisSpacing: 6,
+                      childAspectRatio: 1.15,
                       children: [
                         for (int i = 0; i < list.length; i++)
                           _CategoryTile(
@@ -226,38 +214,41 @@ class _CategoryTile extends StatelessWidget {
     final tooltipMessage =
         [?statsLine, ?hargaLine].join('\n');
 
+    // Gaya sama persis _CategoryTile di home_screen.dart — ikon kotak solid
+    // rounded (bukan card putih + border tipis) supaya konsisten dengan
+    // beranda; layar ini cuma versi lengkap (semua kategori + search).
     final card = Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tint.withValues(alpha: 0.18)),
-            color: tint.withValues(alpha: 0.04),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              KategoriIconWidget(kategori: category, size: 42, color: AppColors.navy),
-              const SizedBox(height: 8),
-              Text(
-                category.nama,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.slate800,
-                  height: 1.2,
-                ),
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: tint.withValues(alpha: 0.12),
               ),
-            ],
-          ),
+              alignment: Alignment.center,
+              child: KategoriIconWidget(kategori: category, size: 56, color: tint),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              category.nama,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.slate800,
+                height: 1.2,
+              ),
+            ),
+          ],
         ),
       ),
     );
