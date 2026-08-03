@@ -1262,7 +1262,10 @@ class _CategoryTile extends StatelessWidget {
                 color: tint.withValues(alpha: 0.12),
               ),
               alignment: Alignment.center,
-              child: KategoriIconWidget(kategori: category, size: 30, color: tint),
+              // Gambar upload admin (Filament) mengisi penuh kotak (56) —
+              // fallback ikon Material bawaan (size lebih kecil) diatur
+              // internal di KategoriIconWidget.
+              child: KategoriIconWidget(kategori: category, size: 56, color: tint),
             ),
             const SizedBox(height: 6),
             Text(

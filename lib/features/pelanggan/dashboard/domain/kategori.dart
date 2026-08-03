@@ -208,18 +208,25 @@ class KategoriIconWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = kategori.iconImageUrl;
+    // Ikon Material fallback dipakai ~72% dari `size` (bukan full) —
+    // glyph Material biasanya sudah punya bounding box penuh persegi,
+    // jadi kalau dipaksa 100% jadi mepet ke tepi kotak.
     if (url == null) {
-      return Icon(kategori.icon, size: size, color: color);
+      return Icon(kategori.icon, size: size * 0.72, color: color);
     }
+    // BoxFit.contain (bukan cover) — admin upload campuran PNG solid dan
+    // PNG transparan dengan rasio tidak selalu 1:1. Contain menjamin
+    // gambar selalu utuh terlihat (tidak pernah kepotong), walau rasio
+    // non-persegi bisa menyisakan sedikit ruang kosong di kotak.
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size),
+      borderRadius: BorderRadius.circular(size * 0.28),
       child: Image.network(
         url,
         width: size,
         height: size,
         fit: BoxFit.contain,
         errorBuilder: (context, error, stackTrace) =>
-            Icon(kategori.icon, size: size, color: color),
+            Icon(kategori.icon, size: size * 0.55, color: color),
       ),
     );
   }
