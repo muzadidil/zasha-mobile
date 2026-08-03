@@ -9,8 +9,6 @@ import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
-import '../../../shared/constants/dark_map_style.dart';
-import '../../../shared/constants/neon_route_style.dart';
 import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import 'data/bidding_repository.dart';
@@ -916,14 +914,17 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
 
     final route = _routePoints;
     final polylines = <gmaps.Polyline>{
-      // Garis rute OSRM. Kalau ada → polyline neon cyan ngikutin jalan.
+      // Garis rute OSRM. Kalau ada → polyline navy ngikutin jalan.
       if (route != null && route.length >= 2)
-        ...buildNeonPolyline(
-          id: 'rute',
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute'),
           points: [
             for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
           ],
-          baseWidth: 5,
+          width: 5,
+          color: AppColors.navy,
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
         )
       // Kalau OSRM gagal/null tapi mitra ada → fallback garis lurus
       // putus-putus (low opacity) biar ada hint arah.
@@ -932,7 +933,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [mitraPoint, pelangganPoint],
           width: 3,
-          color: neonRouteColor.withValues(alpha: 0.6),
+          color: AppColors.navy.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         ),
     };
@@ -942,7 +943,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
         target: pelangganPoint,
         zoom: 15,
       ),
-      style: darkMapStyle,
       onMapCreated: (c) {
         _trackingGmapCtrl = c;
         // Posisi mitra bisa udah ada sebelum map siap (buka ulang dari

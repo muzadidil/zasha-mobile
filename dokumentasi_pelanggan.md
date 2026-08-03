@@ -128,3 +128,152 @@ memutar."). Alasannya: kurir bebas memilih urutan antar sesuai kondisi jalan,
 jadi nomor antrean apa pun yang dijanjikan di sini pasti sering meleset dan
 justru memperburuk kepercayaan pelanggan — lebih baik jujur soal jumlah
 daripada berjanji urutan yang tidak bisa dijamin.
+
+---
+
+## SELESAI: Peta pelanggan — dark style dicoba lalu DI-REVERT (kontras buruk)
+
+**Status:** Selesai (revert ke Google Maps normal). Kalau nanti ada yang
+lihat `zasha-mitra` pakai peta gelap tapi `zasha-mobile` tidak, itu BUKAN
+inkonsistensi yang perlu "diperbaiki" — ini keputusan sadar, lihat alasan
+di bawah.
+
+**Sumber:** Awalnya diminta dark map style ala Gojek/inDrive/Grab untuk
+KEDUA app (pelanggan + mitra), sekalian rute polyline neon cyan dan marker
+tujuan custom. Setelah dicoba jalan di app pelanggan, user menilai
+kontrasnya "buruk sekali, terlihat tidak jelas" — lalu minta khusus sisi
+pelanggan dikembalikan ke tampilan Google Maps biasa (terang), SEMENTARA
+sisi mitra tetap gelap (alasan: mitra yang paling sering pakai peta untuk
+tracking order berjam-jam, jadi worth diinvestasikan; pelanggan cuma lihat
+peta sesaat).
+
+**Perubahan (`zasha-mobile`):**
+- `style: darkMapStyle` dihapus dari semua `GoogleMap` widget: `matched_screen.dart`,
+  `order_matched_content.dart` (jalur aktif `OrderFlowScreen`), `order_flow_map.dart`,
+  `jastip_order_screen.dart`, `form_order_screen.dart` (2 lokasi, kode lama/tidak
+  dipakai tapi tetap dibersihkan), `google_pickup_map_picker_screen.dart`.
+- Polyline rute dikembalikan dari 3-layer neon cyan (`buildNeonPolyline`) ke
+  1 layer solid `AppColors.navy` (garis rute) / `AppColors.navy` alpha 0.45
+  dash (fallback garis lurus) — sama seperti sebelum eksperimen dark map.
+- `lib/shared/constants/dark_map_style.dart` dan `neon_route_style.dart`
+  **dihapus total** dari `zasha-mobile` (tidak dipakai lagi di app ini).
+  Versi mitra (`zasha-mitra/lib/shared/constants/`) TIDAK disentuh, tetap
+  ada dan tetap dipakai.
+
+**Yang TETAP dipertahankan (tidak ikut revert):**
+- Marker tujuan custom "Zasha glow" (`zasha_marker_icon.dart` —
+  `buildZashaDestinationMarker`: lingkaran navy + huruf "Z" emas + ring
+  putih + efek glow bersinar, generate murni via `dart:ui` Canvas, tanpa
+  aset gambar). Ini independen dari isu kontras dark map — tetap dipakai
+  di kedua app untuk marker "lokasi pelanggan/tujuan", menggantikan pin
+  merah default Google Maps.
+
+**Catatan untuk sesi berikutnya:** kalau ada permintaan lain soal tampilan
+peta pelanggan, JANGAN otomatis samakan dengan mitra — dua app ini sengaja
+divergen sekarang.
+
+---
+
+## SELESAI: Radar pencarian mitra — sempat pindah ke sheet, balik ke overlay peta
+
+**Status:** Selesai.
+
+**Sumber:** Bagian dari refactor bottom-sheet order flow (`OrderFlowScreen`,
+`order_bidding_content.dart`) yang menggantikan `form_order_screen.dart`
+lama (`_BiddingScreen`/`_RadarPulse`) sebagai jalur produksi aktif
+(`app_router.dart` route `/form`). Animasi pulse radar asli (3 ring
+mengembang, 120x120) sempat HILANG total saat refactor sheet ("bug fix 2
+layer only" — dianggap radar 120x120 terkesan melayang terpisah dari
+sheet), diganti `CircularProgressIndicator` polos. User minta radar
+dikembalikan; iterasi pertama ditaruh DI DALAM sheet sebagai
+`_RadarPulseCompact` (64x64, 2 ring) — tapi ini salah paham, user
+maksudnya radar mestinya nempel ke PETA seperti Gojek/inDrive, bukan jadi
+elemen di bottom sheet.
+
+**Perubahan final:**
+- `order_bidding_content.dart`: `_RadarPulseCompact` (dan pemakaiannya di
+  `_buildSearchingOverlay()`) **dihapus**, dikembalikan ke
+  `CircularProgressIndicator` kecil polos + teks status — sheet tidak lagi
+  punya animasi radar sama sekali.
+- `order_flow_screen.dart`: widget baru `_RadarPulseOverlay` (3 ring
+  mengembang, 120x120, style sama persis dengan `_RadarPulse` asli di
+  `form_order_screen.dart` — instance independen, file lama TIDAK
+  disentuh) dipasang sebagai `Positioned.fill` + `IgnorePointer` di dalam
+  `Stack` host, `Center` di area peta yang TIDAK ketutup sheet (top 50%
+  layar, sinkron dengan `mapBottomPad` yang sudah ada). Tampil hanya saat
+  `step == OrderFlowStep.searching || OrderFlowStep.offers`.
+
+**Bug lain yang ketemu & diperbaiki di file yang sama (`order_flow_screen.dart`):**
+peta step form TIDAK auto-center ke lokasi GPS asli pelanggan — kamera
+tetap diam di titik fallback (Jember, `-8.1845, 113.6681`) walau
+`OrderFormContent` sudah berhasil resolve GPS asli lewat
+`onLocationUpdated`. Penyebab: `GoogleMap.initialCameraPosition` cuma
+dibaca SEKALI saat peta pertama kali dibuat, tidak pernah dipakai ulang
+saat widget rebuild — kalau map sudah lebih dulu render (race condition,
+timing beda-beda tiap device) sebelum GPS selesai resolve, kamera tidak
+pernah pindah walau marker sudah lompat ke posisi benar. Fix: callback
+`onLocationUpdated` sekarang juga panggil
+`_mapController?.animateCamera(CameraUpdate.newLatLng(...))` eksplisit,
+sama seperti pola `_goToMyLocation()` yang sudah ada.
+
+---
+
+## SELESAI: Kartu kategori dashboard — gambar admin diperbesar, statistik ke tahan-lama
+
+**Status:** Selesai.
+
+**Sumber:** User menilai tampilan kartu kategori (dashboard beranda +
+`category_picker_screen.dart`) "jelek sekali" dibanding Gojek/inDrive.
+Investigasi menemukan infrastrukturnya SUDAH lengkap dari sesi sebelumnya
+(backend: `Kategori::registerMediaConversions` — upload admin via Filament
+auto-dikonversi WebP 128x128; frontend: `Kategori.iconImageUrl` +
+`KategoriIconWidget` yang fallback ke Material icon kalau belum diupload)
+— makanya masalahnya bukan soal fitur belum ada, tapi PRESENTASI: gambar
+cuma 28-30px (kecil, kalah sama 3 baris teks statistik di bawahnya:
+nama + "N mitra · M order" + "Mulai RpX").
+
+**Perubahan (`home_screen.dart` `_CategoryTile` &
+`category_picker_screen.dart` `_CategoryTile`, keduanya identik polanya):**
+- Ukuran `KategoriIconWidget` dinaikkan (28→40 di dashboard, 30→42 di
+  picker) — gambar jadi elemen utama kartu.
+- 2 baris statistik ("N mitra · M order", "Mulai RpX") **dihapus dari
+  tampilan default** — default sekarang cuma gambar + nama kategori,
+  persis pola Gojek/inDrive.
+- Statistik dipindah ke `Tooltip` (bukan `GestureDetector` manual) —
+  `Tooltip` default `triggerMode` di perangkat sentuh Flutter memang
+  `longPress`, jadi otomatis muncul saat kartu **ditahan lama** tanpa kode
+  gesture tambahan. Pesan tooltip cuma dirender kalau ada data (mitra/order
+  &gt; 0 ATAU harga minimum &gt; 0) — kartu kategori baru tanpa data tidak
+  dapat tooltip kosong.
+
+**Yang TIDAK berubah:** sumber data (`Kategori.mitraCount`, `.orderCount`,
+`.hargaMinimum`, `.iconImageUrl`), upload & kompresi gambar di backend
+Filament — semua logic ini sudah ada sebelumnya, sesi ini murni ubah
+presentasi.
+
+---
+
+## SELESAI: Konsen TOS di layar login — footer dasar layar + pemisah baris
+
+**Status:** Selesai. Perubahan identik juga diterapkan di `zasha-mitra`
+(lihat `zasha-mitra/dokumentasi_mitra.md`) — dicatat di kedua dokumentasi
+karena app beda tapi keputusan & implementasinya sama persis.
+
+**Sumber:** Teks "Dengan masuk, kamu menyetujui Syarat & Ketentuan dan
+Kebijakan Privasi" isinya sudah benar, tapi penempatannya berantakan —
+jadi item terakhir DI DALAM area scroll (`ListView`/`Column`), menggantung
+tepat di bawah baris "Daftar" dengan ruang kosong menganga di bawahnya
+(konten login lebih pendek dari tinggi layar). Selain itu semua span teks
+mengalir jadi satu paragraf tanpa pemisah, jadi nama link kepotong di
+tengah lebar layar ("Syarat &" / "Ketentuan").
+
+**Perubahan (`login_screen.dart`, widget `_TosConsentText`):**
+- Dipindah dari item terakhir `ListView`/`Column` ke slot
+  `Scaffold.bottomNavigationBar` (footer permanen yang selalu nempel di
+  dasar layar, dibungkus `SafeArea(top: false)`) — pola umum app
+  profesional, bukan ikut-ikutan discroll bersama konten.
+- Ditambah `\n` eksplisit setelah "menyetujui" — hasilnya terkunci 2 baris
+  rapi ("Dengan masuk, kamu menyetujui" / "Syarat & Ketentuan dan
+  Kebijakan Privasi") alih-alih ikut lebar layar yang bisa memotong nama
+  link.
+- Teks & link (`/legal/tos`, `/legal/privacy`) tidak diubah sama sekali.

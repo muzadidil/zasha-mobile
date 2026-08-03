@@ -11,7 +11,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 
-import '../../../../shared/constants/dark_map_style.dart';
 import '../../../../shared/constants/zasha_marker_icon.dart';
 
 enum OrderFlowMapMode { radar, tracking, static }
@@ -173,7 +172,6 @@ class _OrderFlowMapState extends State<OrderFlowMap>
         target: center,
         zoom: widget.mode == OrderFlowMapMode.radar ? widget.radarZoom : 15,
       ),
-      style: darkMapStyle,
       onMapCreated: widget.onMapCreated,
       padding: EdgeInsets.only(bottom: widget.mapBottomPad),
       markers: markers,

@@ -213,7 +213,20 @@ class _CategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = tintNavy ? AppColors.navy : AppColors.gold;
-    return Material(
+
+    // Sama seperti _CategoryTile di home_screen.dart: statistik dipindah
+    // ke Tooltip (tahan lama), card default cuma gambar + nama — bukan
+    // 3 baris teks berdesak-desakan seperti sebelumnya.
+    final statsLine = (category.mitraCount > 0 || category.orderCount > 0)
+        ? '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order'
+        : null;
+    final hargaLine = category.hargaMinimum > 0
+        ? 'Mulai ${_formatRp(category.hargaMinimum)}'
+        : null;
+    final tooltipMessage =
+        [?statsLine, ?hargaLine].join('\n');
+
+    final card = Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
@@ -229,8 +242,8 @@ class _CategoryTile extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              KategoriIconWidget(kategori: category, size: 30, color: AppColors.navy),
-              const SizedBox(height: 6),
+              KategoriIconWidget(kategori: category, size: 42, color: AppColors.navy),
+              const SizedBox(height: 8),
               Text(
                 category.nama,
                 maxLines: 1,
@@ -243,43 +256,14 @@ class _CategoryTile extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
-              // Counter mitra+order — selaras dgn _CategoryTile beranda.
-              // Hide kalau dua-duanya 0 (kategori baru tanpa data).
-              if (category.mitraCount > 0 || category.orderCount > 0) ...[
-                const SizedBox(height: 2),
-                Text(
-                  '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.slate800.withValues(alpha: 0.45),
-                    height: 1.2,
-                  ),
-                ),
-              ],
-              // Harga minimum — hide kalau 0/null (sama pattern dgn beranda).
-              if (category.hargaMinimum > 0) ...[
-                const SizedBox(height: 2),
-                Text(
-                  'Mulai ${_formatRp(category.hargaMinimum)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.slate600,
-                    height: 1.2,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
       ),
     );
+
+    if (tooltipMessage.isEmpty) return card;
+    return Tooltip(message: tooltipMessage, child: card);
   }
 }
 

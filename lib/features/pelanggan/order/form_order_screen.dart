@@ -17,7 +17,6 @@ import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
-import '../../../shared/constants/dark_map_style.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/categories.dart';
 import '../dashboard/data/kategori_repository.dart';
@@ -587,7 +586,6 @@ class _FormOrderScreenState extends ConsumerState<FormOrderScreen> {
               target: gmaps.LatLng(_displayLat!, _displayLng!),
               zoom: 16,
             ),
-            style: darkMapStyle,
             onMapCreated: (c) => _gmapCtrl = c,
             padding: EdgeInsets.only(bottom: mapBottomPad),
             zoomControlsEnabled: false,
@@ -2275,7 +2273,6 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
             target: gmaps.LatLng(_order.lokasiLat, _order.lokasiLng),
             zoom: _radarStartZoom,
           ),
-          style: darkMapStyle,
           onMapCreated: (c) => _radarGmapCtrl = c,
           minMaxZoomPreference:
               const gmaps.MinMaxZoomPreference(_radarMinZoom, 19),

@@ -13,8 +13,6 @@ import '../../../core/api/endpoints.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
-import '../../../shared/constants/dark_map_style.dart';
-import '../../../shared/constants/neon_route_style.dart';
 import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
@@ -1411,19 +1409,22 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
     final route = _routePoints;
     final polylines = <gmaps.Polyline>{
       if (route != null && route.length >= 2)
-        ...buildNeonPolyline(
-          id: 'rute',
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute'),
           points: [
             for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
           ],
-          baseWidth: 5,
+          width: 5,
+          color: AppColors.navy,
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
         )
       else if (mitra != null)
         gmaps.Polyline(
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [mitra, pelanggan],
           width: 3,
-          color: neonRouteColor.withValues(alpha: 0.6),
+          color: AppColors.navy.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         )
       else if (toko != null)
@@ -1431,7 +1432,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [toko, pelanggan],
           width: 3,
-          color: neonRouteColor.withValues(alpha: 0.6),
+          color: AppColors.navy.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         ),
     };
@@ -1441,7 +1442,6 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
         target: toko ?? pelanggan,
         zoom: 14,
       ),
-      style: darkMapStyle,
       onMapCreated: (c) {
         _mapCtrl = c;
         _maybeFitBounds();

@@ -29,7 +29,6 @@ import '../../../../core/config/polling_config.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../core/realtime/pusher_service.dart';
-import '../../../../shared/constants/neon_route_style.dart';
 import '../../../../theme/colors.dart';
 import '../data/bidding_repository.dart';
 import '../data/route_repository.dart';
@@ -273,19 +272,22 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
 
     final polylines = <gmaps.Polyline>[
       if (route != null && route.length >= 2)
-        ...buildNeonPolyline(
-          id: 'rute',
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute'),
           points: [
             for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
           ],
-          baseWidth: 5,
+          width: 5,
+          color: AppColors.navy,
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
         )
       else if (mitraPoint != null)
         gmaps.Polyline(
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [mitraPoint, pelangganPoint],
           width: 3,
-          color: neonRouteColor.withValues(alpha: 0.6),
+          color: AppColors.navy.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         ),
     ];

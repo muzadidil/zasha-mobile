@@ -1222,7 +1222,23 @@ class _CategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = indexEven ? AppColors.navy : AppColors.gold;
-    return Material(
+
+    // Statistik (mitra/order/harga) TIDAK ditampilkan langsung di card —
+    // dulu 2 baris kecil di bawah nama bikin card penuh sesak/berantakan
+    // (beda dari Gojek/inDrive: card kategori mereka cuma gambar + label).
+    // Sekarang statistik dipindah ke Tooltip, muncul saat pelanggan tahan
+    // lama kartunya. Tooltip triggerMode default Flutter = longPress di
+    // perangkat sentuh, jadi tidak perlu GestureDetector manual.
+    final statsLine = (category.mitraCount > 0 || category.orderCount > 0)
+        ? '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order'
+        : null;
+    final hargaLine = category.hargaMinimum > 0
+        ? 'Mulai ${_formatRpHome(category.hargaMinimum)}'
+        : null;
+    final tooltipMessage =
+        [?statsLine, ?hargaLine].join('\n');
+
+    final card = Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
@@ -1239,8 +1255,11 @@ class _CategoryTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              KategoriIconWidget(kategori: category, size: 28, color: AppColors.navy),
-              const SizedBox(height: 4),
+              // Ukuran dinaikkan dari 28 → 40 — gambar upload admin (Filament,
+              // auto-WebP 128x128) sekarang jadi elemen utama card, bukan
+              // ikon kecil berdesak-desakan dengan 3 baris teks di bawahnya.
+              KategoriIconWidget(kategori: category, size: 40, color: AppColors.navy),
+              const SizedBox(height: 6),
               Text(
                 category.nama,
                 maxLines: 2,
@@ -1253,41 +1272,14 @@ class _CategoryTile extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
-              const SizedBox(height: 3),
-              Text(
-                '${_formatCompact(category.mitraCount)} mitra · ${_formatCompact(category.orderCount)} order',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.slate800.withValues(alpha: 0.45),
-                  height: 1.2,
-                ),
-              ),
-              // Harga minimum — hide kalau 0/null. Backend bisa belum
-              // set untuk kategori baru, jangan render "Mulai Rp0".
-              if (category.hargaMinimum > 0) ...[
-                const SizedBox(height: 2),
-                Text(
-                  'Mulai ${_formatRpHome(category.hargaMinimum)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.slate800.withValues(alpha: 0.55),
-                    height: 1.2,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
       ),
     );
+
+    if (tooltipMessage.isEmpty) return card;
+    return Tooltip(message: tooltipMessage, child: card);
   }
 }
 
