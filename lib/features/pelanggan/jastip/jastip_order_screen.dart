@@ -145,14 +145,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       case OrderStatusChangedEvent():
         _fetchStatus();
       case OrderSepakatEvent():
-        // Retry sekali setelah delay singkat — absorb race read-after-write
-        // (PIN bisa belum ter-persist saat event sampai). TIDAK ada loop
-        // polling lagi, tapi tetap penuhi janji teks _PinUnavailableNotice
-        // ("akan otomatis diperbarui") kalau fetch pertama dapat PIN null.
         _fetchStatus();
-        Future<void>.delayed(const Duration(seconds: 2), () {
-          if (mounted && _order?.pin == null) _fetchStatus();
-        });
       case OrderBerjalanEvent():
         _fetchStatus();
       default:
@@ -689,15 +682,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   // ── berjalan ──────────────────────────────────────────────────────────────
 
-  // PIN tetap WAJIB tampil di status berjalan — mitra baru minta PIN ke
-  // pelanggan saat serah barang DI status ini (sesuai flow jastip:
-  // sepakat → [Proses Belanja] → berjalan → [mitra minta PIN] → selesai).
-  // Backend OrderApiController::buildOrderPayload() sudah include field
-  // `pin` untuk status sepakat DAN berjalan — lihat perubahan terkait.
+  // TANPA PIN (dihapus 4 Agustus 2026, disamakan Gojek) — mitra konfirmasi
+  // "pesanan selesai" cukup dengan tap manual di app-nya sendiri, tidak ada
+  // kode yang perlu disebut pelanggan ke mitra lagi.
   List<Widget> _berjalanContent(BiddingOrder order) {
-    final pin = order.pin;
-    final hasPinData = pin != null && pin.isNotEmpty;
-
     return [
       _JastipTimeline(status: order.status),
       const SizedBox(height: 24),
@@ -739,7 +727,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         ),
         const SizedBox(height: 16),
       ],
-      if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
       const SizedBox(height: 16),
       _KontakMitraButtons(order: order),
       const SizedBox(height: 16),
@@ -758,9 +745,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── sepakat ───────────────────────────────────────────────────────────────
 
   List<Widget> _sepakatContent(BiddingOrder order) {
-    final pin = order.pin;
-    final hasPinData = pin != null && pin.isNotEmpty;
-
     return [
       _JastipTimeline(status: order.status),
       const SizedBox(height: 16),
@@ -802,7 +786,6 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         ),
         const SizedBox(height: 16),
       ],
-      if (hasPinData) _PinBanner(pin: pin) else const _PinUnavailableNotice(),
       const SizedBox(height: 16),
       _KontakMitraButtons(order: order),
       const SizedBox(height: 16),
@@ -1943,62 +1926,6 @@ class _RincianTotalRow extends StatelessWidget {
   }
 }
 
-// PIN banner — identik dengan MatchedScreen
-class _PinBanner extends StatelessWidget {
-  final String pin;
-  const _PinBanner({required this.pin});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF8E2),
-        border: Border.all(color: AppColors.gold),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.vpn_key, color: AppColors.navyDark, size: 22),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'PIN KONFIRMASI',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                    color: Color(0xFFA07700),
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Sebut ke mitra saat ketemu',
-                  style: TextStyle(
-                      fontSize: 11, color: Color(0xFF4B5680)),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            pin,
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-              color: AppColors.navyDark,
-              letterSpacing: 4,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Info "kurir membawa N pesanan sekaligus" — HANYA tampil kalau N > 1.
 ///
 /// Kurir boleh menerima beberapa pesanan dari toko yang SAMA lalu mengantar
@@ -2038,35 +1965,6 @@ class _MultiPesananNotice extends StatelessWidget {
                 color: AppColors.navyDark,
                 height: 1.4,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PinUnavailableNotice extends StatelessWidget {
-  const _PinUnavailableNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.slate100,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.info_outline_rounded,
-              color: AppColors.slate400, size: 18),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'PIN belum tersedia. Halaman akan otomatis diperbarui.',
-              style: TextStyle(fontSize: 12, color: AppColors.slate600),
             ),
           ),
         ],
