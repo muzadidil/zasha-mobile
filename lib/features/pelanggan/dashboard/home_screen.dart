@@ -1,7 +1,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:carousel_slider/carousel_slider.dart';
+// hide Banner — Material punya widget bawaan bernama sama (debug ribbon),
+// tidak dipakai di app ini; nama itu dipakai domain model banner carousel
+// beranda (lihat domain/banner.dart) supaya lebih deskriptif dari
+// "PromoSlide"/dll di seluruh call-site.
+import 'package:flutter/material.dart' hide Banner;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
@@ -11,11 +16,11 @@ import '../../../shared/widgets/bottom_nav.dart';
 import '../akun/profile_provider.dart';
 import '../akun/data/alamat_repository.dart';
 import '../notifikasi/data/notification_repository.dart';
-import '../jastip/domain/jastip_models.dart';
-import '../jastip/state/jastip_beranda_notifier.dart';
 import '../../../core/errors/api_exception.dart';
 import 'categories.dart';
+import 'data/banner_repository.dart';
 import 'data/kategori_repository.dart';
+import 'domain/banner.dart';
 import 'domain/kategori.dart';
 import 'data/home_stats_repository.dart';
 import 'domain/home_stats.dart';
@@ -37,26 +42,37 @@ class HomeScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const _HeroHeader(),
+                  // Banner Jastip Toko kembali di posisi PALING ATAS,
+                  // overlap ke header (card solid + shadow, dirancang utk
+                  // "melayang" nutup perbatasan navy/putih) — dikembalikan
+                  // ke sini persis seperti semula (keputusan Muzadidil 4
+                  // Agustus 2026, setelah percobaan taruh grid kategori di
+                  // posisi ini bikin batas warna kelihatan berantakan).
+                  // Grid kategori Jastip & Umum menyusul DI BAWAH banner,
+                  // area putih biasa — tidak ikut overlap.
                   Transform.translate(
                     offset: const Offset(0, -40),
                     child: const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: _PromoBanner(),
+                      child: _JastipBanner(),
                     ),
                   ),
-                  Transform.translate(
-                    offset: const Offset(0, -24),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        children: [
-                          _JastipBanner(),
-                          SizedBox(height: 24),
-                          _CategoryGrid(),
-                          SizedBox(height: 24),
-                          _FeaturedStrip(),
-                        ],
-                      ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      children: [
+                        SizedBox(height: 24),
+                        // Kategori Jastip/Ojek — tepat di bawah banner.
+                        _CategoryGrid(
+                          jastip: true,
+                          title: 'Jastip & Antar-Jemput',
+                        ),
+                        SizedBox(height: 24),
+                        // Kategori Umum — di bawah Jastip/Ojek.
+                        _CategoryGrid(),
+                        SizedBox(height: 24),
+                        _FeaturedStrip(),
+                      ],
                     ),
                   ),
                 ],
@@ -676,268 +692,6 @@ class _StatChip extends StatelessWidget {
   }
 }
 
-// ============================================================
-// PROMO BANNER — dipasang di slot bekas _PostCtaCard. Watch
-// `jastipPromoProvider` (fetch GET /v1/jastip/produk/promo, max 10 item).
-// Hidden total (SizedBox.shrink) saat error atau empty — biar gak ada
-// kotak kosong yg ngeganggu visual hero.
-// ============================================================
-
-class _PromoBanner extends ConsumerWidget {
-  const _PromoBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(jastipPromoProvider);
-    return async.when(
-      loading: () => const _PromoBannerSkeleton(),
-      // Sembunyikan total saat error / empty — jangan kotak kosong.
-      error: (_, _) => const SizedBox.shrink(),
-      data: (items) {
-        if (items.isEmpty) return const SizedBox.shrink();
-        return _PromoBannerContent(items: items);
-      },
-    );
-  }
-}
-
-class _PromoBannerContent extends StatelessWidget {
-  final List<JastipProduk> items;
-  const _PromoBannerContent({required this.items});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navy.withValues(alpha: 0.15),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: AppColors.gold,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Harga Miring 🔥',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.slate800,
-                    ),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => context.push('/jastip'),
-                  child: const Text(
-                    'Lihat semua',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 170,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(right: 14),
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => _PromoBannerCard(
-                produk: items[i],
-                onTap: () => context.push('/jastip/produk/${items[i].id}'),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PromoBannerCard extends StatelessWidget {
-  final JastipProduk produk;
-  final VoidCallback onTap;
-  const _PromoBannerCard({required this.produk, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    // Decode foto seukuran tampil (124 logical px × DPR), bukan full-res, biar
-    // memori + waktu decode kecil. Global byte-cap di main.dart nutup sisanya.
-    final cacheW = (124 * MediaQuery.devicePixelRatioOf(context)).round();
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          width: 140,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.slate200),
-          ),
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 124,
-                  height: 100,
-                  child: produk.foto != null && produk.foto!.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: produk.foto!,
-                          fit: BoxFit.cover,
-                          memCacheWidth: cacheW,
-                          placeholder: (_, _) =>
-                              Container(color: AppColors.slate100),
-                          errorWidget: (_, _, _) =>
-                              const _PromoImageFallback(),
-                        )
-                      : const _PromoImageFallback(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                produk.nama,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.slate800,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                _formatRpHome(produk.harga),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PromoImageFallback extends StatelessWidget {
-  const _PromoImageFallback();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.slate100,
-      alignment: Alignment.center,
-      child: const Icon(
-        Icons.image_outlined,
-        color: AppColors.slate400,
-        size: 28,
-      ),
-    );
-  }
-}
-
-class _PromoBannerSkeleton extends StatelessWidget {
-  const _PromoBannerSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navy.withValues(alpha: 0.15),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: AppColors.slate200,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  width: 100,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: AppColors.slate100,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 170,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(right: 14),
-              itemCount: 4,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (_, _) => Container(
-                width: 140,
-                decoration: BoxDecoration(
-                  color: AppColors.slate50,
-                  border: Border.all(color: AppColors.slate200),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 String _formatRpHome(int n) {
   final s = n.toString();
   final buf = StringBuffer();
@@ -965,14 +719,114 @@ String _formatCompact(int n) {
 }
 
 // ============================================================
-// JASTIP BANNER (entry ke katalog jastip)
+// JASTIP BANNER (carousel, entry ke katalog jastip)
 // ============================================================
 
-/// Banner di beranda — ganti dari "Welcome Bonus Rp 25.000" → tombol masuk
-/// katalog Jastip. Style sama (gold gradient + ikon navy) supaya footprint
-/// visual beranda tidak berubah; cuma copy + onTap yang berbeda.
-class _JastipBanner extends StatelessWidget {
+/// Banner carousel beranda — GET /v1/banners (BannerRepository), dikelola
+/// admin via Filament (BannerResource). Tiap slide = 1 gambar UTUH
+/// (ilustrasi + teks + badge sudah jadi satu file, didesain admin di luar
+/// app) — Flutter cuma menampilkan gambarnya, ganti desain = ganti gambar
+/// di Filament, tidak perlu rebuild app (keputusan Muzadidil 4 Agustus
+/// 2026, menggantikan _JastipBanner lama yang hardcode teks/warna).
+///
+/// Fallback ke _JastipBannerFallback (banner statis lama, gold gradient)
+/// kalau API gagal/list kosong (mis. admin belum sempat upload banner
+/// apa pun) — beranda tidak pernah kosong sama sekali.
+class _JastipBanner extends ConsumerStatefulWidget {
   const _JastipBanner();
+
+  @override
+  ConsumerState<_JastipBanner> createState() => _JastipBannerState();
+}
+
+class _JastipBannerState extends ConsumerState<_JastipBanner> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final async = ref.watch(bannersProvider);
+    final banners = async.valueOrNull ?? const [];
+    if (banners.isEmpty) return const _JastipBannerFallback();
+
+    return Column(
+      children: [
+        CarouselSlider.builder(
+          itemCount: banners.length,
+          itemBuilder: (_, i, _) {
+            final b = banners[i];
+            return _BannerSlide(
+              banner: b,
+              onTap: b.targetRoute == null
+                  ? null
+                  : () => context.push(b.targetRoute!),
+            );
+          },
+          options: CarouselOptions(
+            aspectRatio: 16 / 6,
+            viewportFraction: 1,
+            enableInfiniteScroll: banners.length > 1,
+            autoPlay: banners.length > 1,
+            autoPlayInterval: const Duration(seconds: 5),
+            onPageChanged: (i, _) => setState(() => _page = i),
+          ),
+        ),
+        if (banners.length > 1) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (int i = 0; i < banners.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: i == _page ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: i == _page
+                        ? AppColors.navy
+                        : AppColors.navy.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _BannerSlide extends StatelessWidget {
+  final Banner banner;
+  final VoidCallback? onTap;
+  const _BannerSlide({required this.banner, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      borderRadius: BorderRadius.circular(20),
+      color: AppColors.slate100,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: CachedNetworkImage(
+          imageUrl: banner.gambarUrl,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          placeholder: (_, _) => const SizedBox.expand(),
+          errorWidget: (_, _, _) => const SizedBox.expand(
+            child: Icon(Icons.image_outlined, color: AppColors.slate400),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fallback statis — sama persis desain _JastipBanner lama, dipakai kalau
+/// admin belum upload banner apa pun di Filament / GET /v1/banners gagal.
+class _JastipBannerFallback extends StatelessWidget {
+  const _JastipBannerFallback();
 
   @override
   Widget build(BuildContext context) {
@@ -1068,8 +922,21 @@ class _JastipBanner extends StatelessWidget {
 // KATEGORI GRID
 // ============================================================
 
+/// Grid kategori beranda — dipasang DUA KALI (keputusan Muzadidil 4 Agustus
+/// 2026, selaras dengan pemisahan golongan mitra Umum/Jastip di app mitra):
+///  - [jastip]=true: kategori 2-titik (Ojek/Travel/Charter/dst,
+///    `kategori.butuhAlamatPickup=true`) — diletakkan di ATAS, gantikan
+///    posisi section "Harga Miring" yang dihapus, di bawah banner Jastip
+///    Toko.
+///  - [jastip]=false (default): kategori 1-titik (Tukang Bangunan, Bersih
+///    Rumah, dst) — tetap di posisi lama "Mau bantuan apa?".
+/// Sumber data SAMA (`kategoriListProvider`), cuma difilter beda di sisi
+/// client — tidak perlu endpoint terpisah, backend sudah kirim
+/// `butuh_alamat_pickup` per kategori.
 class _CategoryGrid extends ConsumerWidget {
-  const _CategoryGrid();
+  final bool jastip;
+  final String title;
+  const _CategoryGrid({this.jastip = false, this.title = 'Mau bantuan apa?'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1082,9 +949,9 @@ class _CategoryGrid extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Mau bantuan apa?',
-                style: TextStyle(
+              Text(
+                title,
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                   color: AppColors.slate800,
@@ -1111,8 +978,16 @@ class _CategoryGrid extends ConsumerWidget {
             message: e is ApiException ? e.message : 'Gagal memuat kategori.',
             onRetry: () => ref.invalidate(kategoriListProvider),
           ),
-          data: (list) {
+          data: (all) {
+            final list = all
+                .where((k) => k.butuhAlamatPickup == jastip)
+                .toList(growable: false);
             if (list.isEmpty) {
+              // Section Jastip sengaja HIDE total (bukan tampil pesan
+              // kosong) kalau admin belum ada set kategori 2-titik apa pun
+              // — section Umum tetap tampil pesan error seperti sebelumnya
+              // (list kategori Umum kosong = data benar-benar bermasalah).
+              if (jastip) return const SizedBox.shrink();
               return const _CategoryGridError(
                 message: 'Belum ada kategori tersedia.',
                 onRetry: null,

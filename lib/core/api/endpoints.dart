@@ -57,6 +57,9 @@ class ApiEndpoints {
   // Flag remote (polling.enabled, dll) — fetch sekali saat app start.
   static const String appConfig = '/v1/app-config';
 
+  // Banner carousel beranda — dikelola admin via Filament (BannerResource).
+  static const String banners = '/v1/banners';
+
   // Notifikasi pelanggan (Layer 1 backend). Pagination 20/page.
   // ID = UUID String (default Laravel Notifications), bukan integer.
   static const String pelangganNotifications = '/v1/pelanggan/notifications';
