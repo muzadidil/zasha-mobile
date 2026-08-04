@@ -77,6 +77,21 @@ class BiddingRepository {
     String? alamatPickup,
     double? alamatPickupLat,
     double? alamatPickupLng,
+    // Mekanisme lokasi dua-titik BARU (`kategoris.tipe_lokasi` — ojek /
+    // jastip / kurir). MUTUALLY EXCLUSIVE dgn alamatPickup* di atas (field
+    // lama) — hanya salah satu grup yang terisi tergantung kategori.
+    // Titik jemput — selalu dikirim kalau tipe_lokasi kategori terisi.
+    String? jemputAlamat,
+    double? jemputLat,
+    double? jemputLng,
+    // Titik tujuan — hanya untuk tipe_lokasi == 'ojek'.
+    String? tujuanAlamatBaru,
+    double? tujuanLatBaru,
+    double? tujuanLngBaru,
+    // Titik antar — hanya untuk tipe_lokasi == 'jastip' / 'kurir'.
+    String? antarAlamat,
+    double? antarLat,
+    double? antarLng,
   }) async {
     try {
       final response = await _dio.post(
@@ -98,6 +113,19 @@ class BiddingRepository {
               ?((alamatPickup?.isNotEmpty ?? false) ? alamatPickup : null),
           'alamat_pickup_lat': ?alamatPickupLat,
           'alamat_pickup_lng': ?alamatPickupLng,
+          'jemput_alamat':
+              ?((jemputAlamat?.isNotEmpty ?? false) ? jemputAlamat : null),
+          'jemput_lat': ?jemputLat,
+          'jemput_lng': ?jemputLng,
+          'tujuan_alamat': ?((tujuanAlamatBaru?.isNotEmpty ?? false)
+              ? tujuanAlamatBaru
+              : null),
+          'tujuan_lat': ?tujuanLatBaru,
+          'tujuan_lng': ?tujuanLngBaru,
+          'antar_alamat':
+              ?((antarAlamat?.isNotEmpty ?? false) ? antarAlamat : null),
+          'antar_lat': ?antarLat,
+          'antar_lng': ?antarLng,
         },
       );
 

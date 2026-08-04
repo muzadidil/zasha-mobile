@@ -40,7 +40,13 @@ class GooglePickupMapPickerScreen extends ConsumerStatefulWidget {
   /// auto-detect lokasi user.
   final LatLng? initial;
 
-  const GooglePickupMapPickerScreen({super.key, this.initial});
+  /// Judul AppBar — default "Pilih Lokasi Penjemputan". Dipakai juga untuk
+  /// kategori `tipe_lokasi` (ojek/jastip/kurir) yang butuh 2 titik lokasi
+  /// (Titik Jemput / Titik Antar) — supaya user tahu titik mana yang lagi
+  /// dipilih saat picker ini dipanggil dua kali berturut-turut.
+  final String? title;
+
+  const GooglePickupMapPickerScreen({super.key, this.initial, this.title});
 
   @override
   ConsumerState<GooglePickupMapPickerScreen> createState() =>
@@ -265,9 +271,9 @@ class _GooglePickupMapPickerScreenState
       appBar: AppBar(
         backgroundColor: AppColors.navy,
         foregroundColor: Colors.white,
-        title: const Text(
-          'Pilih Lokasi Penjemputan',
-          style: TextStyle(fontWeight: FontWeight.w800),
+        title: Text(
+          widget.title ?? 'Pilih Lokasi Penjemputan',
+          style: const TextStyle(fontWeight: FontWeight.w800),
         ),
         elevation: 0,
       ),

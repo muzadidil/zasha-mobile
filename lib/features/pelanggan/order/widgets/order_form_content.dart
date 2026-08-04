@@ -117,6 +117,16 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   double? _pickupLat;
   double? _pickupLng;
 
+  // ── Mekanisme lokasi dua-titik BARU (kategoris.tipe_lokasi) ─────────
+  // MUTUALLY EXCLUSIVE dengan _pickup* di atas (mekanisme lama
+  // butuh_alamat_pickup) — kategori cuma pakai salah satu.
+  String? _jemputAlamat;
+  double? _jemputLat;
+  double? _jemputLng;
+  String? _tujuanAntarAlamat;
+  double? _tujuanAntarLat;
+  double? _tujuanAntarLng;
+
   EstimasiHarga? _estimasi;
   bool _loadingEstimasi = false;
   int _estimasiTicket = 0;
@@ -294,6 +304,17 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     if (cat.butuhAlamatPickup) {
       if (_pickupLat == null || _pickupLng == null) return false;
     }
+    // Mekanisme lokasi dua-titik BARU (tipe_lokasi) — kedua titik wajib
+    // (alamat + lat + lng) sebelum submit, mirroring validasi backend.
+    if (cat.tipeLokasi != null) {
+      final jemputOk = (_jemputAlamat?.isNotEmpty ?? false) &&
+          _jemputLat != null &&
+          _jemputLng != null;
+      final tujuanAntarOk = (_tujuanAntarAlamat?.isNotEmpty ?? false) &&
+          _tujuanAntarLat != null &&
+          _tujuanAntarLng != null;
+      if (!jemputOk || !tujuanAntarOk) return false;
+    }
     // Template rincian: minimal 1 item dicentang — tanpa item, mitra
     // tidak tahu apa yang dipesan.
     if (cat.hasTemplateRincian && _templateCheckedCount == 0) return false;
@@ -356,6 +377,14 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _pickupAlamat = null;
           _pickupLat = null;
           _pickupLng = null;
+        }
+        if (picked.tipeLokasi == null) {
+          _jemputAlamat = null;
+          _jemputLat = null;
+          _jemputLng = null;
+          _tujuanAntarAlamat = null;
+          _tujuanAntarLat = null;
+          _tujuanAntarLng = null;
         }
         _estimasi = null;
       });
@@ -447,6 +476,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         return;
       }
       final needsPickup = _selectedCategory?.butuhAlamatPickup ?? false;
+      final tipeLokasi = _selectedCategory?.tipeLokasi;
+      final isOjek = tipeLokasi == 'ojek';
+      final isJastipOrKurir = tipeLokasi == 'jastip' || tipeLokasi == 'kurir';
       final order = await ref.read(biddingRepositoryProvider).createOrder(
             kategoriId: _selectedCategory!.id,
             deskripsi: _descController.text.trim().isEmpty
@@ -465,6 +497,15 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             alamatPickup: needsPickup ? _pickupAlamat : null,
             alamatPickupLat: needsPickup ? _pickupLat : null,
             alamatPickupLng: needsPickup ? _pickupLng : null,
+            jemputAlamat: tipeLokasi != null ? _jemputAlamat : null,
+            jemputLat: tipeLokasi != null ? _jemputLat : null,
+            jemputLng: tipeLokasi != null ? _jemputLng : null,
+            tujuanAlamatBaru: isOjek ? _tujuanAntarAlamat : null,
+            tujuanLatBaru: isOjek ? _tujuanAntarLat : null,
+            tujuanLngBaru: isOjek ? _tujuanAntarLng : null,
+            antarAlamat: isJastipOrKurir ? _tujuanAntarAlamat : null,
+            antarLat: isJastipOrKurir ? _tujuanAntarLat : null,
+            antarLng: isJastipOrKurir ? _tujuanAntarLng : null,
           );
 
       if (!mounted) return;
@@ -584,6 +625,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             if (cat.butuhAlamatPickup) ...[
               const SizedBox(height: 14),
               _buildPickupCard(),
+            ],
+            if (cat.tipeLokasi != null) ...[
+              const SizedBox(height: 14),
+              _buildTitikLokasiCard(),
             ],
             const SizedBox(height: 14),
             if (_estimasi != null || _loadingEstimasi) ...[
@@ -1557,14 +1602,64 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     _maybeRequestEstimasi();
   }
 
-  Widget _buildPickupCard() {
-    final hasPickup = _pickupAlamat != null && _pickupAlamat!.isNotEmpty;
+  // ── Mekanisme lokasi dua-titik BARU (tipe_lokasi: ojek/jastip/kurir) ──
+
+  Future<void> _pickJemputLocation() async {
+    final initial = (_jemputLat != null && _jemputLng != null)
+        ? gmaps.LatLng(_jemputLat!, _jemputLng!)
+        : null;
+    final result =
+        await Navigator.of(context).push<GooglePickupMapPickerResult>(
+      MaterialPageRoute(
+        builder: (_) => GooglePickupMapPickerScreen(
+          initial: initial,
+          title: 'Titik Jemput',
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _jemputAlamat = result.alamat;
+      _jemputLat = result.lat;
+      _jemputLng = result.lng;
+    });
+  }
+
+  Future<void> _pickTujuanAntarLocation() async {
+    final tipeLokasi = _selectedCategory?.tipeLokasi;
+    final title =
+        tipeLokasi == 'ojek' ? 'Antar Ke (Tujuan)' : 'Antar Ke (Pelanggan)';
+    final initial = (_tujuanAntarLat != null && _tujuanAntarLng != null)
+        ? gmaps.LatLng(_tujuanAntarLat!, _tujuanAntarLng!)
+        : null;
+    final result =
+        await Navigator.of(context).push<GooglePickupMapPickerResult>(
+      MaterialPageRoute(
+        builder: (_) => GooglePickupMapPickerScreen(
+          initial: initial,
+          title: title,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _tujuanAntarAlamat = result.alamat;
+      _tujuanAntarLat = result.lat;
+      _tujuanAntarLng = result.lng;
+    });
+  }
+
+  Widget _buildTitikLokasiCard() {
+    final tipeLokasi = _selectedCategory?.tipeLokasi;
+    if (tipeLokasi == null) return const SizedBox.shrink();
+    final labelTujuanAntar =
+        tipeLokasi == 'ojek' ? 'Antar Ke (Tujuan)' : 'Antar Ke (Pelanggan)';
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'ALAMAT PICKUP',
+            'TITIK LOKASI',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
@@ -1572,10 +1667,124 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               letterSpacing: 0.5,
             ),
           ),
+          const SizedBox(height: 12),
+          _buildTitikLokasiRow(
+            label: 'Titik Jemput',
+            alamat: _jemputAlamat,
+            placeholder: 'Pilih titik jemput',
+            icon: Icons.pin_drop_outlined,
+            onTap: _pickJemputLocation,
+          ),
+          const SizedBox(height: 10),
+          _buildTitikLokasiRow(
+            label: labelTujuanAntar,
+            alamat: _tujuanAntarAlamat,
+            placeholder: 'Pilih ${labelTujuanAntar.toLowerCase()}',
+            icon: Icons.flag_outlined,
+            onTap: _pickTujuanAntarLocation,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTitikLokasiRow({
+    required String label,
+    required String? alamat,
+    required String placeholder,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final hasValue = alamat != null && alamat.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF8892B0),
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: hasValue
+                  ? AppColors.navy.withValues(alpha: 0.04)
+                  : Colors.white,
+              border: Border.all(
+                color: hasValue ? AppColors.navy : AppColors.slate200,
+                width: 1.5,
+              ),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: hasValue ? AppColors.navy : AppColors.slate400,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    hasValue ? alamat : placeholder,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: hasValue ? AppColors.navy : AppColors.slate400,
+                    ),
+                  ),
+                ),
+                Icon(
+                  hasValue ? Icons.edit_outlined : Icons.search,
+                  size: 16,
+                  color: AppColors.slate400,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPickupCard() {
+    final hasPickup = _pickupAlamat != null && _pickupAlamat!.isNotEmpty;
+    final labelPickup =
+        _selectedCategory?.labelAlamatPickup?.toUpperCase() ??
+            'ALAMAT PICKUP';
+    final hasCustomLabel = _selectedCategory?.labelAlamatPickup != null;
+    final placeholder = hasCustomLabel
+        ? 'Pilih ${_selectedCategory!.labelAlamatPickup!.toLowerCase()}'
+        : 'Pilih alamat pickup (toko, warung, dll)';
+    final subtitle = hasCustomLabel
+        ? 'Titik jemput mitra'
+        : 'Tempat mitra ambil/beli barang';
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            labelPickup,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.5,
+            ),
+          ),
           const SizedBox(height: 4),
-          const Text(
-            'Tempat mitra ambil/beli barang',
-            style: TextStyle(fontSize: 11, color: Color(0xFF8892B0)),
+          Text(
+            subtitle,
+            style: const TextStyle(fontSize: 11, color: Color(0xFF8892B0)),
           ),
           const SizedBox(height: 12),
           GestureDetector(
@@ -1596,16 +1805,16 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               child: Row(
                 children: [
                   Icon(
-                    Icons.store_mall_directory_outlined,
+                    hasCustomLabel
+                        ? Icons.pin_drop_outlined
+                        : Icons.store_mall_directory_outlined,
                     size: 20,
                     color: hasPickup ? AppColors.navy : AppColors.slate400,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      hasPickup
-                          ? _pickupAlamat!
-                          : 'Pilih alamat pickup (toko, warung, dll)',
+                      hasPickup ? _pickupAlamat! : placeholder,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

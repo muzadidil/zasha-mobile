@@ -64,6 +64,21 @@ class Kategori {
   /// Tarif Rp per km untuk preview UI. 0 = tidak ada.
   final int tarifPerKm;
 
+  /// Label kartu titik A saat [butuhAlamatPickup] true (mis. ojek: "Jemput
+  /// Saya Di"). Null = fallback copy default jastip ("Alamat Pickup").
+  final String? labelAlamatPickup;
+
+  /// Label field alamat utama saat [butuhAlamatPickup] true (mis. ojek:
+  /// "Antar Ke"). Null = fallback copy default jastip.
+  final String? labelAlamatTujuan;
+
+  /// Mekanisme lokasi dua-titik BARU (data-driven, lihat CLAUDE.md §7.1.1) —
+  /// null = kategori 1-titik biasa, `'ojek'` = jemput+tujuan, `'jastip'` /
+  /// `'kurir'` = jemput+antar. MUTUALLY EXCLUSIVE dengan [butuhAlamatPickup]
+  /// (mekanisme lama) — satu kategori cuma pakai salah satu, jangan pernah
+  /// keduanya sekaligus.
+  final String? tipeLokasi;
+
   /// Jumlah mitra aktif yang melayani kategori ini (dari backend).
   final int mitraCount;
 
@@ -103,6 +118,9 @@ class Kategori {
     this.butuhAlamatPickup = false,
     this.estimasiHargaAktif = false,
     this.tarifPerKm = 0,
+    this.labelAlamatPickup,
+    this.labelAlamatTujuan,
+    this.tipeLokasi,
     this.mitraCount = 0,
     this.orderCount = 0,
     this.butuhJadwal = false,
@@ -122,6 +140,15 @@ class Kategori {
       butuhAlamatPickup: json['butuh_alamat_pickup'] == true,
       estimasiHargaAktif: json['estimasi_harga_aktif'] == true,
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
+      labelAlamatPickup: (json['label_alamat_pickup'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['label_alamat_pickup'] as String).trim(),
+      labelAlamatTujuan: (json['label_alamat_tujuan'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['label_alamat_tujuan'] as String).trim(),
+      tipeLokasi: (json['tipe_lokasi'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['tipe_lokasi'] as String).trim(),
       mitraCount: (json['mitra_count'] as num?)?.toInt() ?? 0,
       orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
       butuhJadwal: json['butuh_jadwal'] == true,
