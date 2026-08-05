@@ -118,6 +118,10 @@ class ApiEndpoints {
   static const String placesAutocomplete = '/v1/pelanggan/places/autocomplete';
   static const String placesDetails = '/v1/pelanggan/places/details';
   static const String placesReverse = '/v1/pelanggan/places/reverse';
+  // Directions (Google Directions API proxy) — polyline + jarak/durasi
+  // antara 2 titik. ?origin_lat=&origin_lng=&dest_lat=&dest_lng=.
+  // Response: { polyline: encoded_string|null, jarak_km, durasi_menit }.
+  static const String placesDirections = '/v1/pelanggan/places/directions';
 
   // Estimasi harga order (jastip-style kategori). POST body:
   // { kategori_id, pickup_lat, pickup_lng, tujuan_lat, tujuan_lng }

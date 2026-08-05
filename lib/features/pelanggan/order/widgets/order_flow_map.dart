@@ -175,7 +175,11 @@ class _OrderFlowMapState extends State<OrderFlowMap>
       onMapCreated: widget.onMapCreated,
       padding: EdgeInsets.only(bottom: widget.mapBottomPad),
       markers: markers,
-      polylines: widget.mode == OrderFlowMapMode.tracking
+      // radar (step form, sebelum order dibuat) juga bisa render polyline —
+      // dipakai gambar rute biru jemput→tujuan/antar untuk kategori
+      // tipe_lokasi (ojek/jastip/kurir), lihat OrderFormContent.
+      polylines: (widget.mode == OrderFlowMapMode.tracking ||
+              widget.mode == OrderFlowMapMode.radar)
           ? widget.polylines.toSet()
           : const {},
       // minMaxZoomPreference dipakai radar di sumber asli (form_order_screen.dart

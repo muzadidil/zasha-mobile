@@ -454,7 +454,14 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
           initialKategoriId: widget.initialKategoriId,
           scrollController: scrollController,
           onOrderCreated: (createdOrder, kategori) {
-            setState(() => _kategori = kategori);
+            // Clear polyline form (jemput→tujuan) — step berikutnya
+            // (searching/matched) punya sumber polyline sendiri
+            // (OrderMatchedContent.onPolylinesUpdated), field _polylines
+            // dipakai bersama tapi tidak boleh sisa nyangkut punya form.
+            setState(() {
+              _kategori = kategori;
+              _polylines = const [];
+            });
             ref.read(orderFlowProvider.notifier).submitOrder(createdOrder);
           },
           // Bug fix (peta step form pakai GPS asli, bukan fallback Gresik).
@@ -473,6 +480,13 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
                 gmaps.LatLng(coord.lat, coord.lng),
               ),
             );
+          }),
+          // Polyline rute jemput→tujuan/antar (kategori tipe_lokasi) —
+          // dipakai field yang sama dgn OrderMatchedContent
+          // (onPolylinesUpdated) karena keduanya tidak pernah mounted
+          // bersamaan (step form vs step matched/pin, widget berbeda).
+          onRoutePolylineUpdated: (polylines) => _deferredSetState(() {
+            _polylines = polylines;
           }),
         );
       case OrderFlowStep.searching:

@@ -49,6 +49,45 @@ class JastipTokoRef {
   }
 }
 
+/// Satu titik lokasi (alamat + koord) — dipakai TitikLokasi di bawah.
+class TitikPoint {
+  final String alamat;
+  final double lat;
+  final double lng;
+
+  const TitikPoint({required this.alamat, required this.lat, required this.lng});
+
+  factory TitikPoint.fromJson(Map<String, dynamic> json) {
+    return TitikPoint(
+      alamat: (json['alamat'] ?? '') as String,
+      lat: BiddingOrder._toDouble(json['lat']),
+      lng: BiddingOrder._toDouble(json['lng']),
+    );
+  }
+}
+
+/// Detail 3-titik (ojek/jastip/kurir) — backend: `BiddingPresenter::order()`,
+/// field `titik_lokasi`. Null untuk kategori biasa / legacy alamat_pickup.
+/// `jemput` + `kedua` immutable sepanjang order berjalan (BUKAN posisi live
+/// mitra — itu di `mitraLocation` terpisah) — lihat
+/// docs/rencana/refactor-3-titik-jastip-ojek.md §1 soal kenapa keduanya
+/// wajib dipisah, jangan sampai tertukar.
+class TitikLokasi {
+  final String tipe;
+  final TitikPoint jemput;
+  final TitikPoint kedua;
+
+  const TitikLokasi({required this.tipe, required this.jemput, required this.kedua});
+
+  factory TitikLokasi.fromJson(Map<String, dynamic> json) {
+    return TitikLokasi(
+      tipe: (json['tipe'] ?? '') as String,
+      jemput: TitikPoint.fromJson(json['jemput'] as Map<String, dynamic>),
+      kedua: TitikPoint.fromJson(json['kedua'] as Map<String, dynamic>),
+    );
+  }
+}
+
 /// Lokasi live mitra yang lagi menuju pelanggan. Backend kirim payload ini
 /// hanya pas order.status='sepakat' (mitra sudah ambil + lagi sampling GPS).
 /// Kalau mitra belum kirim posisi, field-nya null di response.
@@ -105,6 +144,7 @@ class BiddingOrder {
   final ZashaInfo? zasha;
   final MitraLocation? mitraLocation;
   final JastipTokoRef? jastipToko;
+  final TitikLokasi? titikLokasi;
 
   /// Order toko sudah dilempar ke kurir lain (pemilik toko sedang mengantar
   /// order lain) tapi belum ada kurir yang mengambil.
@@ -153,6 +193,7 @@ class BiddingOrder {
     this.zasha,
     this.mitraLocation,
     this.jastipToko,
+    this.titikLokasi,
     this.menungguKurir = false,
     this.pesananDibawa = 1,
   });
@@ -226,6 +267,9 @@ class BiddingOrder {
           : JastipTokoRef.fromJson(
               json['jastip_toko'] as Map<String, dynamic>,
             ),
+      titikLokasi: json['titik_lokasi'] == null
+          ? null
+          : TitikLokasi.fromJson(json['titik_lokasi'] as Map<String, dynamic>),
       // Absent di backend lama → false (perilaku lama, tidak ada jalur kurir).
       menungguKurir: json['menunggu_kurir'] == true,
       // Absent (backend lama / status di luar sepakat-berjalan) → 1 = normal.
@@ -281,6 +325,7 @@ class BiddingOrder {
       zasha: zasha ?? this.zasha,
       mitraLocation: mitraLocation ?? this.mitraLocation,
       jastipToko: jastipToko,
+      titikLokasi: titikLokasi,
       menungguKurir: menungguKurir,
       pesananDibawa: pesananDibawa ?? this.pesananDibawa,
     );

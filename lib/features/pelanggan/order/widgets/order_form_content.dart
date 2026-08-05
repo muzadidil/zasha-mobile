@@ -24,6 +24,7 @@ import '../../../../theme/colors.dart';
 import '../../dashboard/categories.dart';
 import '../../dashboard/data/kategori_repository.dart';
 import '../../dashboard/domain/kategori.dart';
+import '../../akun/data/places_repository.dart';
 import '../data/bidding_repository.dart';
 import '../domain/bidding_order.dart';
 import '../google_pickup_map_picker_screen.dart';
@@ -74,12 +75,20 @@ class OrderFormContent extends ConsumerStatefulWidget {
   // berubah (resolve awal + tiap _refreshDisplayCoord() lain dipanggil).
   final ValueChanged<({double lat, double lng})>? onLocationUpdated;
 
+  // Polyline rute jemput→tujuan/antar (kategori tipe_lokasi: ojek/jastip/
+  // kurir) — di-push ke host (OrderFlowScreen) supaya digambar via
+  // OrderFlowMap.polylines, sama pola dgn onPolylinesUpdated di
+  // order_matched_content.dart. Null/kosong kalau kedua titik belum
+  // lengkap ATAU directions API gagal — host WAJIB clear polyline lama.
+  final ValueChanged<List<gmaps.Polyline>>? onRoutePolylineUpdated;
+
   const OrderFormContent({
     super.key,
     this.initialKategoriId,
     required this.onOrderCreated,
     required this.scrollController,
     this.onLocationUpdated,
+    this.onRoutePolylineUpdated,
   });
 
   @override
@@ -132,6 +141,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   int _estimasiTicket = 0;
   Timer? _estimasiDebounce;
   bool _budgetFromEstimasi = false;
+
+  // Polyline rute jemput→tujuan/antar — debounce sama pola dgn
+  // _estimasiDebounce (400ms) supaya tidak hit backend tiap kali user
+  // geser pin di picker. Ticket guard cegah response lambat menimpa
+  // hasil fetch yang lebih baru (sama pola _displayTicket/_estimasiTicket).
+  Timer? _routeDebounce;
+  int _routeTicket = 0;
 
   // GPS — dipertahankan untuk _maybeRequestEstimasi() (butuh tujuan
   // lat/lng). TIDAK dipakai untuk render peta di sini — lihat catatan
@@ -294,7 +310,51 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       r.dispose();
     }
     _estimasiDebounce?.cancel();
+    _routeDebounce?.cancel();
     super.dispose();
+  }
+
+  // ── Polyline rute jemput→tujuan/antar (tipe_lokasi ojek/jastip/kurir) ──
+
+  /// Debounce 400ms (sama pola _maybeRequestEstimasi) lalu fetch directions
+  /// kalau KEDUA titik lengkap. Kalau salah satu titik belum ada/kosong,
+  /// langsung clear polyline (tanpa debounce — tidak ada apa-apa untuk
+  /// di-fetch).
+  void _maybeUpdateRoutePolyline() {
+    _routeDebounce?.cancel();
+    final jLat = _jemputLat;
+    final jLng = _jemputLng;
+    final tLat = _tujuanAntarLat;
+    final tLng = _tujuanAntarLng;
+    if (jLat == null || jLng == null || tLat == null || tLng == null) {
+      widget.onRoutePolylineUpdated?.call(const []);
+      return;
+    }
+    _routeDebounce = Timer(const Duration(milliseconds: 500), () async {
+      if (!mounted) return;
+      final ticket = ++_routeTicket;
+      final points = await ref.read(placesRepositoryProvider).directions(
+            originLat: jLat,
+            originLng: jLng,
+            destLat: tLat,
+            destLng: tLng,
+          );
+      if (!mounted || ticket != _routeTicket) return;
+      if (points.length < 2) {
+        widget.onRoutePolylineUpdated?.call(const []);
+        return;
+      }
+      widget.onRoutePolylineUpdated?.call([
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('form-jemput-tujuan'),
+          points: points,
+          width: 5,
+          color: AppColors.navy,
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
+        ),
+      ]);
+    });
   }
 
   bool get _isFormValid {
@@ -391,6 +451,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       if (wasPickupKategori || picked.butuhAlamatPickup) {
         _maybeRequestEstimasi();
       }
+      // Kategori ganti ke yang bukan tipe_lokasi (2 titik) → kedua titik
+      // di-clear di atas, jadi polyline lama (kalau ada, dari kategori
+      // sebelumnya) juga wajib di-clear di host.
+      _maybeUpdateRoutePolyline();
     }
   }
 
@@ -1623,6 +1687,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       _jemputLat = result.lat;
       _jemputLng = result.lng;
     });
+    _maybeUpdateRoutePolyline();
   }
 
   Future<void> _pickTujuanAntarLocation() async {
@@ -1647,6 +1712,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       _tujuanAntarLat = result.lat;
       _tujuanAntarLng = result.lng;
     });
+    _maybeUpdateRoutePolyline();
   }
 
   Widget _buildTitikLokasiCard() {

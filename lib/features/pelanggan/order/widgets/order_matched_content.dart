@@ -30,6 +30,7 @@ import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
 import '../../../../core/realtime/pusher_service.dart';
 import '../../../../theme/colors.dart';
+import '../../akun/data/places_repository.dart' show placesRepositoryProvider;
 import '../data/bidding_repository.dart';
 import '../data/route_repository.dart';
 import '../domain/bidding_order.dart';
@@ -115,6 +116,13 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
   static const Duration _routeRecalcMinInterval = Duration(seconds: 20);
   static const Distance _distance = Distance();
 
+  // ── Rute titik-lokasi (jemput↔kedua) — kategori tipe_lokasi (ojek/
+  // jastip/kurir). Titik IMMUTABLE sepanjang order (beda dari rute mitra→
+  // pelanggan di atas yang bergerak live) — cukup fetch SEKALI per order,
+  // tidak perlu re-fetch tiap update GPS mitra.
+  List<gmaps.LatLng> _titikRoutePoints = const [];
+  bool _titikRouteFetched = false;
+
   _MatchedMitraVm get _mitraVm => _MatchedMitraVm.fromOrder(_order);
 
   int get _hargaDeal => _order.hargaSepakat ?? _order.hargaAjuan;
@@ -140,6 +148,25 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
       _pushMitraLocation();
       _maybeUpdateRoute();
     }
+    _maybeFetchTitikRoute();
+  }
+
+  /// Fetch rute jemput↔kedua SEKALI (titik immutable, tidak perlu re-fetch
+  /// tiap update GPS mitra — beda dari _maybeUpdateRoute di atas).
+  Future<void> _maybeFetchTitikRoute() async {
+    if (_titikRouteFetched) return;
+    final titik = _order.titikLokasi;
+    if (titik == null) return;
+    _titikRouteFetched = true;
+    final points = await ref.read(placesRepositoryProvider).directions(
+          originLat: titik.jemput.lat,
+          originLng: titik.jemput.lng,
+          destLat: titik.kedua.lat,
+          destLng: titik.kedua.lng,
+        );
+    if (!mounted || points.length < 2) return;
+    setState(() => _titikRoutePoints = points);
+    _pushPolylines();
   }
 
   @override
@@ -289,6 +316,17 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
           width: 3,
           color: AppColors.navy.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
+        ),
+      // Rute titik-lokasi jemput↔kedua (ojek/jastip/kurir) — IMMUTABLE,
+      // terpisah dari rute mitra→pelanggan di atas yang bergerak live.
+      if (_titikRoutePoints.length >= 2)
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('rute-titik-lokasi'),
+          points: _titikRoutePoints,
+          width: 5,
+          color: AppColors.navy,
+          startCap: gmaps.Cap.roundCap,
+          endCap: gmaps.Cap.roundCap,
         ),
     ];
     widget.onPolylinesUpdated(polylines);

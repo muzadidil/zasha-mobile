@@ -2,9 +2,11 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../../core/api/api_client.dart';
 import '../../../../core/api/endpoints.dart';
 import '../../../../core/errors/api_exception.dart';
+import '../../../../core/utils/polyline_decoder.dart';
 
 /// Saran alamat dari Places Autocomplete.
 class PlaceSuggestion {
@@ -111,6 +113,42 @@ class PlacesRepository {
       return addr is String ? addr : null;
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat alamat dari koordinat.');
+    }
+  }
+
+  /// Rute jalan (bukan garis lurus) antara 2 titik — dipakai gambar polyline
+  /// biru di peta form order (kategori Ojek/Jastip/Kurir dgn 2 titik lokasi).
+  /// SENGAJA tidak melempar exception (beda dari autocomplete/details/
+  /// reverse di atas) — gagal ambil rute cukup berarti "jangan gambar
+  /// polyline", bukan error yang perlu ditampilkan ke pelanggan. Return list
+  /// kosong kalau request gagal (network/timeout/4xx/5xx) atau backend
+  /// kirim `polyline: null` (Google gagal resolve rute, mis. titik di
+  /// tengah laut).
+  Future<List<LatLng>> directions({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+  }) async {
+    try {
+      final res = await _dio.get(
+        ApiEndpoints.placesDirections,
+        queryParameters: {
+          'origin_lat': originLat,
+          'origin_lng': originLng,
+          'dest_lat': destLat,
+          'dest_lng': destLng,
+        },
+      );
+      final data = res.data;
+      if (data is! Map<String, dynamic>) return const [];
+      final encoded = data['polyline'];
+      if (encoded is! String || encoded.isEmpty) return const [];
+      return decodePolyline(encoded);
+    } catch (_) {
+      // Telan semua error (DioException, parse error, dll) — caller
+      // (map widget) treat sebagai "tidak ada rute", tidak pernah crash.
+      return const [];
     }
   }
 
