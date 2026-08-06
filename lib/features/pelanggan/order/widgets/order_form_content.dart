@@ -161,6 +161,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   // ignore: unused_field
   bool _resolvingDisplay = false;
   int _displayTicket = 0;
+  int _jemputAutoFillTicket = 0;
 
   /// Lantai harga tawaran. Kategori dengan template rincian dan
   /// boleh_tawar_bawah=false: total template jadi lantai (tombol minus
@@ -269,10 +270,43 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       });
       widget.onLocationUpdated?.call((lat: c.lat, lng: c.lng));
       _maybeRequestEstimasi();
+      _maybeAutoFillJemputOjek();
     } catch (_) {
       if (!mounted || ticket != _displayTicket) return;
       setState(() => _resolvingDisplay = false);
     }
+  }
+
+  /// Auto-isi titik jemput dari GPS device — KHUSUS kategori ojek.
+  /// Titik jemput ojek = posisi penumpang saat order (beda dari
+  /// jastip/kurir, di mana titik jemput = lokasi toko/barang, wajib
+  /// dipilih manual lewat _pickJemputLocation). Tidak menimpa nilai
+  /// yang sudah ada (baik dari auto-fill sebelumnya maupun pilihan
+  /// manual user) — hanya jalan sekali selama _jemputLat/Lng masih null.
+  Future<void> _maybeAutoFillJemputOjek() async {
+    if (_selectedCategory?.tipeLokasi != 'ojek') return;
+    if (_jemputLat != null || _jemputLng != null) return;
+    if (_displayLat == null || _displayLng == null) return;
+    final lat = _displayLat!;
+    final lng = _displayLng!;
+    final ticket = ++_jemputAutoFillTicket;
+    String? alamat;
+    try {
+      alamat = await ref.read(placesRepositoryProvider).reverse(lat, lng);
+    } catch (_) {
+      alamat = null;
+    }
+    if (!mounted || ticket != _jemputAutoFillTicket) return;
+    // Guard ulang setelah await — user mungkin sempat pilih manual atau
+    // ganti kategori selagi reverse-geocode berjalan.
+    if (_selectedCategory?.tipeLokasi != 'ojek') return;
+    if (_jemputLat != null || _jemputLng != null) return;
+    setState(() {
+      _jemputLat = lat;
+      _jemputLng = lng;
+      _jemputAlamat = alamat ?? _alamatLabel;
+    });
+    _maybeUpdateRoutePolyline();
   }
 
   void _ensureSelectedCategory(List<Kategori> list) {
@@ -300,6 +334,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _budget = picked.hargaMinimum;
         }
       });
+      _maybeAutoFillJemputOjek();
     });
   }
 
@@ -426,6 +461,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     if (picked != null) {
       final wasPickupKategori =
           _selectedCategory?.butuhAlamatPickup ?? false;
+      final wasOjek = _selectedCategory?.tipeLokasi == 'ojek';
       setState(() {
         _selectedCategory = picked;
         _resetTemplate(picked);
@@ -438,7 +474,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _pickupLat = null;
           _pickupLng = null;
         }
-        if (picked.tipeLokasi == null) {
+        // Titik jemput/tujuan di-clear kalau kategori baru bukan tipe_lokasi
+        // (2 titik) SAMA SEKALI, ATAU pindah dari ojek ke jastip/kurir —
+        // titik jemput ojek (auto-GPS penumpang) tidak valid dipakai ulang
+        // sebagai titik jemput jastip/kurir (lokasi toko/barang, wajib
+        // dipilih manual).
+        if (picked.tipeLokasi == null ||
+            (wasOjek && picked.tipeLokasi != 'ojek')) {
           _jemputAlamat = null;
           _jemputLat = null;
           _jemputLng = null;
@@ -455,6 +497,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       // di-clear di atas, jadi polyline lama (kalau ada, dari kategori
       // sebelumnya) juga wajib di-clear di host.
       _maybeUpdateRoutePolyline();
+      _maybeAutoFillJemputOjek();
     }
   }
 
