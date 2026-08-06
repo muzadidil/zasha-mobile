@@ -277,3 +277,81 @@ tengah lebar layar ("Syarat &" / "Ketentuan").
   Kebijakan Privasi") alih-alih ikut lebar layar yang bisa memotong nama
   link.
 - Teks & link (`/legal/tos`, `/legal/privacy`) tidak diubah sama sekali.
+
+---
+
+## SELESAI: Mekanisme bidding 2-tahap + minimum dari estimasi ongkir
+
+**Status:** Selesai (APK Aug 6 2026 23:09 UTC, 74 MB).
+
+**Sumber:** 2 temuan dari investigasi mekanisme bidding saat screen
+"Mencari mitra…":
+
+### Temuan 1: Spam network call pada tombol "Naikkan Tawaran"
+
+Layar bidding (status mencari mitra, menunggu respon) ada tombol "Naikkan
+{step}" yang user klik untuk naik budget. Sebelumnya:
+- **SETIAP klik** → langsung PATCH `/v1/bidding/orders/{uuid}/harga` ke server
+  + broadcast Pusher event `HargaDinaikkan` ke channel kategori board
+- Tidak ada staging lokal / tombol commit terpisah
+- User pencet tombol 5x → 5 API call + 5 Pusher event, hanya untuk satu
+  keputusan akhir (`pendingBid` akhir = tawaran final, server kirim 5 versi
+  antaranya)
+
+Konteks: inDrive (pembanding) pisahkan jadi 2 tahap — user ubah angka bebas
+(local only), baru ada 1 tombol "Naikkan Tawaran" yang commit nilai akhir
+sekali saja.
+
+### Perubahan (`order_bidding_content.dart`)
+
+**File:** `lib/features/pelanggan/order/widgets/order_bidding_content.dart`
+
+- Tambah state `_pendingBid` (nilai staging lokal, dimulai = `_currentBid`
+  server)
+- `_onPlus()` sekarang **lokal saja** — cuma `setState(() => _pendingBid +=
+  widget.step)`, TANPA network call
+- Tambah method `_onCommitBid()` yang **SATU-SATUNYA** memanggil `raiseHarga`
+  (network PATCH), hanya kalau `_pendingBid != _currentBid` (ada perubahan)
+- UI bottom bar:
+  - Tampilkan `_pendingBid` (nilai staging) di kartu utama
+  - Tombol outline "Naikkan {step}" → lokal, disabled hanya saat ada request
+    in-flight
+  - Tombol solid baru "Naikkan Tawaran" (gold) → commit, disabled kalau tidak
+    ada perubahan atau request in-flight
+  - Bantu teks "Tawaran tersimpan: Rp{currentBid}" muncul saat ada staging
+    belum di-commit
+
+**Impact:** 5x klik sekarang = perubahan lokal 5x, 1 commit akhir → 1 API call
++ 1 Pusher event (ganti dari 5x semua). Mitra lihat board update 1x, bukan
+20x notif/rerender untuk 5 tap user.
+
+### Temuan 2: Minimum tawaran statis Rp 10.000, tidak terandalkan untuk kategori
+antar-jemput
+
+Minimum tawaran saat ini hardcoded `_budgetFloor = 10.000` (semua kategori,
+tidak ada yang dinamis). Untuk kategori ojek/jastip/kurir (tipe_lokasi
+terisi), estimasi ongkir sudah dihitung dari jarak riil — tapi minimum floor
+untuk form masih Rp 10.000, bisa **jauh di bawah** estimasi ongkir (misal:
+ojek 8 km = Rp 45.000 estimasi, tapi user bisa offer Rp 10.000, mitra marah).
+
+### Perubahan (`order_form_content.dart`)
+
+**File:** `lib/features/pelanggan/order/widgets/order_form_content.dart`
+
+- Update getter `_budgetMin` (line 183-202):
+  - Kategori dengan `estimasiHargaAktif=true` + `_estimasi` sudah dihitung →
+    lantai = `_estimasi.estimasiHarga` (dari jarak × tarif/km), **menggantikan**
+    `hargaMinimum` kategori
+  - Fallback ke `hargaMinimum` kategori kalau estimasi belum selesai atau
+    kategori tidak ada estimasi
+  - Template rincian + `boleh_tawar_bawah=false` → tetap gunakan total
+    template (precedence tertinggi, tidak diubah)
+- Update estimasi result handling (line 1841-1854):
+  - Branch "user manual adjust" sekarang juga enforce `_budget >= _budgetMin`
+    (sebelum: tidak ada clamp, user bisa stuck di bawah lantai baru)
+- UI label "Min. Rp{_budgetMin} · step {step}" sudah pakai getter, otomatis
+  update kalau estimasi berubah
+
+**Impact:** Pelanggan tidak bisa tawar di bawah ongkir riil (untuk kategori
+tipe_lokasi). Label minimum dinamis, user lihat "Min. Rp 45.000" bukan tetap
+"Min. Rp 10.000" saat jarak jauh.

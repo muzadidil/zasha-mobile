@@ -130,6 +130,13 @@ class PlacesRepository {
     required double destLat,
     required double destLng,
   }) async {
+    // SEMENTARA — debug lapangan bug "polyline tidak muncul di release
+    // build". Callback statis (bukan context) karena repository ini
+    // bukan widget. HAPUS blok debug ini setelah root cause ketemu.
+    onDirectionsDebug?.call(
+      '[DEBUG] directions() ENTERED baseUrl=${_dio.options.baseUrl} '
+      'origin=$originLat,$originLng dest=$destLat,$destLng',
+    );
     try {
       final res = await _dio.get(
         ApiEndpoints.placesDirections,
@@ -140,17 +147,29 @@ class PlacesRepository {
           'dest_lng': destLng,
         },
       );
+      onDirectionsDebug?.call(
+        '[DEBUG] directions() response status=${res.statusCode} '
+        'data=${res.data}',
+      );
       final data = res.data;
       if (data is! Map<String, dynamic>) return const [];
       final encoded = data['polyline'];
       if (encoded is! String || encoded.isEmpty) return const [];
       return decodePolyline(encoded);
-    } catch (_) {
+    } catch (e, st) {
+      onDirectionsDebug?.call('[DEBUG] directions() EXCEPTION: $e');
+      // ignore: avoid_print
+      print('[DEBUG-POLYLINE] EXCEPTION: $e\n$st');
       // Telan semua error (DioException, parse error, dll) — caller
       // (map widget) treat sebagai "tidak ada rute", tidak pernah crash.
       return const [];
     }
   }
+
+  /// SEMENTARA — hook debug lapangan, di-set dari OrderFormContent supaya
+  /// bisa tampilkan SnackBar (repository ini bukan widget, tidak punya
+  /// context). HAPUS setelah root cause bug polyline ketemu.
+  static void Function(String message)? onDirectionsDebug;
 
   ApiException _toApiException(DioException e, {required String fallback}) {
     final res = e.response;

@@ -33,8 +33,8 @@ import '../../../../core/errors/user_friendly_error.dart';
 
 class _TabelRow {
   _TabelRow()
-      : keteranganCtrl = TextEditingController(),
-        nominalCtrl = TextEditingController();
+    : keteranganCtrl = TextEditingController(),
+      nominalCtrl = TextEditingController();
 
   final TextEditingController keteranganCtrl;
   final TextEditingController nominalCtrl;
@@ -49,13 +49,15 @@ class _TabelRow {
 class _ThousandsFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
     final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) return const TextEditingValue(text: '');
     final formatted = int.parse(digits).toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
     return TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
@@ -68,7 +70,15 @@ class OrderFormContent extends ConsumerStatefulWidget {
   // Kategori ikut dikirim (iterasi 7) — OrderBiddingContent butuh objek
   // Kategori dashboard (icon+nama+hargaMinimum) yang cuma ada di state
   // lokal form ini; BiddingOrder.kategori bertipe OrderKategori (beda).
-  final void Function(BiddingOrder order, Kategori kategori) onOrderCreated;
+  //
+  // estimasiMinimum: hasil _estimasi.estimasiHarga (kalau kategori
+  // tipeLokasi != null & estimasi berhasil dihitung) — diteruskan supaya
+  // OrderBiddingContent bisa pakai estimasi ongkir sebagai lantai tawaran
+  // (ganti default statis kategori.hargaMinimum). Null = kategori tanpa
+  // estimasi aktif / belum sempat terhitung, host fallback ke
+  // hargaMinimum kategori seperti sebelumnya.
+  final void Function(BiddingOrder order, Kategori kategori, int? estimasiMinimum)
+      onOrderCreated;
   final ScrollController scrollController;
   // Bug fix host: peta OrderFlowMap butuh koordinat GPS asli (bukan
   // fallback Gresik) selama step form. Dipanggil tiap kali _displayLat/Lng
@@ -97,7 +107,10 @@ class OrderFormContent extends ConsumerStatefulWidget {
 
 class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   static const int _budgetFloor = 10000;
-  static const int _budgetStep = 5000;
+  // Step kenaikan/penurunan budget di form order awal + dipakai juga di
+  // OrderBiddingContent (staging bidding) via OrderFlowScreen._budgetStep.
+  // PERUBAHAN: 5000→1000 (Batch 8) untuk granularitas lebih halus.
+  static const int _budgetStep = 1000;
   static const int _budgetMax = 1000000;
 
   Kategori? _selectedCategory;
@@ -149,6 +162,16 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   Timer? _routeDebounce;
   int _routeTicket = 0;
 
+  // SEMENTARA — debug lapangan bug polyline. HAPUS bersama _debugSnack.
+  // Root cause ditemukan: ScaffoldMessenger.of(context) di dalam sheet
+  // konten (bukan Scaffold langsung) bisa THROW kalau tidak ketemu
+  // ancestor Scaffold — exception itu terjadi SINKRON sebelum Timer
+  // fetch directions() sempat dibuat, jadi directions() tidak pernah
+  // terpanggil sama sekali. Ganti dari SnackBar (butuh context lookup)
+  // ke Text on-screen biasa (simpan pesan di state, tidak butuh context
+  // apapun, tidak mungkin throw).
+  String? _lastDebugMsg;
+
   // GPS — dipertahankan untuk _maybeRequestEstimasi() (butuh tujuan
   // lat/lng). TIDAK dipakai untuk render peta di sini — lihat catatan
   // di atas import.
@@ -168,12 +191,23 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   /// terkunci, pelanggan cuma bisa naik — anti tawar ngawur). Kategori
   /// boleh_tawar_bawah=true (charter/travel): lantai balik ke
   /// harga_minimum kategori — template cuma patokan pasaran.
+  ///
+  /// Kategori dengan estimasi ongkir aktif (tipe_lokasi terisi, jarak
+  /// jemput→tujuan sudah dihitung): lantai dari _estimasi.estimasiHarga
+  /// (jarak × tarif/km), MENGGANTIKAN harga_minimum kategori — supaya
+  /// pelanggan tidak bisa tawar di bawah estimasi ongkir riil. Sebelum
+  /// estimasi selesai dihitung (_estimasi masih null) fallback ke
+  /// harga_minimum kategori seperti biasa.
   int get _budgetMin {
     final cat = _selectedCategory;
     if (cat == null) return _budgetFloor;
     if (cat.hasTemplateRincian && !cat.bolehTawarBawah) {
       final total = _templateTotal(cat);
       return total > cat.hargaMinimum ? total : cat.hargaMinimum;
+    }
+    final est = _estimasi;
+    if (cat.estimasiHargaAktif && est != null) {
+      return est.estimasiHarga;
     }
     return cat.hargaMinimum;
   }
@@ -189,8 +223,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   /// tampil; terisi = hanya saat varian itu dipilih.
   List<KategoriRincianItem> _visibleTemplateItems(Kategori cat) {
     return cat.rincianItems
-        .where((i) =>
-            i.varianId == null || i.varianId == _selectedVarian?.id)
+        .where((i) => i.varianId == null || i.varianId == _selectedVarian?.id)
         .toList(growable: false);
   }
 
@@ -206,17 +239,18 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   int get _templateCheckedCount {
     final cat = _selectedCategory;
     if (cat == null) return 0;
-    return _visibleTemplateItems(cat)
-        .where((i) => _templateChecked.contains(i.id))
-        .length;
+    return _visibleTemplateItems(
+      cat,
+    ).where((i) => _templateChecked.contains(i.id)).length;
   }
 
   /// Reset state template saat kategori berganti: pilih varian pertama,
   /// centang semua item tampil (qty 1), sync harga tawaran ke total.
   /// Dipanggil DI DALAM setState pemanggil (mutasi field polos).
   void _resetTemplate(Kategori cat) {
-    _selectedVarian =
-        cat.rincianVarians.isNotEmpty ? cat.rincianVarians.first : null;
+    _selectedVarian = cat.rincianVarians.isNotEmpty
+        ? cat.rincianVarians.first
+        : null;
     _templateChecked.clear();
     _templateQty.clear();
     if (cat.hasTemplateRincian) {
@@ -247,6 +281,8 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshDisplayCoord();
     });
+    // SEMENTARA — debug lapangan bug polyline. HAPUS bersama _debugSnack.
+    PlacesRepository.onDirectionsDebug = _debugSnack;
   }
 
   Future<void> _refreshDisplayCoord() async {
@@ -301,17 +337,48 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     // ganti kategori selagi reverse-geocode berjalan.
     if (_selectedCategory?.tipeLokasi != 'ojek') return;
     if (_jemputLat != null || _jemputLng != null) return;
+    _setJemputTitik(lat: lat, lng: lng, alamat: alamat ?? _alamatLabel);
+  }
+
+  /// Satu-satunya jalur untuk mengubah titik jemput — supaya
+  /// _maybeUpdateRoutePolyline() DAN _maybeRequestEstimasi() TIDAK MUNGKIN
+  /// lupa dipanggil di source koordinat baru manapun di masa depan
+  /// (auto-fill GPS, picker manual, atau sumber lain nanti). Pasang
+  /// setState + trigger polyline + trigger estimasi sekaligus dalam satu
+  /// tempat, bukan diduplikasi manual di tiap call site.
+  void _setJemputTitik({
+    required double? lat,
+    required double? lng,
+    required String? alamat,
+  }) {
     setState(() {
       _jemputLat = lat;
       _jemputLng = lng;
-      _jemputAlamat = alamat ?? _alamatLabel;
+      _jemputAlamat = alamat;
     });
     _maybeUpdateRoutePolyline();
+    _maybeRequestEstimasi();
+  }
+
+  /// Sama seperti _setJemputTitik, untuk titik tujuan/antar.
+  void _setTujuanAntarTitik({
+    required double? lat,
+    required double? lng,
+    required String? alamat,
+  }) {
+    setState(() {
+      _tujuanAntarLat = lat;
+      _tujuanAntarLng = lng;
+      _tujuanAntarAlamat = alamat;
+    });
+    _maybeUpdateRoutePolyline();
+    _maybeRequestEstimasi();
   }
 
   void _ensureSelectedCategory(List<Kategori> list) {
     if (list.isEmpty) return;
-    final stillValid = _selectedCategory != null &&
+    final stillValid =
+        _selectedCategory != null &&
         list.any((k) => k.id == _selectedCategory!.id);
     if (stillValid) return;
     Kategori? picked;
@@ -346,6 +413,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     }
     _estimasiDebounce?.cancel();
     _routeDebounce?.cancel();
+    // SEMENTARA — lepas hook debug polyline (lihat initState).
+    if (identical(PlacesRepository.onDirectionsDebug, _debugSnack)) {
+      PlacesRepository.onDirectionsDebug = null;
+    }
     super.dispose();
   }
 
@@ -355,41 +426,97 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   /// kalau KEDUA titik lengkap. Kalau salah satu titik belum ada/kosong,
   /// langsung clear polyline (tanpa debounce — tidak ada apa-apa untuk
   /// di-fetch).
+  ///
+  /// SELURUH ISI dibungkus try-catch di level PALING LUAR (root cause bug
+  /// lapangan: _debugSnack lama pakai ScaffoldMessenger.of(context) yang
+  /// THROW sinkron karena OrderFormContent adalah isi bottom sheet, bukan
+  /// anak langsung Scaffold — exception itu terjadi SEBELUM Timer sempat
+  /// dibuat, jadi directions() tidak pernah terpanggil sama sekali).
+  /// Sekarang _debugSnack tidak lagi butuh context (lihat di bawah), tapi
+  /// try-catch ini dipertahankan sebagai pengaman kedua — fetch data harus
+  /// tetap jalan independen dari sukses/gagalnya logging debug apa pun.
   void _maybeUpdateRoutePolyline() {
-    _routeDebounce?.cancel();
-    final jLat = _jemputLat;
-    final jLng = _jemputLng;
-    final tLat = _tujuanAntarLat;
-    final tLng = _tujuanAntarLng;
-    if (jLat == null || jLng == null || tLat == null || tLng == null) {
-      widget.onRoutePolylineUpdated?.call(const []);
-      return;
-    }
-    _routeDebounce = Timer(const Duration(milliseconds: 500), () async {
-      if (!mounted) return;
-      final ticket = ++_routeTicket;
-      final points = await ref.read(placesRepositoryProvider).directions(
-            originLat: jLat,
-            originLng: jLng,
-            destLat: tLat,
-            destLng: tLng,
-          );
-      if (!mounted || ticket != _routeTicket) return;
-      if (points.length < 2) {
+    try {
+      _routeDebounce?.cancel();
+      final jLat = _jemputLat;
+      final jLng = _jemputLng;
+      final tLat = _tujuanAntarLat;
+      final tLng = _tujuanAntarLng;
+      if (jLat == null || jLng == null || tLat == null || tLng == null) {
+        _debugSnack(
+          '[DEBUG] Polyline SKIP — titik belum lengkap '
+          '(jemput=${jLat != null && jLng != null}, '
+          'tujuan=${tLat != null && tLng != null})',
+        );
         widget.onRoutePolylineUpdated?.call(const []);
         return;
       }
-      widget.onRoutePolylineUpdated?.call([
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('form-jemput-tujuan'),
-          points: points,
-          width: 5,
-          color: AppColors.navy,
-          startCap: gmaps.Cap.roundCap,
-          endCap: gmaps.Cap.roundCap,
-        ),
-      ]);
-    });
+      _debugSnack(
+        '[DEBUG] Directions called, origin=$jLat,$jLng dest=$tLat,$tLng',
+      );
+      _routeDebounce = Timer(const Duration(milliseconds: 500), () async {
+        if (!mounted) return;
+        final ticket = ++_routeTicket;
+        List<gmaps.LatLng> points;
+        String? errorMsg;
+        try {
+          points = await ref
+              .read(placesRepositoryProvider)
+              .directions(
+                originLat: jLat,
+                originLng: jLng,
+                destLat: tLat,
+                destLng: tLng,
+              );
+        } catch (e) {
+          points = const [];
+          errorMsg = e.toString();
+        }
+        if (!mounted || ticket != _routeTicket) return;
+        if (errorMsg != null) {
+          _debugSnack('[DEBUG] ERROR: $errorMsg');
+          widget.onRoutePolylineUpdated?.call(const []);
+          return;
+        }
+        if (points.length < 2) {
+          _debugSnack('[DEBUG] Result: ${points.length} points (< 2, dibuang)');
+          widget.onRoutePolylineUpdated?.call(const []);
+          return;
+        }
+        _debugSnack('[DEBUG] Result: ${points.length} points, render polyline');
+        widget.onRoutePolylineUpdated?.call([
+          gmaps.Polyline(
+            polylineId: const gmaps.PolylineId('form-jemput-tujuan'),
+            points: points,
+            width: 5,
+            color: Colors.black,
+            startCap: gmaps.Cap.roundCap,
+            endCap: gmaps.Cap.roundCap,
+          ),
+        ]);
+      });
+    } catch (e) {
+      // Pengaman kedua — kalau ada exception apa pun (termasuk dari
+      // _debugSnack di atas) SEBELUM Timer sempat dibuat, minimal jangan
+      // silent: catat di _lastDebugMsg tanpa lempar ulang.
+      _lastDebugMsg = '[DEBUG] _maybeUpdateRoutePolyline CRASH: $e';
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// SEMENTARA — debug lapangan untuk bug "polyline tidak muncul di release
+  /// build". SEBELUMNYA pakai SnackBar (ScaffoldMessenger.of(context)) —
+  /// itu SENDIRI penyebab bug: OrderFormContent adalah isi bottom sheet,
+  /// bukan anak langsung Scaffold, jadi ScaffoldMessenger.of() throw
+  /// "ScaffoldMessenger not found" secara SINKRON sebelum Timer fetch
+  /// directions() sempat dibuat. Ganti total ke Text on-screen biasa
+  /// (render di _buildCtaBar, lihat _lastDebugMsg) — cuma setState, tidak
+  /// ada context lookup apa pun, tidak mungkin throw karena hierarki
+  /// widget. HAPUS bersama _lastDebugMsg + render-nya setelah root cause
+  /// ketemu — jangan biarkan nempel di produksi permanen.
+  void _debugSnack(String message) {
+    if (!mounted) return;
+    setState(() => _lastDebugMsg = message);
   }
 
   bool get _isFormValid {
@@ -402,10 +529,12 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     // Mekanisme lokasi dua-titik BARU (tipe_lokasi) — kedua titik wajib
     // (alamat + lat + lng) sebelum submit, mirroring validasi backend.
     if (cat.tipeLokasi != null) {
-      final jemputOk = (_jemputAlamat?.isNotEmpty ?? false) &&
+      final jemputOk =
+          (_jemputAlamat?.isNotEmpty ?? false) &&
           _jemputLat != null &&
           _jemputLng != null;
-      final tujuanAntarOk = (_tujuanAntarAlamat?.isNotEmpty ?? false) &&
+      final tujuanAntarOk =
+          (_tujuanAntarAlamat?.isNotEmpty ?? false) &&
           _tujuanAntarLat != null &&
           _tujuanAntarLng != null;
       if (!jemputOk || !tujuanAntarOk) return false;
@@ -453,14 +582,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CategorySheet(
-        selected: _selectedCategory,
-        items: all,
-      ),
+      builder: (_) => _CategorySheet(selected: _selectedCategory, items: all),
     );
     if (picked != null) {
-      final wasPickupKategori =
-          _selectedCategory?.butuhAlamatPickup ?? false;
+      final wasPickupKategori = _selectedCategory?.butuhAlamatPickup ?? false;
       final wasOjek = _selectedCategory?.tipeLokasi == 'ojek';
       setState(() {
         _selectedCategory = picked;
@@ -535,10 +660,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       for (final item in _visibleTemplateItems(cat)) {
         if (!_templateChecked.contains(item.id)) continue;
         final qty = _templateQty[item.id] ?? 1;
-        final varianLabel =
-            (item.varianId != null && _selectedVarian != null)
-                ? ' (${_selectedVarian!.nama})'
-                : '';
+        final varianLabel = (item.varianId != null && _selectedVarian != null)
+            ? ' (${_selectedVarian!.nama})'
+            : '';
         final satuan = item.satuan.trim().isEmpty ? 'x' : item.satuan;
         rows.add({
           'keterangan':
@@ -550,15 +674,16 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     }
     if (!_useTabel) return null;
     final filled = _tabelRows
-        .where((r) =>
-            r.keteranganCtrl.text.trim().isNotEmpty || r.nominal > 0)
+        .where((r) => r.keteranganCtrl.text.trim().isNotEmpty || r.nominal > 0)
         .toList(growable: false);
     if (filled.isEmpty) return null;
     return filled
-        .map((r) => {
-              'keterangan': r.keteranganCtrl.text.trim(),
-              'nominal': r.nominal,
-            })
+        .map(
+          (r) => {
+            'keterangan': r.keteranganCtrl.text.trim(),
+            'nominal': r.nominal,
+          },
+        )
         .toList(growable: false);
   }
 
@@ -586,7 +711,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       final tipeLokasi = _selectedCategory?.tipeLokasi;
       final isOjek = tipeLokasi == 'ojek';
       final isJastipOrKurir = tipeLokasi == 'jastip' || tipeLokasi == 'kurir';
-      final order = await ref.read(biddingRepositoryProvider).createOrder(
+      final order = await ref
+          .read(biddingRepositoryProvider)
+          .createOrder(
             kategoriId: _selectedCategory!.id,
             deskripsi: _descController.text.trim().isEmpty
                 ? null
@@ -617,7 +744,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
 
       if (!mounted) return;
       setState(() => _submitting = false);
-      widget.onOrderCreated(order, _selectedCategory!);
+      final cat = _selectedCategory!;
+      final estimasiMinimum = cat.estimasiHargaAktif ? _estimasi?.estimasiHarga : null;
+      widget.onOrderCreated(order, cat, estimasiMinimum);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -644,10 +773,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            backgroundColor: AppColors.danger,
-          ),
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.danger),
         );
       }
     } catch (e) {
@@ -729,13 +855,19 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               const SizedBox(height: 14),
               _buildJadwalCard(),
             ],
-            if (cat.butuhAlamatPickup) ...[
-              const SizedBox(height: 14),
-              _buildPickupCard(),
-            ],
+            // Mutually exclusive — tipeLokasi (sistem BARU, 2 kolom
+            // Titik Jemput/Antar Ke) MENGGANTIKAN butuhAlamatPickup
+            // (sistem LAMA, 1 kolom) untuk kategori yang sudah migrasi.
+            // Render dua-duanya sebelumnya adalah bug (lihat changelog
+            // 6 Agustus 2026 (6)) — kategori dengan tipeLokasi != null
+            // TIDAK BOLEH lagi render _buildPickupCard() sama sekali,
+            // walau butuhAlamatPickup kebetulan masih true di data lama.
             if (cat.tipeLokasi != null) ...[
               const SizedBox(height: 14),
               _buildTitikLokasiCard(),
+            ] else if (cat.butuhAlamatPickup) ...[
+              const SizedBox(height: 14),
+              _buildPickupCard(),
             ],
             const SizedBox(height: 14),
             if (_estimasi != null || _loadingEstimasi) ...[
@@ -766,7 +898,11 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
-              child: KategoriIconWidget(kategori: cat, size: 26, color: AppColors.navyDark),
+              child: KategoriIconWidget(
+                kategori: cat,
+                size: 26,
+                color: AppColors.navyDark,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -898,8 +1034,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                   key: ValueKey('rincian-varian-${cat.id}'),
                   initialValue: _selectedVarian?.id,
                   isExpanded: true,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                      color: Color(0xFF4B5680)),
+                  icon: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: Color(0xFF4B5680),
+                  ),
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
@@ -1000,8 +1138,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                     ),
                   ),
                   child: checked
-                      ? const Icon(Icons.check,
-                          size: 15, color: Colors.white)
+                      ? const Icon(Icons.check, size: 15, color: Colors.white)
                       : null,
                 ),
                 const SizedBox(width: 10),
@@ -1115,8 +1252,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     );
     if (time == null || !mounted) return;
     setState(() {
-      _jadwalMulai =
-          DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      _jadwalMulai = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
     });
   }
 
@@ -1144,8 +1286,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           GestureDetector(
             onTap: _pickJadwal,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               decoration: BoxDecoration(
                 color: has
                     ? AppColors.navy.withValues(alpha: 0.04)
@@ -1278,11 +1419,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 8,
-            children: [
-              _quickChip(5000),
-              _quickChip(10000),
-              _quickChip(25000),
-            ],
+            children: [_quickChip(5000), _quickChip(10000), _quickChip(25000)],
           ),
         ],
       ),
@@ -1389,12 +1526,20 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _modeTab(label: 'Catatan', active: !_useTabel, onTap: () {
-            setState(() => _useTabel = false);
-          }),
-          _modeTab(label: 'Tabel', active: _useTabel, onTap: () {
-            setState(() => _useTabel = true);
-          }),
+          _modeTab(
+            label: 'Catatan',
+            active: !_useTabel,
+            onTap: () {
+              setState(() => _useTabel = false);
+            },
+          ),
+          _modeTab(
+            label: 'Tabel',
+            active: _useTabel,
+            onTap: () {
+              setState(() => _useTabel = true);
+            },
+          ),
         ],
       ),
     );
@@ -1427,9 +1572,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w800,
-            color: active
-                ? const Color(0xFF1A2240)
-                : const Color(0xFF8892B0),
+            color: active ? const Color(0xFF1A2240) : const Color(0xFF8892B0),
           ),
         ),
       ),
@@ -1444,10 +1587,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       style: const TextStyle(fontSize: 13, color: Color(0xFF1A2240)),
       decoration: InputDecoration(
         hintText: 'Mis. "Ayam geprek level 3, es teh, bungkus 2"',
-        hintStyle: const TextStyle(
-          fontSize: 13,
-          color: Color(0xFF8892B0),
-        ),
+        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF8892B0)),
         filled: true,
         fillColor: AppColors.bgWash,
         border: OutlineInputBorder(
@@ -1571,8 +1711,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
               decoration: InputDecoration(
                 hintText: 'Item',
-                hintStyle:
-                    const TextStyle(fontSize: 12, color: Color(0xFF8892B0)),
+                hintStyle: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF8892B0),
+                ),
                 filled: true,
                 fillColor: AppColors.bgWash,
                 isDense: true,
@@ -1580,8 +1722,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                   borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide.none,
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
               ),
             ),
           ),
@@ -1594,14 +1738,17 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               inputFormatters: [_ThousandsFormatter()],
               onChanged: (v) {
                 final digits = v.replaceAll(RegExp(r'\D'), '');
-                setState(() => row.nominal =
-                    digits.isEmpty ? 0 : int.parse(digits));
+                setState(
+                  () => row.nominal = digits.isEmpty ? 0 : int.parse(digits),
+                );
               },
               style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
               decoration: InputDecoration(
                 hintText: '0',
-                hintStyle:
-                    const TextStyle(fontSize: 12, color: Color(0xFF8892B0)),
+                hintStyle: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF8892B0),
+                ),
                 filled: true,
                 fillColor: AppColors.bgWash,
                 isDense: true,
@@ -1609,8 +1756,10 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                   borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide.none,
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
               ),
             ),
           ),
@@ -1619,8 +1768,11 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             child: _tabelRows.length > 1
                 ? IconButton(
                     padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.close,
-                        size: 16, color: AppColors.danger),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: AppColors.danger,
+                    ),
                     onPressed: () => setState(() {
                       row.dispose();
                       _tabelRows.removeAt(i);
@@ -1645,22 +1797,55 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       }
       return;
     }
-    if (_pickupLat == null || _pickupLng == null) return;
-    final tujuanLat = _displayLat;
-    final tujuanLng = _displayLng;
+
+    // Sumber titik asal/tujuan beda per sistem — mutually exclusive,
+    // sama pola dengan render kartu (_buildTitikLokasiCard vs
+    // _buildPickupCard, lihat build()). Sistem BARU (tipeLokasi != null,
+    // ojek/jastip/kurir): asal = titik jemput (_jemputLat/Lng, auto-GPS
+    // atau manual), tujuan = titik antar yang dipilih user
+    // (_tujuanAntarLat/Lng) — BUKAN _displayLat/Lng (itu GPS device saat
+    // ini, cuma relevan sebagai fallback asal untuk sistem lama). Sistem
+    // LAMA (tipeLokasi == null): asal = _pickupLat/Lng, tujuan = GPS
+    // device (_displayLat/Lng), seperti sebelumnya — tidak diubah.
+    final double? asalLat;
+    final double? asalLng;
+    final double? tujuanLat;
+    final double? tujuanLng;
+    if (cat.tipeLokasi != null) {
+      asalLat = _jemputLat;
+      asalLng = _jemputLng;
+      tujuanLat = _tujuanAntarLat;
+      tujuanLng = _tujuanAntarLng;
+    } else {
+      asalLat = _pickupLat;
+      asalLng = _pickupLng;
+      tujuanLat = _displayLat;
+      tujuanLng = _displayLng;
+    }
+    if (asalLat == null || asalLng == null) return;
     if (tujuanLat == null || tujuanLng == null) return;
+    // Salin ke local non-nullable — closure Timer async di bawah tidak
+    // bisa mewarisi null-check di atas (Dart tidak promote var yang
+    // di-capture closure), jadi perlu variabel baru yang sudah pasti
+    // non-null saat closure dibuat.
+    final double reqAsalLat = asalLat;
+    final double reqAsalLng = asalLng;
+    final double reqTujuanLat = tujuanLat;
+    final double reqTujuanLng = tujuanLng;
 
     _estimasiDebounce = Timer(const Duration(milliseconds: 400), () async {
       if (!mounted) return;
       final ticket = ++_estimasiTicket;
       setState(() => _loadingEstimasi = true);
       try {
-        final result = await ref.read(biddingRepositoryProvider).estimasiHarga(
+        final result = await ref
+            .read(biddingRepositoryProvider)
+            .estimasiHarga(
               kategoriId: cat.id,
-              pickupLat: _pickupLat!,
-              pickupLng: _pickupLng!,
-              tujuanLat: tujuanLat,
-              tujuanLng: tujuanLng,
+              pickupLat: reqAsalLat,
+              pickupLng: reqAsalLng,
+              tujuanLat: reqTujuanLat,
+              tujuanLng: reqTujuanLng,
             );
         if (!mounted || ticket != _estimasiTicket) return;
         setState(() {
@@ -1669,13 +1854,15 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           if (!_budgetFromEstimasi &&
               _budget != _budgetFloor &&
               _budget != _budgetMin) {
-            // user manual adjust → jangan timpa
+            // user manual adjust → jangan timpa, tapi tetap tegakkan
+            // lantai baru (estimasi ongkir bisa naik dari titik lama).
+            if (_budget < _budgetMin) _budget = _budgetMin;
           } else {
             final clamped = result.estimasiHarga < _budgetMin
                 ? _budgetMin
                 : (result.estimasiHarga > _budgetMax
-                    ? _budgetMax
-                    : result.estimasiHarga);
+                      ? _budgetMax
+                      : result.estimasiHarga);
             _budget = clamped;
             _budgetFromEstimasi = true;
           }
@@ -1694,12 +1881,12 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     final initial = (_pickupLat != null && _pickupLng != null)
         ? gmaps.LatLng(_pickupLat!, _pickupLng!)
         : null;
-    final result =
-        await Navigator.of(context).push<GooglePickupMapPickerResult>(
-      MaterialPageRoute(
-        builder: (_) => GooglePickupMapPickerScreen(initial: initial),
-      ),
-    );
+    final result = await Navigator.of(context)
+        .push<GooglePickupMapPickerResult>(
+          MaterialPageRoute(
+            builder: (_) => GooglePickupMapPickerScreen(initial: initial),
+          ),
+        );
     if (result == null || !mounted) return;
     setState(() {
       _pickupAlamat = result.alamat;
@@ -1712,57 +1899,66 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   // ── Mekanisme lokasi dua-titik BARU (tipe_lokasi: ojek/jastip/kurir) ──
 
   Future<void> _pickJemputLocation() async {
+    // Label field pertama beda konteks per kategori — Jastip = belanja
+    // (bukan jemput orang), ojek/kurir tetap "Titik Jemput" seperti
+    // sebelumnya. Langkah kecil pertama dari rencana Jastip Multi-Lokasi
+    // (lihat DOKUMENTASI_ZASHA.md § 10) — MURNI ganti teks, struktur form
+    // 2-titik belum berubah.
+    final title = _selectedCategory?.tipeLokasi == 'jastip'
+        ? 'Tempat Beli'
+        : 'Titik Jemput';
     final initial = (_jemputLat != null && _jemputLng != null)
         ? gmaps.LatLng(_jemputLat!, _jemputLng!)
         : null;
-    final result =
-        await Navigator.of(context).push<GooglePickupMapPickerResult>(
-      MaterialPageRoute(
-        builder: (_) => GooglePickupMapPickerScreen(
-          initial: initial,
-          title: 'Titik Jemput',
-        ),
-      ),
-    );
+    final result = await Navigator.of(context)
+        .push<GooglePickupMapPickerResult>(
+          MaterialPageRoute(
+            builder: (_) => GooglePickupMapPickerScreen(
+              initial: initial,
+              title: title,
+            ),
+          ),
+        );
     if (result == null || !mounted) return;
-    setState(() {
-      _jemputAlamat = result.alamat;
-      _jemputLat = result.lat;
-      _jemputLng = result.lng;
-    });
-    _maybeUpdateRoutePolyline();
+    _setJemputTitik(lat: result.lat, lng: result.lng, alamat: result.alamat);
   }
 
   Future<void> _pickTujuanAntarLocation() async {
     final tipeLokasi = _selectedCategory?.tipeLokasi;
-    final title =
-        tipeLokasi == 'ojek' ? 'Antar Ke (Tujuan)' : 'Antar Ke (Pelanggan)';
+    final title = tipeLokasi == 'ojek'
+        ? 'Antar Ke (Tujuan)'
+        : 'Antar Ke (Pelanggan)';
     final initial = (_tujuanAntarLat != null && _tujuanAntarLng != null)
         ? gmaps.LatLng(_tujuanAntarLat!, _tujuanAntarLng!)
         : null;
-    final result =
-        await Navigator.of(context).push<GooglePickupMapPickerResult>(
-      MaterialPageRoute(
-        builder: (_) => GooglePickupMapPickerScreen(
-          initial: initial,
-          title: title,
-        ),
-      ),
-    );
+    final result = await Navigator.of(context)
+        .push<GooglePickupMapPickerResult>(
+          MaterialPageRoute(
+            builder: (_) =>
+                GooglePickupMapPickerScreen(initial: initial, title: title),
+          ),
+        );
     if (result == null || !mounted) return;
-    setState(() {
-      _tujuanAntarAlamat = result.alamat;
-      _tujuanAntarLat = result.lat;
-      _tujuanAntarLng = result.lng;
-    });
-    _maybeUpdateRoutePolyline();
+    _setTujuanAntarTitik(
+      lat: result.lat,
+      lng: result.lng,
+      alamat: result.alamat,
+    );
   }
 
   Widget _buildTitikLokasiCard() {
     final tipeLokasi = _selectedCategory?.tipeLokasi;
     if (tipeLokasi == null) return const SizedBox.shrink();
-    final labelTujuanAntar =
-        tipeLokasi == 'ojek' ? 'Antar Ke (Tujuan)' : 'Antar Ke (Pelanggan)';
+    final labelTujuanAntar = tipeLokasi == 'ojek'
+        ? 'Antar Ke (Tujuan)'
+        : 'Antar Ke (Pelanggan)';
+    // Jastip: field pertama = tempat belanja, bukan jemput orang — label
+    // lebih sesuai konteks. ojek/kurir tidak berubah. Lihat catatan di
+    // _pickJemputLocation().
+    final labelJemput = tipeLokasi == 'jastip' ? 'Tempat Beli' : 'Titik Jemput';
+    final placeholderJemput = tipeLokasi == 'jastip'
+        ? 'Pilih tempat/toko beli barang'
+        : 'Pilih titik jemput';
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1778,9 +1974,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           ),
           const SizedBox(height: 12),
           _buildTitikLokasiRow(
-            label: 'Titik Jemput',
+            label: labelJemput,
             alamat: _jemputAlamat,
-            placeholder: 'Pilih titik jemput',
+            placeholder: placeholderJemput,
             icon: Icons.pin_drop_outlined,
             onTap: _pickJemputLocation,
           ),
@@ -1868,8 +2064,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   Widget _buildPickupCard() {
     final hasPickup = _pickupAlamat != null && _pickupAlamat!.isNotEmpty;
     final labelPickup =
-        _selectedCategory?.labelAlamatPickup?.toUpperCase() ??
-            'ALAMAT PICKUP';
+        _selectedCategory?.labelAlamatPickup?.toUpperCase() ?? 'ALAMAT PICKUP';
     final hasCustomLabel = _selectedCategory?.labelAlamatPickup != null;
     final placeholder = hasCustomLabel
         ? 'Pilih ${_selectedCategory!.labelAlamatPickup!.toLowerCase()}'
@@ -1899,8 +2094,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           GestureDetector(
             onTap: _pickPickupLocation,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               decoration: BoxDecoration(
                 color: hasPickup
                     ? AppColors.navy.withValues(alpha: 0.04)
@@ -1929,8 +2123,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color:
-                            hasPickup ? AppColors.navy : AppColors.slate400,
+                        color: hasPickup ? AppColors.navy : AppColors.slate400,
                       ),
                     ),
                   ),
@@ -1992,8 +2185,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.calculate_outlined,
-              size: 18, color: AppColors.navy),
+          const Icon(Icons.calculate_outlined, size: 18, color: AppColors.navy),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -2039,41 +2231,67 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: (_isFormValid && !_submitting) ? _cariMitra : null,
-            icon: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.4,
-                      color: AppColors.navyDark,
-                    ),
-                  )
-                : const Icon(Icons.search, size: 22),
-            label: Text(
-              _submitting ? 'Mencari mitra…' : 'Cari Mitra',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // SEMENTARA — debug lapangan bug polyline. HAPUS bersama
+            // _lastDebugMsg/_debugSnack setelah root cause dikonfirmasi
+            // fix di lapangan.
+            if (_lastDebugMsg != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  _lastDebugMsg!,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.slate600,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.gold,
-              foregroundColor: AppColors.navyDark,
-              disabledBackgroundColor: AppColors.slate200,
-              disabledForegroundColor: AppColors.slate400,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              elevation: 6,
-              shadowColor: AppColors.gold.withValues(alpha: 0.5),
-            ),
+            _buildCtaButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCtaButton() {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: (_isFormValid && !_submitting) ? _cariMitra : null,
+        icon: _submitting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: AppColors.navyDark,
+                ),
+              )
+            : const Icon(Icons.search, size: 22),
+        label: Text(
+          _submitting ? 'Mencari mitra…' : 'Cari Mitra',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
           ),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.gold,
+          foregroundColor: AppColors.navyDark,
+          disabledBackgroundColor: AppColors.slate200,
+          disabledForegroundColor: AppColors.slate400,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          elevation: 6,
+          shadowColor: AppColors.gold.withValues(alpha: 0.5),
         ),
       ),
     );
@@ -2121,12 +2339,23 @@ String _formatRp(int n) {
 // Nama bulan hand-rolled (bukan DateFormat 'id_ID') — app tidak pernah
 // panggil initializeDateFormatting, locale id_ID belum tentu ter-load.
 const List<String> _bulanSingkatId = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 String _formatJadwal(DateTime d) {
-  final jam = '${d.hour.toString().padLeft(2, '0')}'
+  final jam =
+      '${d.hour.toString().padLeft(2, '0')}'
       ':${d.minute.toString().padLeft(2, '0')}';
   return '${d.day} ${_bulanSingkatId[d.month - 1]} ${d.year} · $jam';
 }
@@ -2175,7 +2404,11 @@ class _CategorySheet extends StatelessWidget {
             final isSelected = selected?.id == k.id;
             return ListTile(
               onTap: () => Navigator.of(context).pop(k),
-              leading: KategoriIconWidget(kategori: k, size: 24, color: AppColors.navyDark),
+              leading: KategoriIconWidget(
+                kategori: k,
+                size: 24,
+                color: AppColors.navyDark,
+              ),
               title: Text(k.nama),
               subtitle: Text('Mulai ${_formatRp(k.hargaMinimum)}'),
               trailing: isSelected

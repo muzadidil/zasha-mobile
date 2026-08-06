@@ -74,3 +74,113 @@ Future<gmaps.BitmapDescriptor>? _zashaDestinationMarkerFuture;
 Future<gmaps.BitmapDescriptor> zashaDestinationMarkerIcon() {
   return _zashaDestinationMarkerFuture ??= buildZashaDestinationMarker();
 }
+
+/// Marker titik jemput/awal rute (route-origin di OrderFlowMap) — dot hitam
+/// solid dengan ring putih tipis, senada warna garis polyline. BUKAN pin
+/// gmaps default.
+Future<gmaps.BitmapDescriptor> buildZashaRouteOriginMarker({
+  double size = 90,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final center = Offset(size / 2, size / 2);
+
+  final ringPaint = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = size * 0.1;
+  canvas.drawCircle(center, size * 0.32, ringPaint);
+
+  final corePaint = Paint()..color = Colors.black;
+  canvas.drawCircle(center, size * 0.28, corePaint);
+
+  final image =
+      await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  return gmaps.BitmapDescriptor.bytes(
+    bytes!.buffer.asUint8List(),
+    width: 32,
+    height: 32,
+  );
+}
+
+Future<gmaps.BitmapDescriptor>? _zashaRouteOriginMarkerFuture;
+
+/// Cache module-level — sekali generate, dipakai ulang selama app hidup.
+Future<gmaps.BitmapDescriptor> zashaRouteOriginMarkerIcon() {
+  return _zashaRouteOriginMarkerFuture ??= buildZashaRouteOriginMarker();
+}
+
+/// Marker titik tujuan/akhir rute (route-destination di OrderFlowMap) —
+/// bendera finish kotak-kotak (checkered flag) hitam-putih di atas tongkat
+/// hitam, menandakan "tujuan/selesai". BUKAN pin gmaps default.
+Future<gmaps.BitmapDescriptor> buildZashaRouteFinishMarker({
+  double size = 110,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+
+  // Tongkat bendera — hitam, vertikal, dari bawah (anchor) ke atas.
+  final poleWidth = size * 0.06;
+  final poleTop = size * 0.12;
+  final poleBottom = size * 0.92;
+  final poleX = size * 0.28;
+  final polePaint = Paint()
+    ..color = Colors.black
+    ..strokeWidth = poleWidth
+    ..strokeCap = StrokeCap.round;
+  canvas.drawLine(
+    Offset(poleX, poleTop),
+    Offset(poleX, poleBottom),
+    polePaint,
+  );
+
+  // Bendera kotak-kotak — persegi kecil di ujung atas tongkat, sisi kanan.
+  final flagLeft = poleX;
+  final flagTop = poleTop;
+  final flagWidth = size * 0.5;
+  final flagHeight = size * 0.34;
+  final cols = 4;
+  final rows = 3;
+  final cellW = flagWidth / cols;
+  final cellH = flagHeight / rows;
+
+  // Latar putih dulu, lalu kotak hitam selang-seling (pola catur klasik).
+  final whitePaint = Paint()..color = Colors.white;
+  canvas.drawRect(
+    Rect.fromLTWH(flagLeft, flagTop, flagWidth, flagHeight),
+    whitePaint,
+  );
+  final blackPaint = Paint()..color = Colors.black;
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      if ((r + c).isEven) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            flagLeft + c * cellW,
+            flagTop + r * cellH,
+            cellW,
+            cellH,
+          ),
+          blackPaint,
+        );
+      }
+    }
+  }
+
+  final image =
+      await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  return gmaps.BitmapDescriptor.bytes(
+    bytes!.buffer.asUint8List(),
+    width: 40,
+    height: 40,
+  );
+}
+
+Future<gmaps.BitmapDescriptor>? _zashaRouteFinishMarkerFuture;
+
+/// Cache module-level — sekali generate, dipakai ulang selama app hidup.
+Future<gmaps.BitmapDescriptor> zashaRouteFinishMarkerIcon() {
+  return _zashaRouteFinishMarkerFuture ??= buildZashaRouteFinishMarker();
+}

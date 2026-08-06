@@ -68,12 +68,20 @@ class _OrderFlowMapState extends State<OrderFlowMap>
   )..addListener(_onMitraAnimTick);
 
   gmaps.BitmapDescriptor? _pelangganIcon;
+  gmaps.BitmapDescriptor? _routeOriginIcon;
+  gmaps.BitmapDescriptor? _routeFinishIcon;
 
   @override
   void initState() {
     super.initState();
     zashaDestinationMarkerIcon().then((icon) {
       if (mounted) setState(() => _pelangganIcon = icon);
+    });
+    zashaRouteOriginMarkerIcon().then((icon) {
+      if (mounted) setState(() => _routeOriginIcon = icon);
+    });
+    zashaRouteFinishMarkerIcon().then((icon) {
+      if (mounted) setState(() => _routeFinishIcon = icon);
     });
   }
 
@@ -160,6 +168,41 @@ class _OrderFlowMapState extends State<OrderFlowMap>
           flat: true,
           infoWindow: gmaps.InfoWindow(title: widget.mitraNama ?? 'Mitra'),
         ),
+      // Marker awal/akhir rute jemput→tujuan (kategori tipe_lokasi: ojek/
+      // jastip/kurir, lihat OrderFormContent) — cuma mode radar (step form,
+      // sebelum order dibuat; sama gate dengan polylines di bawah). Titik
+      // diambil dari points.first/last polyline itu sendiri (bukan props
+      // baru) — polyline SELALU origin→dest untuk kasus ini (lihat
+      // _maybeUpdateRoutePolyline di OrderFormContent), jadi tidak perlu
+      // data terpisah. ID unik (bukan 'pelanggan') supaya tidak bentrok
+      // dengan marker "Lokasi kamu" di atas — dua-duanya boleh tumpang
+      // tindih visual kalau device pas di titik jemput (auto-GPS ojek).
+      if (widget.mode == OrderFlowMapMode.radar &&
+          widget.polylines.isNotEmpty &&
+          widget.polylines.first.points.length >= 2) ...[
+        gmaps.Marker(
+          markerId: const gmaps.MarkerId('route-origin'),
+          position: widget.polylines.first.points.first,
+          icon: _routeOriginIcon ??
+              gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                gmaps.BitmapDescriptor.hueAzure,
+              ),
+          anchor: const Offset(0.5, 0.5),
+          zIndexInt: 2,
+          infoWindow: const gmaps.InfoWindow(title: 'Titik jemput'),
+        ),
+        gmaps.Marker(
+          markerId: const gmaps.MarkerId('route-destination'),
+          position: widget.polylines.first.points.last,
+          icon: _routeFinishIcon ??
+              gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                gmaps.BitmapDescriptor.hueOrange,
+              ),
+          anchor: const Offset(0.25, 1),
+          zIndexInt: 2,
+          infoWindow: const gmaps.InfoWindow(title: 'Tujuan'),
+        ),
+      ],
     };
 
     // gesturesEnabled sepenuhnya ditentukan host per step (bug fix: dulu

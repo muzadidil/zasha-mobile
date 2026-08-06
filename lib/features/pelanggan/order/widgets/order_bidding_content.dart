@@ -74,6 +74,11 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
   List<OrderOffer> _apiOffers = const [];
   final Set<int> _rejectedOfferIds = <int>{};
   late int _currentBid = widget.initialOrder.hargaAjuan;
+  // Nilai tawaran yang sedang di-staging lokal (belum dikirim ke server).
+  // Tiap tap "Naikkan" cuma menambah nilai ini — TIDAK ada network call.
+  // Baru dikirim (raiseHarga, sekali) saat tombol "Naikkan Tawaran" commit
+  // ditekan — pola 2-tahap ala inDrive, ganti dari tiap-tap-langsung-PATCH.
+  late int _pendingBid = _currentBid;
   bool _matched = false;
   // Di sumber asli dipakai untuk hargaDeal fallback saat construct
   // MatchedScreen langsung. Di sini transisi lewat widget.onMatched(_order)
@@ -292,11 +297,25 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
     }
   }
 
-  Future<void> _onPlus() async {
+  // Staging lokal — cuma nambah _pendingBid, TANPA network call. Baru
+  // dikirim ke server sekali lewat _onCommitBid saat user tegas menekan
+  // tombol commit (lihat komentar deklarasi _pendingBid).
+  void _onPlus() {
     if (_raisingHarga || _accepting || _timedOut || _cancellingForTimeout) {
       return;
     }
-    final target = _currentBid + widget.step;
+    setState(() => _pendingBid += widget.step);
+  }
+
+  Future<void> _onCommitBid() async {
+    if (_raisingHarga ||
+        _accepting ||
+        _timedOut ||
+        _cancellingForTimeout ||
+        _pendingBid == _currentBid) {
+      return;
+    }
+    final target = _pendingBid;
     setState(() => _raisingHarga = true);
     try {
       final updated = await ref
@@ -310,6 +329,7 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
       setState(() {
         _order = updated;
         _currentBid = updated.hargaAjuan;
+        _pendingBid = updated.hargaAjuan;
         _raisingHarga = false;
       });
     } on ApiException catch (e) {
@@ -685,7 +705,7 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _formatRp(_currentBid),
+                    _formatRp(_pendingBid),
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -693,11 +713,54 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
                       letterSpacing: -0.3,
                     ),
                   ),
+                  // Selisih staging lokal vs tawaran yang sudah tersimpan
+                  // di server — cuma tampil kalau ada perubahan belum
+                  // di-commit, supaya user tahu tombol "Naikkan Tawaran"
+                  // di bawah masih menunggu ditekan.
+                  if (_pendingBid != _currentBid) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tawaran tersimpan: ${_formatRp(_currentBid)}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: (_raisingHarga ||
+                              _accepting ||
+                              _timedOut ||
+                              _cancellingForTimeout)
+                          ? null
+                          : _onPlus,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text('Naikkan ${_formatRp(widget.step)}'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                        disabledForegroundColor: Colors.white38,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _raisingHarga ? null : _onPlus,
+                      onPressed: (_raisingHarga || _pendingBid == _currentBid)
+                          ? null
+                          : _onCommitBid,
                       icon: Icon(
                         _raisingHarga
                             ? Icons.hourglass_top
@@ -705,9 +768,7 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
                         size: 18,
                       ),
                       label: Text(
-                        _raisingHarga
-                            ? 'Mengirim…'
-                            : 'Naikkan ${_formatRp(widget.step)}',
+                        _raisingHarga ? 'Mengirim…' : 'Naikkan Tawaran',
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.gold,

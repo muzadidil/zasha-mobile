@@ -47,8 +47,10 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   static const double _defaultLat = -8.1845;
   static const double _defaultLng = 113.6681;
 
-  // Sinkron dengan konstanta di OrderFormContent/_BiddingScreen lama.
-  static const int _budgetStep = 5000;
+  // Sinkron dengan konstanta di OrderFormContent. Step kenaikan/penurunan
+  // budget saat mitra tawar + step staging di bidding. PERUBAHAN: 5000→1000
+  // (Batch 8) untuk granularitas lebih halus di layar bidding.
+  static const int _budgetStep = 1000;
   static const int _budgetFloor = 10000;
 
   // Disimpan untuk iterasi berikutnya (animateCamera zoom-out radar,
@@ -61,6 +63,13 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   // header, hargaMinimum). Tetap state host, TIDAK masuk notifier (objek UI
   // dashboard, bukan domain order).
   Kategori? _kategori;
+
+  // Estimasi ongkir (dari OrderFormContent.onOrderCreated) — kalau ada,
+  // dipakai sebagai lantai tawaran OrderBiddingContent MENGGANTIKAN
+  // _kategori.hargaMinimum statis (kategori tipeLokasi != null: ojek/
+  // jastip/kurir). Null = kategori tanpa estimasi aktif, fallback ke
+  // hargaMinimum seperti sebelumnya.
+  int? _estimasiMinimum;
 
   // Data peta yang di-feed dari OrderMatchedContent (dia yang pegang logic
   // OSRM + Pusher lokasi mitra; host cuma render lewat OrderFlowMap).
@@ -453,13 +462,14 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
         child = OrderFormContent(
           initialKategoriId: widget.initialKategoriId,
           scrollController: scrollController,
-          onOrderCreated: (createdOrder, kategori) {
+          onOrderCreated: (createdOrder, kategori, estimasiMinimum) {
             // Clear polyline form (jemput→tujuan) — step berikutnya
             // (searching/matched) punya sumber polyline sendiri
             // (OrderMatchedContent.onPolylinesUpdated), field _polylines
             // dipakai bersama tapi tidak boleh sisa nyangkut punya form.
             setState(() {
               _kategori = kategori;
+              _estimasiMinimum = estimasiMinimum;
               _polylines = const [];
             });
             ref.read(orderFlowProvider.notifier).submitOrder(createdOrder);
@@ -500,9 +510,14 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
             initialOrder: order,
             kategori: _kategori!,
             step: _budgetStep,
-            minimum: _kategori!.hargaMinimum > 0
-                ? _kategori!.hargaMinimum
-                : _budgetFloor,
+            // Estimasi ongkir (kalau ada, dari form) MENGGANTIKAN
+            // hargaMinimum statis kategori — lantai tawaran ikut jarak
+            // jemput→tujuan riil, bukan angka flat kategori. Lihat
+            // _estimasiMinimum di atas.
+            minimum: _estimasiMinimum ??
+                (_kategori!.hargaMinimum > 0
+                    ? _kategori!.hargaMinimum
+                    : _budgetFloor),
             scrollController: scrollController,
             // Order dibatalkan (tombol "Batalkan pencarian" / back header —
             // API cancel sudah dipanggil di dalam content) → balik ke form.

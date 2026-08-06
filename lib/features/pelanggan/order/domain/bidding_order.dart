@@ -146,6 +146,17 @@ class BiddingOrder {
   final JastipTokoRef? jastipToko;
   final TitikLokasi? titikLokasi;
 
+  /// Titik pickup SEBENARNYA untuk order Jastip Produk (katalog) —
+  /// backend: `BiddingPresenter::order()`, field `alamat_pickup_lat/lng`.
+  /// Untuk order multi-warung, ini adalah warung ANCHOR (warung terjauh
+  /// dari pelanggan di antara semua produk di keranjang, dihitung
+  /// `JastipMultiWarungOngkirService::anchor()`) — BUKAN lokasi akun toko
+  /// (`jastipToko.lat/lng`), yang bisa beda jauh dari warung asal produk.
+  /// Null untuk order lama sebelum field ini ada di backend, atau kategori
+  /// non-jastip — pemakai (mis. peta tracking) harus fallback ke jastipToko.
+  final double? alamatPickupLat;
+  final double? alamatPickupLng;
+
   /// Order toko sudah dilempar ke kurir lain (pemilik toko sedang mengantar
   /// order lain) tapi belum ada kurir yang mengambil.
   ///
@@ -194,6 +205,8 @@ class BiddingOrder {
     this.mitraLocation,
     this.jastipToko,
     this.titikLokasi,
+    this.alamatPickupLat,
+    this.alamatPickupLng,
     this.menungguKurir = false,
     this.pesananDibawa = 1,
   });
@@ -270,6 +283,12 @@ class BiddingOrder {
       titikLokasi: json['titik_lokasi'] == null
           ? null
           : TitikLokasi.fromJson(json['titik_lokasi'] as Map<String, dynamic>),
+      alamatPickupLat: json['alamat_pickup_lat'] == null
+          ? null
+          : _toDouble(json['alamat_pickup_lat']),
+      alamatPickupLng: json['alamat_pickup_lng'] == null
+          ? null
+          : _toDouble(json['alamat_pickup_lng']),
       // Absent di backend lama → false (perilaku lama, tidak ada jalur kurir).
       menungguKurir: json['menunggu_kurir'] == true,
       // Absent (backend lama / status di luar sepakat-berjalan) → 1 = normal.
@@ -326,6 +345,8 @@ class BiddingOrder {
       mitraLocation: mitraLocation ?? this.mitraLocation,
       jastipToko: jastipToko,
       titikLokasi: titikLokasi,
+      alamatPickupLat: alamatPickupLat,
+      alamatPickupLng: alamatPickupLng,
       menungguKurir: menungguKurir,
       pesananDibawa: pesananDibawa ?? this.pesananDibawa,
     );

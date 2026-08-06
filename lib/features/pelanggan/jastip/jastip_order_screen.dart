@@ -1258,7 +1258,18 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
   gmaps.LatLng get _pelangganPos =>
       gmaps.LatLng(widget.order.lokasiLat, widget.order.lokasiLng);
 
+  /// Titik pickup untuk peta/rute. PRIORITAS: `alamat_pickup_lat/lng` —
+  /// untuk order multi-warung ini adalah warung ANCHOR (warung terjauh dari
+  /// pelanggan di antara semua produk keranjang), yang bisa beda jauh dari
+  /// lokasi akun toko. FALLBACK: `jastipToko.lat/lng` — cuma untuk order
+  /// lama sebelum backend mengirim alamat_pickup_lat/lng (backward compat,
+  /// supaya peta tidak blank).
   gmaps.LatLng? get _tokoPos {
+    final pickupLat = widget.order.alamatPickupLat;
+    final pickupLng = widget.order.alamatPickupLng;
+    if (pickupLat != null && pickupLng != null) {
+      return gmaps.LatLng(pickupLat, pickupLng);
+    }
     final toko = widget.order.jastipToko;
     if (toko == null) return null;
     return gmaps.LatLng(toko.lat, toko.lng);
