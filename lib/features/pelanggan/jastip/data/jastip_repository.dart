@@ -212,6 +212,7 @@ class JastipRepository {
     required double lat,
     required double lng,
     String? catatan,
+    String? kodeVoucher,
   }) async {
     if (items.isEmpty) {
       throw ApiException('Keranjang kosong, tidak bisa checkout.');
@@ -244,6 +245,8 @@ class JastipRepository {
           'lng': lng,
           if (catatan != null && catatan.trim().isNotEmpty)
             'catatan': catatan.trim(),
+          if (kodeVoucher != null && kodeVoucher.trim().isNotEmpty)
+            'kode_voucher': kodeVoucher.trim(),
         },
       );
       final raw = res.data;

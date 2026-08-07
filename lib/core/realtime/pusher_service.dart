@@ -158,8 +158,8 @@ class PusherService {
   }
 
   /// Subscribe ke `private-order.{uuid}`. Return broadcast stream untuk
-  /// 5 event: TawaranMasuk, OrderStatusChanged, OrderSepakat, OrderBerjalan,
-  /// MitraLocationUpdated.
+  /// 6 event: TawaranMasuk, OrderStatusChanged, OrderSepakat, OrderBerjalan,
+  /// MitraLocationUpdated, RincianItemDikoreksi.
   ///
   /// Caller WAJIB `.cancel()` subscription-nya di dispose() + panggil
   /// `unsubscribeOrder(uuid)` untuk decrement ref count.
@@ -194,7 +194,7 @@ class PusherService {
         ),
       );
 
-      // Bind 5 event SEBELUM subscribe — supaya kalau frame pertama datang
+      // Bind 6 event SEBELUM subscribe — supaya kalau frame pertama datang
       // immediately after pusher:subscription_succeeded, listener-nya udah
       // siap. bind() return Stream<ChannelReadEvent>; sub-nya nyalain stream.
       eventSubs.addAll([
@@ -222,6 +222,11 @@ class PusherService {
               controller,
               () => MitraLocationUpdatedEvent.fromJson(_payload(e)),
               'MitraLocationUpdated',
+            )),
+        ch.bind('RincianItemDikoreksi').listen((e) => _safeEmit(
+              controller,
+              () => RincianItemDikoreksiEvent.fromJson(_payload(e)),
+              'RincianItemDikoreksi',
             )),
       ]);
 
@@ -547,6 +552,50 @@ class MitraLocationUpdatedEvent extends OrderRealtimeEvent {
       lat: _toDouble(json['lat']),
       lng: _toDouble(json['lng']),
       updatedAt: _parseDate(json['updated_at']),
+    );
+  }
+}
+
+/// `RincianItemDikoreksi` — mitra koreksi harga 1 item di 1 titik pickup
+/// jastip multi-lokasi (jastip §5.3-5.4 master spec). Payload dari
+/// `app/Events/RincianItemDikoreksi.php`: order_uuid, item_id, nama_item,
+/// qty, harga_satuan_lama, harga_satuan_baru, lokasi_nama, status,
+/// koreksi_expired_at. TIDAK ADA aksi tolak — pelanggan cuma diam (auto-
+/// accept 60 detik, lazy-resolve server) atau edit+kunci manual.
+class RincianItemDikoreksiEvent extends OrderRealtimeEvent {
+  final String orderUuid;
+  final int itemId;
+  final String namaItem;
+  final int qty;
+  final int hargaSatuanLama;
+  final int hargaSatuanBaru;
+  final String lokasiNama;
+  final String status;
+  final DateTime? koreksiExpiredAt;
+
+  const RincianItemDikoreksiEvent({
+    required this.orderUuid,
+    required this.itemId,
+    required this.namaItem,
+    required this.qty,
+    required this.hargaSatuanLama,
+    required this.hargaSatuanBaru,
+    required this.lokasiNama,
+    required this.status,
+    required this.koreksiExpiredAt,
+  });
+
+  factory RincianItemDikoreksiEvent.fromJson(Map<String, dynamic> json) {
+    return RincianItemDikoreksiEvent(
+      orderUuid: (json['order_uuid'] ?? '') as String,
+      itemId: (json['item_id'] as num?)?.toInt() ?? 0,
+      namaItem: (json['nama_item'] ?? '') as String,
+      qty: (json['qty'] as num?)?.toInt() ?? 0,
+      hargaSatuanLama: (json['harga_satuan_lama'] as num?)?.toInt() ?? 0,
+      hargaSatuanBaru: (json['harga_satuan_baru'] as num?)?.toInt() ?? 0,
+      lokasiNama: (json['lokasi_nama'] ?? '') as String,
+      status: (json['status'] ?? '') as String,
+      koreksiExpiredAt: _parseDate(json['koreksi_expired_at']),
     );
   }
 }

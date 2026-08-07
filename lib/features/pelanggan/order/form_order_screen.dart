@@ -1862,7 +1862,9 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       case OrderStatusChangedEvent(status: final s):
         // Status change apa pun → refetch. Gak risk salah render.
         if (s.isNotEmpty) _poll();
-      case OrderBerjalanEvent() || MitraLocationUpdatedEvent():
+      case OrderBerjalanEvent() ||
+          MitraLocationUpdatedEvent() ||
+          RincianItemDikoreksiEvent():
         // Tidak relevan di bidding screen (status pre-sepakat) — diabaikan.
         break;
     }

@@ -45,6 +45,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
   // dikirim ke backend tetap lat/lng/alamat text, cuma sumbernya GPS).
   static const AlamatMode _alamatMode = AlamatMode.gps;
   final TextEditingController _catatanCtrl = TextEditingController();
+  final TextEditingController _voucherCtrl = TextEditingController();
 
   /// True selama POST create order in-flight. UI: tombol disable + spinner
   /// + alamat picker non-interactive (cegah ganti mode mid-submit).
@@ -107,6 +108,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
   @override
   void dispose() {
     _catatanCtrl.dispose();
+    _voucherCtrl.dispose();
     super.dispose();
   }
 
@@ -148,6 +150,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
             lat: coord.lat,
             lng: coord.lng,
             catatan: _catatanCtrl.text,
+            kodeVoucher: _voucherCtrl.text,
           );
       if (!mounted) return;
 
@@ -318,6 +321,7 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
           : _CartContent(
               cart: cart,
               catatanCtrl: _catatanCtrl,
+              voucherCtrl: _voucherCtrl,
               ongkir: _ongkir,
             ),
       bottomNavigationBar: cart.isEmpty
@@ -338,11 +342,13 @@ class _JastipCartScreenState extends ConsumerState<JastipCartScreen> {
 class _CartContent extends ConsumerWidget {
   final JastipCartState cart;
   final TextEditingController catatanCtrl;
+  final TextEditingController voucherCtrl;
   final _OngkirEstimasi ongkir;
 
   const _CartContent({
     required this.cart,
     required this.catatanCtrl,
+    required this.voucherCtrl,
     required this.ongkir,
   });
 
@@ -362,6 +368,11 @@ class _CartContent extends ConsumerWidget {
         const _SectionLabel('Catatan untuk Penjual (opsional)'),
         const SizedBox(height: 8),
         _CatatanField(controller: catatanCtrl),
+
+        const SizedBox(height: 18),
+        const _SectionLabel('Kode Voucher (opsional)'),
+        const SizedBox(height: 8),
+        _VoucherField(controller: voucherCtrl),
 
         const SizedBox(height: 18),
         const _SectionLabel('Ringkasan Biaya'),
@@ -692,6 +703,48 @@ class _CatatanField extends StatelessWidget {
         maxLines: 4,
         decoration: const InputDecoration(
           hintText: 'Mis. minta tolong dipisahin saus pedasnya.',
+          hintStyle: TextStyle(
+            fontSize: 13,
+            color: AppColors.slate400,
+            fontWeight: FontWeight.w500,
+          ),
+          border: InputBorder.none,
+          contentPadding: EdgeInsets.fromLTRB(12, 12, 12, 12),
+          isDense: true,
+        ),
+        style: const TextStyle(
+          fontSize: 13,
+          color: AppColors.slate800,
+          height: 1.4,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Voucher field ──────────────────────────────────────────────────────
+//
+// Divalidasi backend saat submit (bukan real-time) — kalau kode salah/
+// kadaluarsa/kuota habis, order gagal dibuat dengan pesan error dari
+// server. Lihat JastipOrderApiController::store() (kode_voucher).
+
+class _VoucherField extends StatelessWidget {
+  final TextEditingController controller;
+  const _VoucherField({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: TextField(
+        controller: controller,
+        textCapitalization: TextCapitalization.characters,
+        decoration: const InputDecoration(
+          hintText: 'Mis. GRATISONGKIR100',
           hintStyle: TextStyle(
             fontSize: 13,
             color: AppColors.slate400,

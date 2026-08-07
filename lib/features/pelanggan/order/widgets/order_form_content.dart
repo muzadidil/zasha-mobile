@@ -513,6 +513,17 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       _debugSnack(
         '[DEBUG] Directions called, origin=$jLat,$jLng dest=$tLat,$tLng',
       );
+      // Jastip multi-lokasi — titik jemput TAMBAHAN (_extraPickups, yang
+      // sudah punya lat/lng) jadi waypoints di-antara origin (titik pertama)
+      // dan dest (alamat antar pelanggan), urutan APA ADANYA input
+      // pelanggan (bukan TSP, master spec §3). Kategori lain/1-titik →
+      // list kosong = perilaku lama (origin-dest langsung).
+      final waypoints = <gmaps.LatLng>[
+        if (_selectedCategory?.tipeLokasi == 'jastip')
+          for (final row in _extraPickups)
+            if (row.lat != null && row.lng != null)
+              gmaps.LatLng(row.lat!, row.lng!),
+      ];
       _routeDebounce = Timer(const Duration(milliseconds: 500), () async {
         if (!mounted) return;
         final ticket = ++_routeTicket;
@@ -526,6 +537,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                 originLng: jLng,
                 destLat: tLat,
                 destLng: tLng,
+                waypoints: waypoints.isEmpty ? null : waypoints,
               );
         } catch (e) {
           points = const [];
@@ -2007,6 +2019,12 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     final double reqAsalLng = asalLng;
     final double reqTujuanLat = tujuanLat;
     final double reqTujuanLng = tujuanLng;
+    // Jastip multi-lokasi — kirim pickups[] penuh (bukan cuma anchor 2-titik)
+    // supaya EstimasiHargaController pakai JastipMultiWarungOngkirService::
+    // hitung() yang benar (master spec §2.3/§3). Repository sendiri yang
+    // skip kirim field ini kalau <= 1 baris.
+    final reqPickups =
+        cat.tipeLokasi == 'jastip' ? _buildPickupsPayload() : null;
 
     _estimasiDebounce = Timer(const Duration(milliseconds: 400), () async {
       if (!mounted) return;
@@ -2021,6 +2039,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               pickupLng: reqAsalLng,
               tujuanLat: reqTujuanLat,
               tujuanLng: reqTujuanLng,
+              pickups: reqPickups,
             );
         if (!mounted || ticket != _estimasiTicket) return;
         setState(() {
@@ -2092,6 +2111,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       row.lng = result.lng;
     });
     _maybeRequestEstimasi();
+    _maybeUpdateRoutePolyline();
   }
 
   // ── Mekanisme lokasi dua-titik BARU (tipe_lokasi: ojek/jastip/kurir) ──
@@ -2747,12 +2767,19 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             icon: const Icon(Icons.close, size: 18, color: AppColors.danger),
-            onPressed: () => setState(() {
-              for (final r in _extraPickups[index].items) {
-                r.dispose();
-              }
-              _extraPickups.removeAt(index);
-            }),
+            onPressed: () {
+              setState(() {
+                for (final r in _extraPickups[index].items) {
+                  r.dispose();
+                }
+                _extraPickups.removeAt(index);
+              });
+              // Hapus titik jemput ikut ubah ongkir mampir & rute (master
+              // spec §2.3/§3) — recompute live, sama pola dengan
+              // tambah/pilih titik di _pickExtraPickupLocation().
+              _maybeRequestEstimasi();
+              _maybeUpdateRoutePolyline();
+            },
           ),
         ),
       ],
@@ -2794,6 +2821,21 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     final est = _estimasi;
     if (est == null) return const SizedBox.shrink();
     final jarakStr = est.jarakKm.toStringAsFixed(1);
+    // Jastip multi-lokasi (>1 titik jemput) — backend `estimasi-harga`
+    // (branch `sumber=='multi_warung'`, `JastipMultiWarungOngkirService::
+    // hitungRinci()`) sekarang balikin `rincian_ongkir[]`: 1 baris per
+    // titik jemput, urutan SAMA PERSIS dgn `pickups[]` yg dikirim di
+    // request (lihat _buildPickupsPayload() / _maybeRequestEstimasi()) —
+    // titik pertama = _jemputAlamat, sisanya = _extraPickups berurutan.
+    // Endpoint cuma balikin lat/lng per baris (bukan nama), jadi label
+    // "lokasi pertama"/"lokasi ke-N" dipakai (bukan alamat teks) — cukup
+    // sesuai contoh copy master spec §2.4 ("Rp3.000 dari lokasi pertama").
+    final jastipMultiAktif =
+        _selectedCategory?.tipeLokasi == 'jastip' && _extraPickups.isNotEmpty;
+    final totalLokasi = jastipMultiAktif ? _extraPickups.length + 1 : 0;
+    final rincian = est.rincianOngkir;
+    final hasRincianBreakdown =
+        jastipMultiAktif && rincian.length == totalLokasi;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -2817,6 +2859,26 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
                     color: AppColors.navy,
                   ),
                 ),
+                if (hasRincianBreakdown) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _rincianOngkirBreakdownText(rincian),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFF8892B0),
+                      height: 1.4,
+                    ),
+                  ),
+                ] else if (jastipMultiAktif) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Ongkir total mampir $totalLokasi lokasi',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFF8892B0),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -2832,6 +2894,22 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         ],
       ),
     );
+  }
+
+  /// Rincian ongkir final per-lokasi ala master spec §2.4: "Rp3.000 dari
+  /// lokasi pertama + Rp4.000 dari lokasi ke-2 = Rp7.000". `rincian`
+  /// diasumsikan sudah urutan yang sama dgn titik jemput lokal (caller
+  /// wajib cek `hasRincianBreakdown` — length match — sebelum panggil ini).
+  String _rincianOngkirBreakdownText(List<RincianOngkirLokasi> rincian) {
+    final parts = <String>[];
+    var total = 0;
+    for (var i = 0; i < rincian.length; i++) {
+      final label = i == 0 ? 'lokasi pertama' : 'lokasi ke-${i + 1}';
+      final kontribusi = rincian[i].kontribusi;
+      total += kontribusi;
+      parts.add('${_formatRp(kontribusi)} dari $label');
+    }
+    return '${parts.join(' + ')} = ${_formatRp(total)}';
   }
 
   Widget _buildCtaBar() {

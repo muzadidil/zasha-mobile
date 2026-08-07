@@ -169,4 +169,12 @@ class ApiEndpoints {
   // current + step minimum kategori).
   static String biddingHarga(String uuid) =>
       '/v1/bidding/orders/$uuid/harga';
+
+  // PATCH kunci override harga item pickup jastip multi-lokasi setelah
+  // mitra kirim koreksi (event RincianItemDikoreksi). Body:
+  // { harga_satuan_override: int? } (null = kunci pakai harga_satuan_baru
+  // mitra apa adanya). 422 kalau item sudah dikunci/expired duluan.
+  // Backend: OrderApiController::kunciPickupItem().
+  static String biddingKunciPickupItem(String uuid, int itemId) =>
+      '/v1/bidding/orders/$uuid/pickup-items/$itemId/kunci';
 }

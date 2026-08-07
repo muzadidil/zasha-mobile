@@ -21,19 +21,65 @@ class EstimasiHarga {
   final int tarifPerKm;
   final String sumber;
 
+  /// Breakdown ongkir per-titik jemput — HANYA terisi saat `sumber ==
+  /// 'multi_warung'` (backend `EstimasiHargaController`, branch pickups>1,
+  /// pakai `JastipMultiWarungOngkirService::hitungRinci()`). Urutan array
+  /// SAMA PERSIS dengan urutan `pickups[]` yang dikirim di request — caller
+  /// (form) match by index ke `_extraPickups`/pickup list lokal untuk dapat
+  /// nama/alamat lokasi (endpoint ini cuma balikin lat/lng, bukan alamat).
+  /// Null/kosong = order 1-titik lama (tidak ada breakdown, tidak relevan).
+  final List<RincianOngkirLokasi> rincianOngkir;
+
   const EstimasiHarga({
     required this.estimasiHarga,
     required this.jarakKm,
     required this.tarifPerKm,
     required this.sumber,
+    this.rincianOngkir = const [],
   });
 
   factory EstimasiHarga.fromJson(Map<String, dynamic> json) {
+    final rincianRaw = json['rincian_ongkir'];
     return EstimasiHarga(
       estimasiHarga: (json['estimasi_harga'] as num?)?.toInt() ?? 0,
       jarakKm: (json['jarak_km'] as num?)?.toDouble() ?? 0,
       tarifPerKm: (json['tarif_per_km'] as num?)?.toInt() ?? 0,
       sumber: (json['sumber'] ?? '') as String,
+      rincianOngkir: rincianRaw is List
+          ? rincianRaw
+              .whereType<Map>()
+              .map((m) =>
+                  RincianOngkirLokasi.fromJson(Map<String, dynamic>.from(m)))
+              .toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+/// Satu baris breakdown ongkir per-lokasi (backend:
+/// `JastipMultiWarungOngkirService::hitungRinci()`). `kontribusi` = ongkir
+/// rupiah lokasi ini (sudah dibulatkan; total semua baris = `estimasiHarga`,
+/// modulo pembulatan trivial per-baris). Tidak ada nama/alamat di sini —
+/// backend cuma balikin lat/lng, caller match by index ke pickup lokal.
+class RincianOngkirLokasi {
+  final double lat;
+  final double lng;
+  final double jarakKm;
+  final int kontribusi;
+
+  const RincianOngkirLokasi({
+    required this.lat,
+    required this.lng,
+    required this.jarakKm,
+    required this.kontribusi,
+  });
+
+  factory RincianOngkirLokasi.fromJson(Map<String, dynamic> json) {
+    return RincianOngkirLokasi(
+      lat: (json['lat'] as num?)?.toDouble() ?? 0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0,
+      jarakKm: (json['jarak_km'] as num?)?.toDouble() ?? 0,
+      kontribusi: (json['kontribusi'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -144,12 +190,21 @@ class BiddingRepository {
 
   /// Hitung estimasi harga server-side dari koord pickup → tujuan.
   /// Dipanggil hanya untuk kategori `estimasi_harga_aktif=true`.
+  ///
+  /// `pickups` (opsional, >1 titik) — jastip multi-lokasi: backend
+  /// `EstimasiHargaController` pakai `JastipMultiWarungOngkirService::
+  /// hitung()` (bukan cuma anchor 2-titik) kalau field ini terisi >1 baris,
+  /// supaya ongkir mampir tiap titik ikut terhitung sebelum submit (master
+  /// spec §2.3/§3). Sama pola dgn `createOrder(pickups: ...)` — hanya
+  /// dikirim kalau length > 1, biar backend lama/kategori non-jastip tidak
+  /// kena payload baru sama sekali.
   Future<EstimasiHarga> estimasiHarga({
     required int kategoriId,
     required double pickupLat,
     required double pickupLng,
     required double tujuanLat,
     required double tujuanLng,
+    List<Map<String, dynamic>>? pickups,
   }) async {
     try {
       final response = await _dio.post(
@@ -160,12 +215,37 @@ class BiddingRepository {
           'pickup_lng': pickupLng,
           'tujuan_lat': tujuanLat,
           'tujuan_lng': tujuanLng,
+          if (pickups != null && pickups.length > 1) 'pickups': pickups,
         },
       );
       final data = response.data as Map<String, dynamic>;
       return EstimasiHarga.fromJson(data);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal menghitung estimasi harga.');
+    }
+  }
+
+  /// Kunci override harga item pickup jastip multi-lokasi setelah mitra
+  /// koreksi (event Pusher `RincianItemDikoreksi`). `hargaSatuanOverride`
+  /// null = terima nominal koreksi mitra apa adanya; non-null = pelanggan
+  /// override ke nominal sendiri. Sekali dikunci, final (server 422 kalau
+  /// dipanggil lagi utk item yg sama — lihat `ApiException.statusCode`).
+  Future<BiddingOrder> kunciPickupItem(
+    String uuid,
+    int itemId, {
+    int? hargaSatuanOverride,
+  }) async {
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.biddingKunciPickupItem(uuid, itemId),
+        data: {
+          'harga_satuan_override': ?hargaSatuanOverride,
+        },
+      );
+      final data = response.data as Map<String, dynamic>;
+      return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal mengunci harga item.');
     }
   }
 

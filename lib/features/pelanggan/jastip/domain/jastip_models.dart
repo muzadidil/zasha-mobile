@@ -367,12 +367,16 @@ class JastipKategoriItem {
   final String slug;
   final String nama;
   final String? icon;
+  // URL gambar icon custom upload admin (Filament, 128x128 webp). Null =
+  // kategori belum di-upload gambar, UI fallback ke Material Icon per-slug.
+  final String? iconImageUrl;
 
   const JastipKategoriItem({
     required this.id,
     required this.slug,
     required this.nama,
     this.icon,
+    this.iconImageUrl,
   });
 
   factory JastipKategoriItem.fromJson(Map<String, dynamic> json) {
@@ -381,6 +385,7 @@ class JastipKategoriItem {
       slug: (json['slug'] ?? '') as String,
       nama: (json['nama'] ?? '') as String,
       icon: json['icon'] as String?,
+      iconImageUrl: JastipToko._nonEmptyString(json['icon_image_url']),
     );
   }
 }

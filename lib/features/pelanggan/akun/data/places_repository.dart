@@ -124,28 +124,44 @@ class PlacesRepository {
   /// kosong kalau request gagal (network/timeout/4xx/5xx) atau backend
   /// kirim `polyline: null` (Google gagal resolve rute, mis. titik di
   /// tengah laut).
+  /// `waypoints` (opsional) — titik mampir berurutan DI ANTARA origin dan
+  /// dest, dipakai jastip multi-lokasi (master spec §3) supaya polyline
+  /// lewat semua titik jemput sesuai urutan input pelanggan (BUKAN TSP).
+  /// Backend `PlacesController::directions` sudah wired terima
+  /// `waypoints[i][lat]`/`waypoints[i][lng]` (max 10) dan meneruskan ke
+  /// `GoogleMapsService::directions($waypoints)`. Kosong/null = perilaku
+  /// lama (2 titik origin-dest saja).
   Future<List<LatLng>> directions({
     required double originLat,
     required double originLng,
     required double destLat,
     required double destLng,
+    List<LatLng>? waypoints,
   }) async {
     // SEMENTARA — debug lapangan bug "polyline tidak muncul di release
     // build". Callback statis (bukan context) karena repository ini
     // bukan widget. HAPUS blok debug ini setelah root cause ketemu.
     onDirectionsDebug?.call(
       '[DEBUG] directions() ENTERED baseUrl=${_dio.options.baseUrl} '
-      'origin=$originLat,$originLng dest=$destLat,$destLng',
+      'origin=$originLat,$originLng dest=$destLat,$destLng '
+      'waypoints=${waypoints?.length ?? 0}',
     );
     try {
+      final query = <String, dynamic>{
+        'origin_lat': originLat,
+        'origin_lng': originLng,
+        'dest_lat': destLat,
+        'dest_lng': destLng,
+      };
+      if (waypoints != null && waypoints.isNotEmpty) {
+        for (var i = 0; i < waypoints.length; i++) {
+          query['waypoints[$i][lat]'] = waypoints[i].latitude;
+          query['waypoints[$i][lng]'] = waypoints[i].longitude;
+        }
+      }
       final res = await _dio.get(
         ApiEndpoints.placesDirections,
-        queryParameters: {
-          'origin_lat': originLat,
-          'origin_lng': originLng,
-          'dest_lat': destLat,
-          'dest_lng': destLng,
-        },
+        queryParameters: query,
       );
       onDirectionsDebug?.call(
         '[DEBUG] directions() response status=${res.statusCode} '

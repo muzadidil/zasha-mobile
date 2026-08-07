@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -148,11 +149,31 @@ class _CategoryTile extends StatelessWidget {
                   : null,
             ),
             alignment: Alignment.center,
-            child: Icon(
-              icon,
-              size: 27,
-              color: active ? Colors.white : accent,
-            ),
+            child: kategori?.iconImageUrl != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(21),
+                    child: CachedNetworkImage(
+                      imageUrl: kategori!.iconImageUrl!,
+                      width: 62,
+                      height: 62,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => Icon(
+                        icon,
+                        size: 27,
+                        color: active ? Colors.white : accent,
+                      ),
+                      errorWidget: (_, _, _) => Icon(
+                        icon,
+                        size: 27,
+                        color: active ? Colors.white : accent,
+                      ),
+                    ),
+                  )
+                : Icon(
+                    icon,
+                    size: 27,
+                    color: active ? Colors.white : accent,
+                  ),
           ),
           const SizedBox(height: 7),
           SizedBox(
