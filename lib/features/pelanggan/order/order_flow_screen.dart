@@ -22,7 +22,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
-import '../../../core/config/app_config.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/categories.dart';
 import 'data/bidding_repository.dart';
@@ -36,7 +35,20 @@ import 'widgets/order_matched_content.dart';
 class OrderFlowScreen extends ConsumerStatefulWidget {
   final String? initialKategoriId;
 
-  const OrderFlowScreen({super.key, this.initialKategoriId});
+  /// Order SPESIFIK untuk langsung di-resume — dipakai saat screen dibuka
+  /// dari Riwayat (route `/orders/matched`, status selesai/perlu rating).
+  /// Kalau di-set, `_checkActiveOrder()` (auto-detect "order aktif TERBARU
+  /// milik pelanggan", dipakai saat masuk lewat `/form`) DI-SKIP total —
+  /// screen langsung resume ke order ini APA PUN statusnya (selesai/batal/
+  /// expired ikut termuat lewat `resumeFromOrder`, sama seperti order
+  /// aktif). Null = perilaku lama.
+  final BiddingOrder? initialOrder;
+
+  const OrderFlowScreen({
+    super.key,
+    this.initialKategoriId,
+    this.initialOrder,
+  });
 
   @override
   ConsumerState<OrderFlowScreen> createState() => _OrderFlowScreenState();
@@ -76,6 +88,13 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   // OSRM + Pusher lokasi mitra; host cuma render lewat OrderFlowMap).
   List<gmaps.Polyline> _polylines = const [];
   gmaps.LatLng? _mitraLocation;
+
+  // fitBounds sekali per order saat rute pertama kali muncul — supaya
+  // pelanggan langsung lihat rute utuh (jemput↔tujuan / mitra↔pelanggan)
+  // tanpa perlu zoom out manual. Sekali saja: setelah itu user bebas
+  // pan/zoom sendiri (step matched/pin gesturesEnabled=true), tidak
+  // dipaksa re-fit tiap update lokasi mitra live.
+  String? _boundsFitOrderUuid;
 
   // Bug fix (step form): koordinat GPS asli, di-feed dari OrderFormContent
   // begitu _resolveLatLng() selesai. Null selama belum resolve — peta
@@ -132,7 +151,36 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     _goToMyLocation();
     // Post-frame supaya setState di dalamnya legal (initState sync belum
     // boleh setState) dan context siap untuk pushReplacement (kasus jastip).
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkActiveOrder());
+    final initial = widget.initialOrder;
+    if (initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resumeInitialOrder(initial));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkActiveOrder());
+    }
+  }
+
+  /// Resume LANGSUNG ke order yang di-pass lewat constructor (dibuka dari
+  /// Riwayat) — tanpa lewat auto-detect `_checkActiveOrder` (yang cuma
+  /// mencari order berstatus aktif). Order jastip katalog (isJastip=true)
+  /// tetap dialihkan ke JastipOrderScreen (bukan ditangani di sini) — sama
+  /// pemisahan dengan yang sudah dipakai RiwayatScreen sebelum push kemari,
+  /// dijaga lagi di sini sebagai defensif kalau ada caller lain di masa
+  /// depan yang lupa memisahkan.
+  void _resumeInitialOrder(BiddingOrder order) {
+    if (!mounted) return;
+    if (order.isJastip) {
+      context.pushReplacement('/jastip/order/${order.uuid}');
+      return;
+    }
+    final k = order.kategori;
+    _kategori = Kategori(
+      id: k.id,
+      nama: k.nama,
+      slug: slugifyKategori(k.nama),
+      hargaMinimum: k.hargaMinimum,
+    );
+    ref.read(orderFlowProvider.notifier).resumeFromOrder(order);
+    setState(() => _checkingActive = false);
   }
 
   /// Cek order aktif milik pelanggan (page 1 riwayat, urut terbaru).
@@ -274,6 +322,40 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     }
   }
 
+  // fitBounds sekali per order begitu rute pertama kali punya ≥2 titik —
+  // gabungkan semua titik dari seluruh polyline (rute mitra→pelanggan +
+  // rute titik-lokasi jemput↔tujuan kalau ada) supaya kelihatan utuh,
+  // bukan cuma center+zoom tetap yang bisa motong sebagian rute.
+  void _maybeFitBoundsForPolylines(String orderUuid) {
+    if (_boundsFitOrderUuid == orderUuid) return;
+    final ctrl = _mapController;
+    if (ctrl == null) return;
+    final points = <gmaps.LatLng>[
+      for (final line in _polylines) ...line.points,
+    ];
+    if (points.length < 2) return;
+    _boundsFitOrderUuid = orderUuid;
+
+    var minLat = points.first.latitude;
+    var maxLat = points.first.latitude;
+    var minLng = points.first.longitude;
+    var maxLng = points.first.longitude;
+    for (final p in points) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    final bounds = gmaps.LatLngBounds(
+      southwest: gmaps.LatLng(minLat, minLng),
+      northeast: gmaps.LatLng(maxLat, maxLng),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ctrl.animateCamera(gmaps.CameraUpdate.newLatLngBounds(bounds, 72));
+    });
+  }
+
   OrderFlowMapMode _mapModeFromStep(OrderFlowStep step) {
     switch (step) {
       case OrderFlowStep.form:
@@ -336,9 +418,19 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     ref.read(orderFlowProvider.notifier).reset();
   }
 
+  // Dibuka dari Riwayat (initialOrder di-set) → pop kembali ke Riwayat, ada
+  // history stack untuk itu (sama seperti MatchedScreen lama, "onClose = pop
+  // ke riwayat" — lihat komentar route `/orders/matched`). Dibuka dari flow
+  // post-order normal (`/form`, tidak ada initialOrder) → tidak ada yang
+  // relevan untuk di-pop ke, jadi tetap ke `/home` seperti sebelumnya.
   void _exitToHome() {
     _resetFlow();
-    if (mounted) context.go('/home');
+    if (!mounted) return;
+    if (widget.initialOrder != null && context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
   }
 
   // Callback dari content widget bisa fire saat build/initState child masih
@@ -375,6 +467,19 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
       });
     }
 
+    // Zoom-out sekali begitu masuk matched, supaya rute utuh (jemput→tujuan)
+    // langsung kelihatan dari ujung ke ujung, sejauh apapun jaraknya — TIDAK
+    // dipicu lewat onPolylinesUpdated lagi (rute sekarang dikunci dari step
+    // form, callback itu tidak pernah terpanggil ulang setelah matched).
+    // Dipanggil dari sini supaya jalan terlepas dari sumber _polylines mana
+    // pun. Idempotent per order via guard _boundsFitOrderUuid di dalamnya —
+    // aman dipanggil tiap build().
+    if (order != null &&
+        (step == OrderFlowStep.matched || step == OrderFlowStep.pin) &&
+        _polylines.isNotEmpty) {
+      _maybeFitBoundsForPolylines(order.uuid);
+    }
+
     // Bug fix: order.lokasiLat/Lng cuma ada SETELAH order dibuat (step
     // searching dst.). Selama step form, pakai GPS asli yang di-feed dari
     // OrderFormContent (_gpsLat/_gpsLng) — fallback Gresik cuma dipakai
@@ -406,6 +511,7 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
               mitraLocation: _mitraLocation,
               mitraNama: order?.zasha?.nama,
               polylines: _polylines,
+              pickups: order?.pickups,
               gesturesEnabled: _gesturesEnabledForStep(step),
               showMyLocationDot: _showMyLocationDotForStep(step),
               // Sinkron initialChildSize sheet — pin & logo Google render
@@ -464,14 +570,14 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
           initialKategoriId: widget.initialKategoriId,
           scrollController: scrollController,
           onOrderCreated: (createdOrder, kategori, estimasiMinimum) {
-            // Clear polyline form (jemput→tujuan) — step berikutnya
-            // (searching/matched) punya sumber polyline sendiri
-            // (OrderMatchedContent.onPolylinesUpdated), field _polylines
-            // dipakai bersama tapi tidak boleh sisa nyangkut punya form.
+            // Polyline form (jemput→tujuan) SENGAJA tidak di-clear di sini —
+            // rute tidak berubah selama step searching/offers (OrderBiddingContent
+            // tidak render polyline sendiri), jadi biarkan tetap tampil tanpa
+            // panggil Directions API lagi. OrderMatchedContent akan menimpanya
+            // sendiri lewat onPolylinesUpdated begitu order matched.
             setState(() {
               _kategori = kategori;
               _estimasiMinimum = estimasiMinimum;
-              _polylines = const [];
             });
             ref.read(orderFlowProvider.notifier).submitOrder(createdOrder);
           },
@@ -543,13 +649,28 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
           // rating / closed / thanks) — host cukup pasang sekali untuk
           // semua step pasca-sepakat.
           child = OrderMatchedContent(
+            key: ValueKey(order.uuid),
             initialOrder: order,
             scrollController: scrollController,
             onClose: _exitToHome,
             onOrderUpdated: (updated) =>
                 ref.read(orderFlowProvider.notifier).updateOrder(updated),
-            onPolylinesUpdated: (lines) =>
-                _deferredSetState(() => _polylines = lines),
+            // Rute yang sudah digambar sejak step form WAJIB bertahan apa
+            // adanya sampai order selesai (keputusan produk: peta tidak boleh
+            // berubah setelah deal). Kalau host sudah punya polyline, matched
+            // content tidak menghitung rute apa pun — lihat
+            // OrderMatchedContent.hostSudahPunyaRute.
+            hostSudahPunyaRute: _polylines.isNotEmpty,
+            onPolylinesUpdated: (lines) {
+              // Palang kedua: kiriman rute hanya diterima kalau host memang
+              // belum punya (resume order aktif tanpa step form). Sesudah itu
+              // polyline dikunci — tidak ada jalur untuk menimpanya.
+              if (_polylines.isNotEmpty) return;
+              _deferredSetState(() {
+                _polylines = lines;
+                _maybeFitBoundsForPolylines(order.uuid);
+              });
+            },
             onMitraLocationUpdated: (loc) =>
                 _deferredSetState(() => _mitraLocation = loc),
           );
@@ -660,15 +781,7 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
         break;
       case OrderFlowStep.searching:
       case OrderFlowStep.offers:
-        // Tombol batal disembunyikan sementara (semua kategori order) —
-        // keputusan 7 Agustus 2026, lihat
-        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup
-        // (_confirmCancelSearch masih ada di bawah, tinggal panggil lagi
-        // untuk mengaktifkan). Back button jadi no-op di step ini sampai
-        // diaktifkan lagi, biar tidak ada cara tersembunyi buat cancel.
-        if (AppConfig.tampilkanTombolBatalOrder) {
-          _confirmCancelSearch(context);
-        }
+        _confirmCancelSearch(context);
       case OrderFlowStep.matched:
       case OrderFlowStep.pin:
         // Tidak bisa cancel setelah matching (aturan bisnis inti,

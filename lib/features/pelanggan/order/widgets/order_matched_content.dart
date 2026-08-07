@@ -44,6 +44,13 @@ class OrderMatchedContent extends ConsumerStatefulWidget {
   final ValueChanged<List<gmaps.Polyline>> onPolylinesUpdated;
   final ValueChanged<gmaps.LatLng?> onMitraLocationUpdated;
 
+  /// Host SUDAH punya polyline rute untuk order ini (digambar sejak step
+  /// form). Kalau true, widget ini TIDAK BOLEH menghitung/mengirim rute apa
+  /// pun — rute yang dilihat pelanggan wajib sama persis dari awal sampai
+  /// order selesai. Hanya false pada kasus resume order aktif yang tidak
+  /// pernah melewati step form (host belum punya rute sama sekali).
+  final bool hostSudahPunyaRute;
+
   const OrderMatchedContent({
     super.key,
     required this.initialOrder,
@@ -52,6 +59,7 @@ class OrderMatchedContent extends ConsumerStatefulWidget {
     required this.onOrderUpdated,
     required this.onPolylinesUpdated,
     required this.onMitraLocationUpdated,
+    this.hostSudahPunyaRute = false,
   });
 
   @override
@@ -151,18 +159,41 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
     _maybeFetchTitikRoute();
   }
 
+  /// Dua koordinat dianggap titik yang sama kalau selisihnya < ~1 meter —
+  /// dipakai membuang waypoint yang duplikat dengan origin rute.
+  static bool _titikSama(double aLat, double aLng, double bLat, double bLng) =>
+      (aLat - bLat).abs() < 0.00001 && (aLng - bLng).abs() < 0.00001;
+
   /// Fetch rute jemput↔kedua SEKALI (titik immutable, tidak perlu re-fetch
   /// tiap update GPS mitra — beda dari _maybeUpdateRoute di atas).
   Future<void> _maybeFetchTitikRoute() async {
     if (_titikRouteFetched) return;
+    // Host sudah pegang rute hasil step form — JANGAN hitung ulang. Fetch
+    // ulang (walau ke API yang sama) bisa menghasilkan geometri sedikit
+    // berbeda dan memicu peta redraw; selain itu buang kuota Directions.
+    if (widget.hostSudahPunyaRute) return;
     final titik = _order.titikLokasi;
     if (titik == null) return;
     _titikRouteFetched = true;
+    // Waypoint titik jemput TAMBAHAN (jastip multi-lokasi). Tanpa ini rute
+    // yang digambar cuma jemput→antar langsung, sehingga BENTUKNYA beda dari
+    // rute yang sudah dilihat pelanggan di step form — form mengirim
+    // _extraPickups sebagai waypoints (lihat
+    // OrderFormContent._maybeUpdateRoutePolyline). Titik yang koordinatnya
+    // sama dengan origin di-skip supaya tidak jadi stop ganda.
+    final pickups = [...?_order.pickups]
+      ..sort((a, b) => a.urutan.compareTo(b.urutan));
+    final waypoints = <gmaps.LatLng>[
+      for (final p in pickups)
+        if (!_titikSama(p.lat, p.lng, titik.jemput.lat, titik.jemput.lng))
+          gmaps.LatLng(p.lat, p.lng),
+    ];
     final points = await ref.read(placesRepositoryProvider).directions(
           originLat: titik.jemput.lat,
           originLng: titik.jemput.lng,
           destLat: titik.kedua.lat,
           destLng: titik.kedua.lng,
+          waypoints: waypoints.isEmpty ? null : waypoints,
         );
     if (!mounted || points.length < 2) return;
     setState(() => _titikRoutePoints = points);
@@ -268,6 +299,12 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
   /// _buildTrackingMap baris 856-879) lalu push ke parent.
   Future<void> _maybeUpdateRoute() async {
     if (_routeFetching) return;
+    // Kategori 3-titik (jastip/ojek/kurir): rute yang ditampilkan tetap
+    // jemput→tujuan (akurat, Google Directions — sama persis dengan yang
+    // sudah tampil sejak step form), BUKAN rute mitra→pelanggan. Skip fetch
+    // OSRM di sini: hemat panggilan API sekaligus menjaga tampilan peta
+    // tidak berubah begitu tawaran mitra diterima.
+    if (_order.titikLokasi != null) return;
     final loc = _order.mitraLocation;
     if (loc == null) return;
     final mitraNow = LatLng(loc.lat, loc.lng);
@@ -306,34 +343,66 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
     final mitraPoint = loc == null ? null : gmaps.LatLng(loc.lat, loc.lng);
     final route = _routePoints;
 
+    // Tidak ada data baru/valid sama sekali — skip callback, biar polylines
+    // yang sudah ada di parent/host TETAP DIPAKAI (jangan pernah ditimpa
+    // list kosong, hemat re-fetch API).
+    if (route == null && mitraPoint == null && _titikRoutePoints.isEmpty) {
+      return;
+    }
+
+    // Order jastip/ojek (punya titikLokasi) tapi rute jemput↔tujuan belum
+    // selesai di-fetch (_maybeFetchTitikRoute async, race dengan
+    // _maybeUpdateRoute) — jangan push dulu. Tanpa guard ini, panggilan
+    // pertama yang selesai (biasanya rute mitra→pelanggan lebih cepat
+    // karena OSRM) menimpa _polylines host dengan set yang BELUM lengkap,
+    // sehingga garis jemput→tujuan sempat hilang sesaat sampai fetch titik
+    // route menyusul. Skip di sini, biar polylines lama (dari form) tetap
+    // dipakai host sampai kedua rute siap sekaligus.
+    if (_order.titikLokasi != null && _titikRoutePoints.isEmpty) {
+      return;
+    }
+
     final polylines = <gmaps.Polyline>[
-      if (route != null && route.length >= 2)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute'),
-          points: [
-            for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
-          ],
-          width: 5,
-          color: AppColors.navy,
-          startCap: gmaps.Cap.roundCap,
-          endCap: gmaps.Cap.roundCap,
-        )
-      else if (mitraPoint != null)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute-lurus'),
-          points: [mitraPoint, pelangganPoint],
-          width: 3,
-          color: AppColors.navy.withValues(alpha: 0.45),
-          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
-        ),
+      // Rute mitra→pelanggan — HANYA untuk kategori biasa (titikLokasi null).
+      // Untuk jastip/ojek/kurir garis ini sengaja TIDAK digambar: posisi mitra
+      // bisa jauh (beda kota), sehingga garisnya memanjang keluar area order
+      // dan memaksa fitBounds zoom-out drastis — rute jemput→tujuan yang
+      // relevan jadi ikut mengecil/tak terbaca. Posisi mitra tetap terlihat
+      // lewat marker kuning yang bergerak (lihat _pushMitraLocation).
+      if (_order.titikLokasi == null) ...[
+        if (route != null && route.length >= 2)
+          gmaps.Polyline(
+            polylineId: const gmaps.PolylineId('rute'),
+            points: [
+              for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
+            ],
+            width: 5,
+            color: AppColors.navy,
+            startCap: gmaps.Cap.roundCap,
+            endCap: gmaps.Cap.roundCap,
+          )
+        else if (mitraPoint != null)
+          gmaps.Polyline(
+            polylineId: const gmaps.PolylineId('rute-lurus'),
+            points: [mitraPoint, pelangganPoint],
+            width: 3,
+            color: AppColors.navy.withValues(alpha: 0.45),
+            patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
+          ),
+      ],
       // Rute titik-lokasi jemput↔kedua (ojek/jastip/kurir) — IMMUTABLE,
       // terpisah dari rute mitra→pelanggan di atas yang bergerak live.
+      // Warna & tebal WAJIB sama persis dengan polyline form
+      // ('form-jemput-tujuan' di OrderFormContent: width 5, Colors.black) —
+      // rute ini menggambar titik yang sama dengan yang sudah pelanggan
+      // lihat sebelum tawaran diterima, jadi tampilannya tidak boleh
+      // berubah (dulu navy → terlihat seperti garis lain).
       if (_titikRoutePoints.length >= 2)
         gmaps.Polyline(
           polylineId: const gmaps.PolylineId('rute-titik-lokasi'),
           points: _titikRoutePoints,
           width: 5,
-          color: AppColors.navy,
+          color: Colors.black,
           startCap: gmaps.Cap.roundCap,
           endCap: gmaps.Cap.roundCap,
         ),

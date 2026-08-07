@@ -213,16 +213,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   Timer? _routeDebounce;
   int _routeTicket = 0;
 
-  // SEMENTARA — debug lapangan bug polyline. HAPUS bersama _debugSnack.
-  // Root cause ditemukan: ScaffoldMessenger.of(context) di dalam sheet
-  // konten (bukan Scaffold langsung) bisa THROW kalau tidak ketemu
-  // ancestor Scaffold — exception itu terjadi SINKRON sebelum Timer
-  // fetch directions() sempat dibuat, jadi directions() tidak pernah
-  // terpanggil sama sekali. Ganti dari SnackBar (butuh context lookup)
-  // ke Text on-screen biasa (simpan pesan di state, tidak butuh context
-  // apapun, tidak mungkin throw).
-  String? _lastDebugMsg;
-
   // GPS — dipertahankan untuk _maybeRequestEstimasi() (butuh tujuan
   // lat/lng). TIDAK dipakai untuk render peta di sini — lihat catatan
   // di atas import.
@@ -236,6 +226,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   bool _resolvingDisplay = false;
   int _displayTicket = 0;
   int _jemputAutoFillTicket = 0;
+  int _tujuanAutoFillTicket = 0;
 
   /// Lantai harga tawaran. Kategori dengan template rincian dan
   /// boleh_tawar_bawah=false: total template jadi lantai (tombol minus
@@ -332,8 +323,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshDisplayCoord();
     });
-    // SEMENTARA — debug lapangan bug polyline. HAPUS bersama _debugSnack.
-    PlacesRepository.onDirectionsDebug = _debugSnack;
   }
 
   Future<void> _refreshDisplayCoord() async {
@@ -358,6 +347,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       widget.onLocationUpdated?.call((lat: c.lat, lng: c.lng));
       _maybeRequestEstimasi();
       _maybeAutoFillJemputOjek();
+      _maybeAutoFillTujuanAntarPelanggan();
     } catch (_) {
       if (!mounted || ticket != _displayTicket) return;
       setState(() => _resolvingDisplay = false);
@@ -389,6 +379,37 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     if (_selectedCategory?.tipeLokasi != 'ojek') return;
     if (_jemputLat != null || _jemputLng != null) return;
     _setJemputTitik(lat: lat, lng: lng, alamat: alamat ?? _alamatLabel);
+  }
+
+  /// Auto-isi titik "Antar Ke (Pelanggan)" dari GPS device — KHUSUS
+  /// kategori jastip/kurir, label sama ("Antar Ke (Pelanggan)" — lihat
+  /// _buildTitikLokasiCard) di kedua kategori itu berarti alamat pelanggan
+  /// SENDIRI (tempat barang diantar), BEDA dari ojek yang tujuannya alamat
+  /// orang lain/tempat lain — sengaja tidak diauto-isi, tetap manual lewat
+  /// _pickTujuanAntarLocation. Pola identik _maybeAutoFillJemputOjek: tidak
+  /// menimpa nilai yang sudah ada (auto sebelumnya / pilihan manual user),
+  /// cuma jalan sekali selama _tujuanAntarLat/Lng masih null.
+  Future<void> _maybeAutoFillTujuanAntarPelanggan() async {
+    final tipeLokasi = _selectedCategory?.tipeLokasi;
+    if (tipeLokasi != 'jastip' && tipeLokasi != 'kurir') return;
+    if (_tujuanAntarLat != null || _tujuanAntarLng != null) return;
+    if (_displayLat == null || _displayLng == null) return;
+    final lat = _displayLat!;
+    final lng = _displayLng!;
+    final ticket = ++_tujuanAutoFillTicket;
+    String? alamat;
+    try {
+      alamat = await ref.read(placesRepositoryProvider).reverse(lat, lng);
+    } catch (_) {
+      alamat = null;
+    }
+    if (!mounted || ticket != _tujuanAutoFillTicket) return;
+    // Guard ulang setelah await — user mungkin sempat pilih manual atau
+    // ganti kategori selagi reverse-geocode berjalan.
+    final tipeSekarang = _selectedCategory?.tipeLokasi;
+    if (tipeSekarang != 'jastip' && tipeSekarang != 'kurir') return;
+    if (_tujuanAntarLat != null || _tujuanAntarLng != null) return;
+    _setTujuanAntarTitik(lat: lat, lng: lng, alamat: alamat ?? _alamatLabel);
   }
 
   /// Satu-satunya jalur untuk mengubah titik jemput — supaya
@@ -453,6 +474,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         }
       });
       _maybeAutoFillJemputOjek();
+      _maybeAutoFillTujuanAntarPelanggan();
     });
   }
 
@@ -472,10 +494,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     }
     _estimasiDebounce?.cancel();
     _routeDebounce?.cancel();
-    // SEMENTARA — lepas hook debug polyline (lihat initState).
-    if (identical(PlacesRepository.onDirectionsDebug, _debugSnack)) {
-      PlacesRepository.onDirectionsDebug = null;
-    }
     super.dispose();
   }
 
@@ -485,15 +503,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   /// kalau KEDUA titik lengkap. Kalau salah satu titik belum ada/kosong,
   /// langsung clear polyline (tanpa debounce — tidak ada apa-apa untuk
   /// di-fetch).
-  ///
-  /// SELURUH ISI dibungkus try-catch di level PALING LUAR (root cause bug
-  /// lapangan: _debugSnack lama pakai ScaffoldMessenger.of(context) yang
-  /// THROW sinkron karena OrderFormContent adalah isi bottom sheet, bukan
-  /// anak langsung Scaffold — exception itu terjadi SEBELUM Timer sempat
-  /// dibuat, jadi directions() tidak pernah terpanggil sama sekali).
-  /// Sekarang _debugSnack tidak lagi butuh context (lihat di bawah), tapi
-  /// try-catch ini dipertahankan sebagai pengaman kedua — fetch data harus
-  /// tetap jalan independen dari sukses/gagalnya logging debug apa pun.
   void _maybeUpdateRoutePolyline() {
     try {
       _routeDebounce?.cancel();
@@ -502,17 +511,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       final tLat = _tujuanAntarLat;
       final tLng = _tujuanAntarLng;
       if (jLat == null || jLng == null || tLat == null || tLng == null) {
-        _debugSnack(
-          '[DEBUG] Polyline SKIP — titik belum lengkap '
-          '(jemput=${jLat != null && jLng != null}, '
-          'tujuan=${tLat != null && tLng != null})',
-        );
         widget.onRoutePolylineUpdated?.call(const []);
         return;
       }
-      _debugSnack(
-        '[DEBUG] Directions called, origin=$jLat,$jLng dest=$tLat,$tLng',
-      );
       // Jastip multi-lokasi — titik jemput TAMBAHAN (_extraPickups, yang
       // sudah punya lat/lng) jadi waypoints di-antara origin (titik pertama)
       // dan dest (alamat antar pelanggan), urutan APA ADANYA input
@@ -545,16 +546,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         }
         if (!mounted || ticket != _routeTicket) return;
         if (errorMsg != null) {
-          _debugSnack('[DEBUG] ERROR: $errorMsg');
           widget.onRoutePolylineUpdated?.call(const []);
           return;
         }
         if (points.length < 2) {
-          _debugSnack('[DEBUG] Result: ${points.length} points (< 2, dibuang)');
           widget.onRoutePolylineUpdated?.call(const []);
           return;
         }
-        _debugSnack('[DEBUG] Result: ${points.length} points, render polyline');
         widget.onRoutePolylineUpdated?.call([
           gmaps.Polyline(
             polylineId: const gmaps.PolylineId('form-jemput-tujuan'),
@@ -566,35 +564,23 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           ),
         ]);
       });
-    } catch (e) {
-      // Pengaman kedua — kalau ada exception apa pun (termasuk dari
-      // _debugSnack di atas) SEBELUM Timer sempat dibuat, minimal jangan
-      // silent: catat di _lastDebugMsg tanpa lempar ulang.
-      _lastDebugMsg = '[DEBUG] _maybeUpdateRoutePolyline CRASH: $e';
-      if (mounted) setState(() {});
+    } catch (_) {
+      // Pengaman: exception apa pun sebelum Timer sempat dibuat tidak
+      // boleh lempar ulang ke caller.
     }
-  }
-
-  /// SEMENTARA — debug lapangan untuk bug "polyline tidak muncul di release
-  /// build". SEBELUMNYA pakai SnackBar (ScaffoldMessenger.of(context)) —
-  /// itu SENDIRI penyebab bug: OrderFormContent adalah isi bottom sheet,
-  /// bukan anak langsung Scaffold, jadi ScaffoldMessenger.of() throw
-  /// "ScaffoldMessenger not found" secara SINKRON sebelum Timer fetch
-  /// directions() sempat dibuat. Ganti total ke Text on-screen biasa
-  /// (render di _buildCtaBar, lihat _lastDebugMsg) — cuma setState, tidak
-  /// ada context lookup apa pun, tidak mungkin throw karena hierarki
-  /// widget. HAPUS bersama _lastDebugMsg + render-nya setelah root cause
-  /// ketemu — jangan biarkan nempel di produksi permanen.
-  void _debugSnack(String message) {
-    if (!mounted) return;
-    setState(() => _lastDebugMsg = message);
   }
 
   bool get _isFormValid {
     final cat = _selectedCategory;
     if (cat == null) return false;
     if (_budget < _budgetMin) return false;
-    if (cat.butuhAlamatPickup) {
+    // Skema pickup LEGACY (butuhAlamatPickup) cuma relevan untuk kategori
+    // tanpa tipeLokasi — data lama bisa saja masih punya butuhAlamatPickup
+    // true walau tipeLokasi sudah terisi (lihat catatan di kartu render,
+    // baris ~1051), jadi guard tipeLokasi==null wajib supaya pickupLat/Lng
+    // (yang memang tidak pernah diisi untuk kategori tipeLokasi) tidak
+    // salah menggagalkan validasi kategori jastip/ojek/kurir.
+    if (cat.tipeLokasi == null && cat.butuhAlamatPickup) {
       if (_pickupLat == null || _pickupLng == null) return false;
       // Baris tambahan yang sudah ditambahkan lewat "+ Tambah Alamat
       // Jemput" wajib lengkap juga sebelum submit — baris kosong (belum
@@ -726,6 +712,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       // sebelumnya) juga wajib di-clear di host.
       _maybeUpdateRoutePolyline();
       _maybeAutoFillJemputOjek();
+      _maybeAutoFillTujuanAntarPelanggan();
     }
   }
 
@@ -2931,22 +2918,6 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // SEMENTARA — debug lapangan bug polyline. HAPUS bersama
-            // _lastDebugMsg/_debugSnack setelah root cause dikonfirmasi
-            // fix di lapangan.
-            if (_lastDebugMsg != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _lastDebugMsg!,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.slate600,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
             _buildCtaButton(),
           ],
         ),

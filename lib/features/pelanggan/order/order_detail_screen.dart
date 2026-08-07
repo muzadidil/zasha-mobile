@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/domain/kategori.dart';
@@ -16,7 +15,7 @@ import 'widgets/nota_pdf.dart';
 /// provider sudah punya snapshot lengkap. Pure UI screen.
 ///
 /// Action bottom:
-///  - status mencari/nego/sepakat → "Batalkan Order"
+///  - status mencari/nego → "Batalkan Order"
 ///  - status selesai/batal/expired → "Order Lagi" (push /form pre-select kategori)
 class OrderDetailScreen extends ConsumerStatefulWidget {
   final BiddingOrder order;
@@ -36,15 +35,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   _StatusKind get _kind => _kindOf(o.status);
 
-  // Tombol batal disembunyikan sementara (semua kategori order) — keputusan
-  // 7 Agustus 2026, lihat prompts/hapus-tombol-batal-order.md. Backend tetap
-  // hidup, cuma trigger UI ini yang dimatikan. Set
-  // AppConfig.tampilkanTombolBatalOrder = true untuk mengaktifkan lagi.
-  bool get _canCancel =>
-      AppConfig.tampilkanTombolBatalOrder &&
-      (_kind == _StatusKind.mencari ||
-          _kind == _StatusKind.nego ||
-          _kind == _StatusKind.sepakat);
+  // Batal hanya boleh selama belum ada mitra yang sepakat/deal.
+  bool get _canCancel => o.isBiddable;
 
   bool get _canOrderLagi =>
       _kind == _StatusKind.selesai ||

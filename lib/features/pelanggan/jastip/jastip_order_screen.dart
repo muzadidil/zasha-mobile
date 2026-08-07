@@ -10,15 +10,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
 import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
+import '../akun/data/places_repository.dart' show placesRepositoryProvider;
 import '../order/data/bidding_repository.dart';
-import '../order/data/route_repository.dart';
 import '../order/domain/bidding_order.dart';
 import '../order/widgets/nota_pdf.dart';
 
@@ -473,11 +472,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         const SizedBox(height: 40),
         _buildOrderSummaryCard(order),
         const SizedBox(height: 24),
-        // Tombol batal disembunyikan sementara (semua kategori order) —
-        // keputusan 7 Agustus 2026, lihat
-        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
-        if (AppConfig.tampilkanTombolBatalOrder)
-          _CancelButton(loading: _cancelling, onTap: _batalkan),
+        _CancelButton(loading: _cancelling, onTap: _batalkan),
       ];
 
   // ── nego → menunggu kurir ────────────────────────────────────────────────
@@ -487,9 +482,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   ///
   /// Sengaja TIDAK menampilkan tombol Terima/Tolak lagi — keputusan pelanggan
   /// sudah diambil dan harganya tidak berubah walau yang mengantar kurir lain.
-  /// Tombol batal biasanya ada di sini supaya pelanggan tidak terkunci
-  /// menunggu, tapi untuk sementara disembunyikan (lihat
-  /// AppConfig.tampilkanTombolBatalOrder).
+  /// Tombol batal tetap ada supaya pelanggan tidak terkunci menunggu.
   List<Widget> _menungguKurirContent(BiddingOrder order) => [
         _JastipTimeline(status: order.status),
         const SizedBox(height: 32),
@@ -514,11 +507,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         const SizedBox(height: 40),
         _buildOrderSummaryCard(order),
         const SizedBox(height: 24),
-        // Tombol batal disembunyikan sementara (semua kategori order) —
-        // keputusan 7 Agustus 2026, lihat
-        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
-        if (AppConfig.tampilkanTombolBatalOrder)
-          _CancelButton(loading: _cancelling, onTap: _batalkan),
+        _CancelButton(loading: _cancelling, onTap: _batalkan),
       ];
 
   // ── nego ──────────────────────────────────────────────────────────────────
@@ -585,19 +574,14 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             ),
           ],
         ),
-        // Tombol batal disembunyikan sementara (semua kategori order) —
-        // keputusan 7 Agustus 2026, lihat
-        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
-        if (AppConfig.tampilkanTombolBatalOrder) ...[
-          const SizedBox(height: 8),
-          Center(
-            child: TextButton(
-              onPressed: _cancelling ? null : _batalkan,
-              child: const Text('Batalkan order',
-                  style: TextStyle(color: AppColors.slate400, fontSize: 12)),
-            ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: _cancelling ? null : _batalkan,
+            child: const Text('Batalkan order',
+                style: TextStyle(color: AppColors.slate400, fontSize: 12)),
           ),
-        ],
+        ),
       ];
 
   /// Kartu rincian ongkir + harga produk + total — pola sama dipakai di
@@ -1240,15 +1224,20 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
 // ─── Peta full-screen (toko + pelanggan + mitra live) ─────────────────────
 
-/// Peta full-screen di belakang sheet — marker toko (oranye, dari
-/// `order.jastipToko`), pelanggan (merah, `order.lokasiLat/lokasiLng` —
-/// selalu ada), dan mitra (kuning, `order.mitraLocation`, cuma kalau mitra
-/// sudah bergerak). Rute OSRM: mitra→pelanggan kalau mitra sudah ada
-/// (leg toko sudah lewat), atau toko→pelanggan sebagai preview kalau
-/// belum ada mitra — `RouteRepository.getRoute` cuma terima 2 titik (lihat
-/// `../order/data/route_repository.dart`), sama yang dipakai
-/// `matched_screen.dart`. Throttle refetch rute: copy pola
-/// `matched_screen._maybeUpdateRoute` (≥100m ATAU ≥20 detik).
+/// Peta full-screen di belakang sheet — marker toko/asal (dari
+/// `order.jastipToko`/`alamat_pickup_*`), pelanggan (`order.lokasiLat/
+/// lokasiLng` — selalu ada), dan mitra (kuning, `order.mitraLocation`, cuma
+/// kalau mitra sudah bergerak). Rute Google Directions (proxy backend
+/// `placesRepositoryProvider.directions`, sama sumber dgn OrderFormContent/
+/// OrderMatchedContent) — mitra→pelanggan kalau mitra sudah ada (leg toko
+/// sudah lewat), atau toko→pelanggan sebagai preview kalau belum ada mitra.
+/// SENGAJA BUKAN OSRM lagi (dulu `routeRepositoryProvider`, public demo
+/// server) — rutenya sering "nyasar"/bentuknya aneh dan gaya visualnya beda
+/// dari jastip custom/ojek/kurir. Style (garis hitam + icon origin/finish)
+/// disamakan persis dengan `OrderFlowMap`/`OrderMatchedContent` supaya
+/// pelanggan lihat satu bahasa visual konsisten di semua jenis order.
+/// Throttle refetch rute: copy pola `matched_screen._maybeUpdateRoute`
+/// (≥100m ATAU ≥20 detik).
 class _JastipCustomerMap extends ConsumerStatefulWidget {
   final BiddingOrder order;
   const _JastipCustomerMap({required this.order});
@@ -1260,12 +1249,13 @@ class _JastipCustomerMap extends ConsumerStatefulWidget {
 
 class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
   gmaps.GoogleMapController? _mapCtrl;
-  List<LatLng>? _routePoints;
-  LatLng? _lastRouteFrom;
+  List<gmaps.LatLng>? _routePoints;
+  gmaps.LatLng? _lastRouteFrom;
   DateTime? _lastRouteAt;
   bool _routeFetching = false;
   bool _fitDone = false;
-  gmaps.BitmapDescriptor? _pelangganIcon;
+  gmaps.BitmapDescriptor? _routeOriginIcon;
+  gmaps.BitmapDescriptor? _routeFinishIcon;
 
   static const Distance _distance = Distance();
   static const double _routeRecalcMinMeters = 100;
@@ -1301,8 +1291,11 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
   void initState() {
     super.initState();
     _maybeUpdateRoute();
-    zashaDestinationMarkerIcon().then((icon) {
-      if (mounted) setState(() => _pelangganIcon = icon);
+    zashaRouteOriginMarkerIcon().then((icon) {
+      if (mounted) setState(() => _routeOriginIcon = icon);
+    });
+    zashaRouteFinishMarkerIcon().then((icon) {
+      if (mounted) setState(() => _routeFinishIcon = icon);
     });
   }
 
@@ -1317,15 +1310,18 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
     if (_routeFetching) return;
     final mitra = _mitraPos;
     final toko = _tokoPos;
-    final fromGmaps = mitra ?? toko;
-    if (fromGmaps == null) return;
-    final from = LatLng(fromGmaps.latitude, fromGmaps.longitude);
-    final pelanggan = LatLng(_pelangganPos.latitude, _pelangganPos.longitude);
+    final from = mitra ?? toko;
+    if (from == null) return;
+    final pelanggan = _pelangganPos;
 
     final lastFrom = _lastRouteFrom;
     final lastAt = _lastRouteAt;
     if (lastFrom != null && lastAt != null) {
-      final moved = _distance.as(LengthUnit.Meter, lastFrom, from);
+      final moved = _distance.as(
+        LengthUnit.Meter,
+        LatLng(lastFrom.latitude, lastFrom.longitude),
+        LatLng(from.latitude, from.longitude),
+      );
       final elapsed = DateTime.now().difference(lastAt);
       if (moved < _routeRecalcMinMeters && elapsed < _routeRecalcMinInterval) {
         return;
@@ -1333,14 +1329,18 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
     }
 
     _routeFetching = true;
-    final points =
-        await ref.read(routeRepositoryProvider).getRoute(from, pelanggan);
+    final points = await ref.read(placesRepositoryProvider).directions(
+          originLat: from.latitude,
+          originLng: from.longitude,
+          destLat: pelanggan.latitude,
+          destLng: pelanggan.longitude,
+        );
     if (!mounted) {
       _routeFetching = false;
       return;
     }
     setState(() {
-      _routePoints = points;
+      _routePoints = points.length >= 2 ? points : null;
       _lastRouteFrom = from;
       _lastRouteAt = DateTime.now();
       _routeFetching = false;
@@ -1386,23 +1386,32 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
     final mitra = _mitraPos;
     final bottomPad = MediaQuery.sizeOf(context).height * 0.40;
 
+    // Style marker origin/finish DISAMAKAN PERSIS dengan OrderFlowMap
+    // (jastip custom/ojek/kurir) — toko/asal = titik jemput (dot hitam),
+    // pelanggan = tujuan (bendera finish kotak-kotak). Bukan lagi pin merah/
+    // oranye default supaya satu bahasa visual di semua jenis order.
     final markers = <gmaps.Marker>{
       gmaps.Marker(
         markerId: const gmaps.MarkerId('pelanggan'),
         position: pelanggan,
-        icon: _pelangganIcon ??
+        icon: _routeFinishIcon ??
             gmaps.BitmapDescriptor.defaultMarkerWithHue(
-              gmaps.BitmapDescriptor.hueRed,
+              gmaps.BitmapDescriptor.hueOrange,
             ),
+        anchor: const Offset(0.25, 1),
+        zIndexInt: 2,
         infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
       ),
       if (toko != null)
         gmaps.Marker(
           markerId: const gmaps.MarkerId('toko'),
           position: toko,
-          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-            gmaps.BitmapDescriptor.hueOrange,
-          ),
+          icon: _routeOriginIcon ??
+              gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                gmaps.BitmapDescriptor.hueAzure,
+              ),
+          anchor: const Offset(0.5, 0.5),
+          zIndexInt: 2,
           infoWindow: const gmaps.InfoWindow(title: 'Toko'),
         ),
       if (mitra != null)
@@ -1416,16 +1425,18 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
         ),
     };
 
+    // Warna & tebal SAMA dengan 'form-jemput-tujuan'/'rute-titik-lokasi' di
+    // OrderFormContent/OrderMatchedContent (width 5, Colors.black) — rute
+    // sekarang dari Google Directions (bukan OSRM), jadi wajar disamakan
+    // gayanya juga.
     final route = _routePoints;
     final polylines = <gmaps.Polyline>{
       if (route != null && route.length >= 2)
         gmaps.Polyline(
           polylineId: const gmaps.PolylineId('rute'),
-          points: [
-            for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
-          ],
+          points: route,
           width: 5,
-          color: AppColors.navy,
+          color: Colors.black,
           startCap: gmaps.Cap.roundCap,
           endCap: gmaps.Cap.roundCap,
         )
@@ -1434,7 +1445,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [mitra, pelanggan],
           width: 3,
-          color: AppColors.navy.withValues(alpha: 0.45),
+          color: Colors.black.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         )
       else if (toko != null)
@@ -1442,7 +1453,7 @@ class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
           polylineId: const gmaps.PolylineId('rute-lurus'),
           points: [toko, pelanggan],
           width: 3,
-          color: AppColors.navy.withValues(alpha: 0.45),
+          color: Colors.black.withValues(alpha: 0.45),
           patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
         ),
     };

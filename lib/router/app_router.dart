@@ -26,7 +26,6 @@ import '../features/pelanggan/jastip/jastip_cart_screen.dart';
 import '../features/pelanggan/jastip/jastip_order_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
 import '../features/pelanggan/order/domain/bidding_order.dart';
-import '../features/pelanggan/order/matched_screen.dart';
 import '../features/pelanggan/order/order_detail_screen.dart';
 import '../features/pelanggan/order/order_flow_screen.dart';
 import '../features/pelanggan/riwayat/riwayat_screen.dart';
@@ -86,17 +85,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/orders/matched',
         builder: (context, state) {
-          // MatchedScreen di-buka ulang dari riwayat untuk status pasca-match
-          // (sepakat/berjalan/selesai). Layar yang sama dengan yang muncul
-          // di flow post→bidding setelah accept offer — PIN, tracking,
-          // rating UI. Pakai onClose = pop (back ke riwayat), bukan
-          // popUntil(isFirst) seperti post flow.
+          // Dulu MatchedScreen (layar lama, terpisah dari OrderFlowScreen
+          // yang dipakai flow post→bidding) — bikin order yang dibuka dari
+          // Riwayat (status selesai, minta rating) tampil dengan gaya map/
+          // polyline BEDA dari yang sudah dilihat pelanggan di flow utama
+          // (icon Z, OSRM, rute bisa hilang). Sekarang pakai OrderFlowScreen
+          // yang sama persis (initialOrder di-set → resume langsung ke
+          // order ini via _resumeInitialOrder, skip auto-detect "order
+          // aktif terbaru" yang dipakai jalur `/form`). MatchedScreen
+          // sendiri (file matched_screen.dart) TIDAK dihapus — cukup
+          // di-import lagi kalau suatu saat perlu rollback.
           final order = state.extra;
           if (order is! BiddingOrder) return const RiwayatScreen();
-          return MatchedScreen(
-            order: order,
-            onClose: () => context.pop(),
-          );
+          return OrderFlowScreen(initialOrder: order);
         },
       ),
       GoRoute(

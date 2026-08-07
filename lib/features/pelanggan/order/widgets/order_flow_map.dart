@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 
 import '../../../../shared/constants/zasha_marker_icon.dart';
+import '../domain/bidding_order.dart' show PickupPoint;
 
 enum OrderFlowMapMode { radar, tracking, static }
 
@@ -30,6 +31,10 @@ class OrderFlowMap extends StatefulWidget {
   // marker merah pelanggan. false: marker merah pelanggan (+ kuning mitra
   // kalau mode tracking) seperti sebelumnya.
   final bool showMyLocationDot;
+  // Titik-titik pickup jastip multi-lokasi (order.pickups dari backend) —
+  // >1 elemen = multi-pickup aktif. Null/≤1 = perilaku lama (satu marker
+  // 'route-origin' dari titik jemput tunggal).
+  final List<PickupPoint>? pickups;
 
   const OrderFlowMap({
     super.key,
@@ -44,6 +49,7 @@ class OrderFlowMap extends StatefulWidget {
     this.gesturesEnabled = false,
     this.mapBottomPad = 0,
     this.showMyLocationDot = false,
+    this.pickups,
   });
 
   @override
@@ -137,13 +143,32 @@ class _OrderFlowMapState extends State<OrderFlowMap>
     // mitraLocation sudah terisi) — inisialisasi di sini tanpa setState.
     _shownMitraLoc ??= widget.mitraLocation;
 
+    // Order tipe_lokasi (ojek/jastip/kurir) sudah punya rute 2-titik —
+    // representasi lokasinya adalah marker origin/destination di bawah,
+    // BUKAN marker Z generik. Dulu origin/destination cuma dirender mode
+    // radar (step form), begitu matched berganti ke marker Z (icon
+    // berbeda) — bikin tampilan berubah drastis persis di momen paling
+    // krusial (abis deal). Sekarang origin/destination dipertahankan APA
+    // ADANYA (icon+posisi sama) dari step form sampai order close; marker Z
+    // di-skip total untuk order jenis ini supaya tidak dobel/gantiin.
+    final punyaRuteTitikLokasi =
+        widget.polylines.isNotEmpty && widget.polylines.first.points.length >= 2;
+
+    // Jastip multi-lokasi (>1 titik jemput/belanja) — setiap titik dapat
+    // marker sendiri (lihat blok pickups di bawah), MENGGANTIKAN satu marker
+    // 'route-origin' generik yang cuma mewakili titik pertama. Tanpa gate
+    // ini, titik ke-2 dst tidak pernah kelihatan di peta sama sekali.
+    final pickups = widget.pickups;
+    final multiPickupAktif = (pickups?.length ?? 0) > 1;
+
     final markers = <gmaps.Marker>{
       // Marker merah pelanggan — TIDAK dirender kalau showMyLocationDot
-      // (blue dot bawaan Google Maps menggantikannya).
+      // (blue dot bawaan Google Maps menggantikannya) ATAU kalau order
+      // punya rute 2-titik (origin/destination di bawah sudah mewakili).
       // Style disalin dari _buildTrackingMap() (matched_screen.dart:833-840);
       // radar lama (_buildSearchingWithMap) pakai Icon custom, bukan Marker
       // GoogleMap — lihat catatan keputusan desain di bawah.
-      if (!widget.showMyLocationDot)
+      if (!widget.showMyLocationDot && !punyaRuteTitikLokasi)
         gmaps.Marker(
           markerId: const gmaps.MarkerId('pelanggan'),
           position: center,
@@ -169,28 +194,29 @@ class _OrderFlowMapState extends State<OrderFlowMap>
           infoWindow: gmaps.InfoWindow(title: widget.mitraNama ?? 'Mitra'),
         ),
       // Marker awal/akhir rute jemput→tujuan (kategori tipe_lokasi: ojek/
-      // jastip/kurir, lihat OrderFormContent) — cuma mode radar (step form,
-      // sebelum order dibuat; sama gate dengan polylines di bawah). Titik
-      // diambil dari points.first/last polyline itu sendiri (bukan props
-      // baru) — polyline SELALU origin→dest untuk kasus ini (lihat
-      // _maybeUpdateRoutePolyline di OrderFormContent), jadi tidak perlu
-      // data terpisah. ID unik (bukan 'pelanggan') supaya tidak bentrok
-      // dengan marker "Lokasi kamu" di atas — dua-duanya boleh tumpang
-      // tindih visual kalau device pas di titik jemput (auto-GPS ojek).
-      if (widget.mode == OrderFlowMapMode.radar &&
-          widget.polylines.isNotEmpty &&
-          widget.polylines.first.points.length >= 2) ...[
-        gmaps.Marker(
-          markerId: const gmaps.MarkerId('route-origin'),
-          position: widget.polylines.first.points.first,
-          icon: _routeOriginIcon ??
-              gmaps.BitmapDescriptor.defaultMarkerWithHue(
-                gmaps.BitmapDescriptor.hueAzure,
-              ),
-          anchor: const Offset(0.5, 0.5),
-          zIndexInt: 2,
-          infoWindow: const gmaps.InfoWindow(title: 'Titik jemput'),
-        ),
+      // jastip/kurir, lihat OrderFormContent). Dulu cuma mode radar — SEKARANG
+      // di SEMUA mode (radar/tracking/static) selama polylines ada, supaya
+      // icon yang sama persis dilihat pelanggan sejak posting order tetap
+      // ada sampai order selesai/ditutup. Titik diambil dari points.first/
+      // last polyline itu sendiri (bukan props baru) — polyline SELALU
+      // origin→dest untuk kasus ini (lihat _maybeUpdateRoutePolyline di
+      // OrderFormContent), jadi tidak perlu data terpisah.
+      if (punyaRuteTitikLokasi) ...[
+        // Titik jemput TUNGGAL — cuma kalau BUKAN multi-pickup (pickups[]
+        // >1 elemen sudah direpresentasikan satu-satu di blok bawah, supaya
+        // tidak dobel-render marker di posisi titik pertama).
+        if (!multiPickupAktif)
+          gmaps.Marker(
+            markerId: const gmaps.MarkerId('route-origin'),
+            position: widget.polylines.first.points.first,
+            icon: _routeOriginIcon ??
+                gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                  gmaps.BitmapDescriptor.hueAzure,
+                ),
+            anchor: const Offset(0.5, 0.5),
+            zIndexInt: 2,
+            infoWindow: const gmaps.InfoWindow(title: 'Titik jemput'),
+          ),
         gmaps.Marker(
           markerId: const gmaps.MarkerId('route-destination'),
           position: widget.polylines.first.points.last,
@@ -203,6 +229,28 @@ class _OrderFlowMapState extends State<OrderFlowMap>
           infoWindow: const gmaps.InfoWindow(title: 'Tujuan'),
         ),
       ],
+      // Jastip multi-lokasi — satu marker PER TITIK jemput/belanja (bukan
+      // cuma titik pertama). Icon SAMA PERSIS dengan icon tujuan/finish
+      // (checkered flag) supaya konsisten dengan gaya "icon post order" yang
+      // sudah dikenal pelanggan sejak posting — bukan icon toko generik
+      // baru. zIndex 3 (di atas route-destination) supaya kalau kebetulan
+      // tumpang tindih posisi, titik pickup tetap terlihat.
+      if (multiPickupAktif)
+        for (final p in pickups!)
+          gmaps.Marker(
+            markerId: gmaps.MarkerId('pickup-${p.id}'),
+            position: gmaps.LatLng(p.lat, p.lng),
+            icon: _routeFinishIcon ??
+                gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                  gmaps.BitmapDescriptor.hueOrange,
+                ),
+            anchor: const Offset(0.25, 1),
+            zIndexInt: 3,
+            infoWindow: gmaps.InfoWindow(
+              title: 'Titik ${p.urutan + 1}',
+              snippet: p.alamat,
+            ),
+          ),
     };
 
     // gesturesEnabled sepenuhnya ditentukan host per step (bug fix: dulu
@@ -218,13 +266,11 @@ class _OrderFlowMapState extends State<OrderFlowMap>
       onMapCreated: widget.onMapCreated,
       padding: EdgeInsets.only(bottom: widget.mapBottomPad),
       markers: markers,
-      // radar (step form, sebelum order dibuat) juga bisa render polyline —
-      // dipakai gambar rute biru jemput→tujuan/antar untuk kategori
-      // tipe_lokasi (ojek/jastip/kurir), lihat OrderFormContent.
-      polylines: (widget.mode == OrderFlowMapMode.tracking ||
-              widget.mode == OrderFlowMapMode.radar)
-          ? widget.polylines.toSet()
-          : const {},
+      // Dulu digambar cuma mode radar/tracking (static/rating/closed
+      // di-clear). Sekarang TANPA gate mode — rute yang sudah dilihat
+      // pelanggan sejak posting order wajib tetap ada sampai order
+      // selesai/ditutup, bukan hilang di step terakhir.
+      polylines: widget.polylines.toSet(),
       // minMaxZoomPreference dipakai radar di sumber asli (form_order_screen.dart
       // baris 2276-2277) untuk cap animateCamera parent — disalin apa adanya,
       // tidak berpengaruh di mode lain.
