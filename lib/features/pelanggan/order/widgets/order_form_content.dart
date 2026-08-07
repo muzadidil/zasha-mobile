@@ -46,6 +46,14 @@ class _TabelRow {
   }
 }
 
+/// Satu baris titik jemput TAMBAHAN (lihat `_extraPickups`) — alamat + lat/lng
+/// diisi lewat GooglePickupMapPickerScreen, sama seperti titik pertama.
+class _PickupRow {
+  String? alamat;
+  double? lat;
+  double? lng;
+}
+
 class _ThousandsFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -138,6 +146,15 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   String? _pickupAlamat;
   double? _pickupLat;
   double? _pickupLng;
+
+  // Titik jemput TAMBAHAN (opsional) — kategori butuh_alamat_pickup=true
+  // (mekanisme LAMA) bisa punya >1 titik jemput lewat "+ Tambah Alamat
+  // Jemput" (mis. beli di 2 toko). Titik pertama tetap _pickupAlamat/Lat/Lng
+  // di atas (perilaku lama, TIDAK diubah) — daftar ini HANYA titik ke-2 dst.
+  // Kosong = perilaku lama persis (1 titik, submit alamat_pickup* tunggal).
+  // Backend: BiddingService::createOrder, field `pickups` (lihat
+  // docs/rencana/refactor-3-titik-jastip-ojek.md §4).
+  final List<_PickupRow> _extraPickups = <_PickupRow>[];
 
   // ── Mekanisme lokasi dua-titik BARU (kategoris.tipe_lokasi) ─────────
   // MUTUALLY EXCLUSIVE dengan _pickup* di atas (mekanisme lama
@@ -525,6 +542,12 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     if (_budget < _budgetMin) return false;
     if (cat.butuhAlamatPickup) {
       if (_pickupLat == null || _pickupLng == null) return false;
+      // Baris tambahan yang sudah ditambahkan lewat "+ Tambah Alamat
+      // Jemput" wajib lengkap juga sebelum submit — baris kosong (belum
+      // sempat isi map picker) memblok tombol CTA sama seperti titik utama.
+      for (final row in _extraPickups) {
+        if (row.lat == null || row.lng == null) return false;
+      }
     }
     // Mekanisme lokasi dua-titik BARU (tipe_lokasi) — kedua titik wajib
     // (alamat + lat + lng) sebelum submit, mirroring validasi backend.
@@ -598,6 +621,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _pickupAlamat = null;
           _pickupLat = null;
           _pickupLng = null;
+          _extraPickups.clear();
         }
         // Titik jemput/tujuan di-clear kalau kategori baru bukan tipe_lokasi
         // (2 titik) SAMA SEKALI, ATAU pindah dari ojek ke jastip/kurir —
@@ -687,6 +711,26 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         .toList(growable: false);
   }
 
+  /// Payload `pickups` untuk backend (lihat bidding_repository.dart) — titik
+  /// pertama (`_pickupAlamat/Lat/Lng`) + semua baris `_extraPickups` yang
+  /// sudah lengkap. Repository sendiri yang skip kirim kalau panjangnya <= 1
+  /// (perilaku lama, backend tidak perlu tahu bedanya).
+  List<Map<String, dynamic>> _buildPickupsPayload() {
+    final list = <Map<String, dynamic>>[];
+    if (_pickupAlamat != null && _pickupLat != null && _pickupLng != null) {
+      list.add({
+        'alamat': _pickupAlamat,
+        'lat': _pickupLat,
+        'lng': _pickupLng,
+      });
+    }
+    for (final row in _extraPickups) {
+      if (row.alamat == null || row.lat == null || row.lng == null) continue;
+      list.add({'alamat': row.alamat, 'lat': row.lat, 'lng': row.lng});
+    }
+    return list;
+  }
+
   // Beda dari _cariMitra() asli: TIDAK Navigator.push _BiddingScreen lagi.
   // Setelah createOrder sukses, panggil widget.onOrderCreated(order) —
   // OrderFlowScreen (parent) yang urus transisi step searching.
@@ -731,6 +775,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             alamatPickup: needsPickup ? _pickupAlamat : null,
             alamatPickupLat: needsPickup ? _pickupLat : null,
             alamatPickupLng: needsPickup ? _pickupLng : null,
+            pickups: needsPickup ? _buildPickupsPayload() : null,
             jemputAlamat: tipeLokasi != null ? _jemputAlamat : null,
             jemputLat: tipeLokasi != null ? _jemputLat : null,
             jemputLng: tipeLokasi != null ? _jemputLng : null,
@@ -1896,6 +1941,29 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     _maybeRequestEstimasi();
   }
 
+  /// Buka map picker untuk baris titik jemput TAMBAHAN ke-[index] di
+  /// `_extraPickups`. Sama picker dengan `_pickPickupLocation` (titik
+  /// pertama) — cuma hasilnya ditulis ke baris list, bukan field tunggal.
+  Future<void> _pickExtraPickupLocation(int index) async {
+    final row = _extraPickups[index];
+    final initial = (row.lat != null && row.lng != null)
+        ? gmaps.LatLng(row.lat!, row.lng!)
+        : null;
+    final result = await Navigator.of(context)
+        .push<GooglePickupMapPickerResult>(
+          MaterialPageRoute(
+            builder: (_) => GooglePickupMapPickerScreen(initial: initial),
+          ),
+        );
+    if (result == null || !mounted) return;
+    setState(() {
+      row.alamat = result.alamat;
+      row.lat = result.lat;
+      row.lng = result.lng;
+    });
+    _maybeRequestEstimasi();
+  }
+
   // ── Mekanisme lokasi dua-titik BARU (tipe_lokasi: ojek/jastip/kurir) ──
 
   Future<void> _pickJemputLocation() async {
@@ -2136,8 +2204,111 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               ),
             ),
           ),
+          for (int i = 0; i < _extraPickups.length; i++) ...[
+            const SizedBox(height: 8),
+            _buildExtraPickupRow(i),
+          ],
+          const SizedBox(height: 10),
+          GestureDetector(
+            onTap: _extraPickups.length >= 9
+                ? null
+                : () => setState(() => _extraPickups.add(_PickupRow())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.bgWash,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.slate200),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add, size: 16, color: AppColors.navy),
+                  SizedBox(width: 6),
+                  Text(
+                    'Tambah Alamat Jemput',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// Satu baris titik jemput TAMBAHAN (index >= 1 secara konsep — titik
+  /// pertama tetap dirender terpisah di atas). Tombol hapus (×) selalu ada
+  /// karena baris ini sendiri sudah opsional (beda dari `_buildTabelRow`
+  /// yang minimal 1 baris wajib).
+  Widget _buildExtraPickupRow(int index) {
+    final row = _extraPickups[index];
+    final hasValue = row.alamat != null && row.alamat!.isNotEmpty;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: () => _pickExtraPickupLocation(index),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: hasValue
+                    ? AppColors.navy.withValues(alpha: 0.04)
+                    : Colors.white,
+                border: Border.all(
+                  color: hasValue ? AppColors.navy : AppColors.slate200,
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 20,
+                    color: hasValue ? AppColors.navy : AppColors.slate400,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      hasValue ? row.alamat! : 'Pilih alamat jemput lain',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: hasValue ? AppColors.navy : AppColors.slate400,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    hasValue ? Icons.edit_outlined : Icons.search,
+                    size: 16,
+                    color: AppColors.slate400,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 30,
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.close, size: 18, color: AppColors.danger),
+            onPressed: () => setState(() => _extraPickups.removeAt(index)),
+          ),
+        ),
+      ],
     );
   }
 

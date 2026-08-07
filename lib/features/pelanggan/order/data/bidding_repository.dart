@@ -77,6 +77,11 @@ class BiddingRepository {
     String? alamatPickup,
     double? alamatPickupLat,
     double? alamatPickupLng,
+    // >1 titik jemput (opsional) — kalau terisi (>=2 baris), MENGGANTIKAN
+    // alamat_pickup* tunggal di atas untuk penyimpanan detail backend
+    // (server tetap isi alamat_pickup* dari titik anchor). Null/kosong =
+    // perilaku lama (1 titik dari alamatPickup* saja).
+    List<Map<String, dynamic>>? pickups,
     // Mekanisme lokasi dua-titik BARU (`kategoris.tipe_lokasi` — ojek /
     // jastip / kurir). MUTUALLY EXCLUSIVE dgn alamatPickup* di atas (field
     // lama) — hanya salah satu grup yang terisi tergantung kategori.
@@ -113,6 +118,7 @@ class BiddingRepository {
               ?((alamatPickup?.isNotEmpty ?? false) ? alamatPickup : null),
           'alamat_pickup_lat': ?alamatPickupLat,
           'alamat_pickup_lng': ?alamatPickupLng,
+          'pickups': ?((pickups != null && pickups.length > 1) ? pickups : null),
           'jemput_alamat':
               ?((jemputAlamat?.isNotEmpty ?? false) ? jemputAlamat : null),
           'jemput_lat': ?jemputLat,
