@@ -48,10 +48,37 @@ class _TabelRow {
 
 /// Satu baris titik jemput TAMBAHAN (lihat `_extraPickups`) — alamat + lat/lng
 /// diisi lewat GooglePickupMapPickerScreen, sama seperti titik pertama.
+/// `items` = rincian item (nama/qty/harga satuan) KHUSUS titik ini — dulu
+/// "Catatan untuk Mitra" 1 tabel global untuk seluruh order, sekarang
+/// per-lokasi (kategori Jastip tipeLokasi=='jastip' saja).
 class _PickupRow {
   String? alamat;
   double? lat;
   double? lng;
+  final List<_PickupItemRow> items = <_PickupItemRow>[];
+}
+
+/// Satu baris rincian item (nama, qty, harga satuan) di dalam tabel
+/// per-lokasi. Total baris = qty × harga satuan, dihitung on-the-fly.
+class _PickupItemRow {
+  _PickupItemRow()
+      : namaCtrl = TextEditingController(),
+        qtyCtrl = TextEditingController(text: '1'),
+        hargaCtrl = TextEditingController();
+
+  final TextEditingController namaCtrl;
+  final TextEditingController qtyCtrl;
+  final TextEditingController hargaCtrl;
+  int qty = 1;
+  int hargaSatuan = 0;
+
+  int get subtotal => qty * hargaSatuan;
+
+  void dispose() {
+    namaCtrl.dispose();
+    qtyCtrl.dispose();
+    hargaCtrl.dispose();
+  }
 }
 
 class _ThousandsFormatter extends TextInputFormatter {
@@ -155,6 +182,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   // Backend: BiddingService::createOrder, field `pickups` (lihat
   // docs/rencana/refactor-3-titik-jastip-ojek.md §4).
   final List<_PickupRow> _extraPickups = <_PickupRow>[];
+
+  // Rincian item TITIK PERTAMA (kategori Jastip tipeLokasi=='jastip' saja —
+  // "Tempat Beli" di _buildTitikLokasiCard()). Titik pertama tidak punya
+  // _PickupRow sendiri (field alamat/lat/lng-nya tetap _jemputAlamat/Lat/Lng
+  // di bawah), jadi items-nya disimpan terpisah di sini. Baris tambahan
+  // (_extraPickups) sudah punya `items` sendiri masing-masing di _PickupRow.
+  final List<_PickupItemRow> _firstPickupItems = <_PickupItemRow>[];
 
   // ── Mekanisme lokasi dua-titik BARU (kategoris.tipe_lokasi) ─────────
   // MUTUALLY EXCLUSIVE dengan _pickup* di atas (mekanisme lama
@@ -428,6 +462,14 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     for (final r in _tabelRows) {
       r.dispose();
     }
+    for (final r in _firstPickupItems) {
+      r.dispose();
+    }
+    for (final p in _extraPickups) {
+      for (final r in p.items) {
+        r.dispose();
+      }
+    }
     _estimasiDebounce?.cancel();
     _routeDebounce?.cancel();
     // SEMENTARA — lepas hook debug polyline (lihat initState).
@@ -651,6 +693,15 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         // di atas karena field sumbernya beda (_jemputAlamat, bukan
         // _pickupAlamat) untuk jalur tipeLokasi=='jastip'.
         if (wasJastipTipeLokasi && picked.tipeLokasi != 'jastip') {
+          for (final r in _firstPickupItems) {
+            r.dispose();
+          }
+          _firstPickupItems.clear();
+          for (final p in _extraPickups) {
+            for (final r in p.items) {
+              r.dispose();
+            }
+          }
           _extraPickups.clear();
         }
         _estimasi = null;
@@ -741,10 +792,11 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   /// pertamanya beda field sumber.
   List<Map<String, dynamic>> _buildPickupsPayload() {
     final cat = _selectedCategory;
+    final isJastip = cat?.tipeLokasi == 'jastip';
     final String? firstAlamat;
     final double? firstLat;
     final double? firstLng;
-    if (cat?.tipeLokasi == 'jastip') {
+    if (isJastip) {
       firstAlamat = _jemputAlamat;
       firstLat = _jemputLat;
       firstLng = _jemputLng;
@@ -755,13 +807,44 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     }
     final list = <Map<String, dynamic>>[];
     if (firstAlamat != null && firstLat != null && firstLng != null) {
-      list.add({'alamat': firstAlamat, 'lat': firstLat, 'lng': firstLng});
+      list.add({
+        'alamat': firstAlamat,
+        'lat': firstLat,
+        'lng': firstLng,
+        // Rincian item cuma dikenal kategori Jastip — kategori legacy
+        // butuhAlamatPickup tidak punya tabel per-lokasi, jangan kirim
+        // field ini sama sekali (backend treat absent = tidak ada rincian).
+        if (isJastip) 'items': _buildPickupItemsPayload(_firstPickupItems),
+      });
     }
     for (final row in _extraPickups) {
       if (row.alamat == null || row.lat == null || row.lng == null) continue;
-      list.add({'alamat': row.alamat, 'lat': row.lat, 'lng': row.lng});
+      list.add({
+        'alamat': row.alamat,
+        'lat': row.lat,
+        'lng': row.lng,
+        if (isJastip) 'items': _buildPickupItemsPayload(row.items),
+      });
     }
     return list;
+  }
+
+  /// Payload `items` untuk satu titik pickup — cuma baris yang nama itemnya
+  /// terisi (baris kosong yang belum sempat diisi diabaikan, sama pola
+  /// dengan `_buildRincian()` untuk tabel lama).
+  List<Map<String, dynamic>> _buildPickupItemsPayload(
+    List<_PickupItemRow> items,
+  ) {
+    return items
+        .where((r) => r.namaCtrl.text.trim().isNotEmpty)
+        .map(
+          (r) => {
+            'nama_item': r.namaCtrl.text.trim(),
+            'qty': r.qty,
+            'harga_satuan': r.hargaSatuan,
+          },
+        )
+        .toList(growable: false);
   }
 
   // Beda dari _cariMitra() asli: TIDAK Navigator.push _BiddingScreen lagi.
@@ -788,11 +871,16 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       final tipeLokasi = _selectedCategory?.tipeLokasi;
       final isOjek = tipeLokasi == 'ojek';
       final isJastipOrKurir = tipeLokasi == 'jastip' || tipeLokasi == 'kurir';
+      // Kategori Jastip: deskripsi/rincian GLOBAL sengaja tidak dikirim —
+      // sudah digantikan rincian per-lokasi di `pickups[].items` (lihat
+      // _buildPickupsPayload()). Kategori lain tidak berubah.
+      final isJastipTipeLokasi = tipeLokasi == 'jastip';
       final order = await ref
           .read(biddingRepositoryProvider)
           .createOrder(
             kategoriId: _selectedCategory!.id,
-            deskripsi: _descController.text.trim().isEmpty
+            deskripsi: (isJastipTipeLokasi ||
+                    _descController.text.trim().isEmpty)
                 ? null
                 : _descController.text.trim(),
             hargaAjuan: _budget,
@@ -801,7 +889,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             lokasiLng: coord.lng,
             metodeBayar: _metodeBayar,
             timeoutSeconds: 60,
-            rincian: _buildRincian(),
+            rincian: isJastipTipeLokasi ? null : _buildRincian(),
             jadwalMulai: (_selectedCategory?.butuhJadwal ?? false)
                 ? _jadwalMulai?.toIso8601String()
                 : null,
@@ -955,8 +1043,15 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
               const SizedBox(height: 14),
             ],
             _buildBudgetCard(),
-            const SizedBox(height: 14),
-            _buildDeskripsiCard(),
+            // Kategori Jastip (tipeLokasi=='jastip') — "Catatan untuk Mitra"
+            // GLOBAL (deskripsi teks bebas + tabel 2-kolom lama) DIHAPUS,
+            // fungsinya digantikan tabel rincian PER-LOKASI di
+            // _buildTitikLokasiCard() (lihat _buildLokasiItemTable()).
+            // Kategori lain tidak berubah, tetap render kartu ini.
+            if (cat.tipeLokasi != 'jastip') ...[
+              const SizedBox(height: 14),
+              _buildDeskripsiCard(),
+            ],
             const SizedBox(height: 18),
             _buildCtaBar(),
           ],
@@ -2092,9 +2187,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           // benar-benar muncul. Backend (BiddingService::createOrder) sudah
           // menerima `pickups` independen dari tipe_lokasi, tidak perlu ubah.
           if (tipeLokasi == 'jastip') ...[
+            const SizedBox(height: 8),
+            _buildLokasiItemTable(_firstPickupItems),
             for (int i = 0; i < _extraPickups.length; i++) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               _buildExtraPickupRow(i),
+              const SizedBox(height: 8),
+              _buildLokasiItemTable(_extraPickups[i].items),
             ],
             const SizedBox(height: 8),
             GestureDetector(
@@ -2205,6 +2304,270 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           ),
         ),
       ],
+    );
+  }
+
+  // ── Rincian item PER TITIK LOKASI (kategori Jastip tipeLokasi=='jastip') ──
+  //
+  // Menggantikan tabel "Catatan untuk Mitra" LAMA (1 tabel global untuk
+  // seluruh order, lihat _buildDeskripsiCard()/_buildTabel() di bawah) —
+  // untuk kategori Jastip, tiap titik "Tempat Beli" sekarang punya tabel
+  // rincian sendiri (3 kolom: nama item, qty, harga satuan). Field
+  // `deskripsi` global & toggle "Catatan" (teks bebas) SENGAJA tidak lagi
+  // dirender untuk kategori ini — fungsinya sudah digantikan tabel ini
+  // (instruksi eksplisit, lihat _buildDeskripsiCard()). Opsional — pelanggan
+  // boleh submit tanpa isi item sama sekali (list kosong = tidak dikirim).
+
+  Widget _buildLokasiItemTable(List<_PickupItemRow> items) {
+    final total = items.fold<int>(0, (s, r) => s + r.subtotal);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'RINCIAN ITEM (OPSIONAL)',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8892B0),
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: Text(
+                      'NAMA ITEM',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF8892B0),
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 6),
+                  SizedBox(
+                    width: 52,
+                    child: Text(
+                      'QTY',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF8892B0),
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      'HARGA SATUAN',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF8892B0),
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 26),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (int i = 0; i < items.length; i++)
+              _buildLokasiItemRow(items, i),
+          ],
+          const SizedBox(height: 6),
+          GestureDetector(
+            onTap: items.length >= 50
+                ? null
+                : () => setState(() => items.add(_PickupItemRow())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.slate200),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add, size: 14, color: AppColors.navy),
+                  SizedBox(width: 6),
+                  Text(
+                    'Tambah Item',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (total > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Text(
+                  'Total lokasi ini',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4B5680),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  _formatRp(total),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navy,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLokasiItemRow(List<_PickupItemRow> items, int i) {
+    final row = items[i];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            flex: 4,
+            child: TextField(
+              controller: row.namaCtrl,
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: InputDecoration(
+                hintText: 'Mis. Gorengan',
+                hintStyle: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF8892B0),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 52,
+            child: TextField(
+              controller: row.qtyCtrl,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (v) {
+                final n = int.tryParse(v) ?? 1;
+                setState(() => row.qty = n < 1 ? 1 : n);
+              },
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: row.hargaCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [_ThousandsFormatter()],
+              textAlign: TextAlign.right,
+              onChanged: (v) {
+                final digits = v.replaceAll(RegExp(r'\D'), '');
+                setState(
+                  () => row.hargaSatuan =
+                      digits.isEmpty ? 0 : int.parse(digits),
+                );
+              },
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
+              decoration: InputDecoration(
+                hintText: '0',
+                hintStyle: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF8892B0),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 26,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.close, size: 16, color: AppColors.danger),
+              onPressed: () => setState(() {
+                row.dispose();
+                items.removeAt(i);
+              }),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2384,7 +2747,12 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             icon: const Icon(Icons.close, size: 18, color: AppColors.danger),
-            onPressed: () => setState(() => _extraPickups.removeAt(index)),
+            onPressed: () => setState(() {
+              for (final r in _extraPickups[index].items) {
+                r.dispose();
+              }
+              _extraPickups.removeAt(index);
+            }),
           ),
         ),
       ],
