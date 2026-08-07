@@ -128,6 +128,16 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   // + 15s timer bisa trigger overlapping _poll → stale overwrite).
   bool _polling = false;
 
+  // ── Koreksi harga item pickup (jastip multi-lokasi) ─────────────────
+  // Antrian banner "RincianItemDikoreksi" yang BELUM di-dismiss/kunci oleh
+  // pelanggan — dirender paling atas dulu (FIFO). Item yang sudah dikunci
+  // (lihat _kunciPickupItem) dihapus dari sini walau event lama masih
+  // "menunggu" secara status server (banner tidak perlu nunggu poll
+  // berikutnya buat hilang).
+  final List<RincianItemDikoreksiEvent> _koreksiQueue = [];
+  final Set<int> _koreksiItemIdsHandled = {};
+  bool _kunciSubmitting = false;
+
   // Rating state
   int _bintang = 0;
   final TextEditingController _komentarCtrl = TextEditingController();
@@ -332,6 +342,17 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
       case TawaranMasukEvent():
         // Tidak relevan di matched screen (sudah pasca-sepakat) — ignore.
         break;
+      case RincianItemDikoreksiEvent():
+        // Mitra koreksi harga 1 item pickup (jastip multi-lokasi, master
+        // spec §5.3-5.4). TIDAK ADA tolak — cuma diam (auto-accept lazy di
+        // server setelah koreksi_expired_at) atau edit+kunci manual (lihat
+        // _kunciPickupItem). Skip kalau item ini sudah ditangani lokal
+        // (mis. user sudah tap Kunci sebelum event lama sempat di-drop).
+        if (_koreksiItemIdsHandled.contains(event.itemId)) break;
+        setState(() {
+          _koreksiQueue.removeWhere((e) => e.itemId == event.itemId);
+          _koreksiQueue.add(event);
+        });
     }
   }
 
@@ -491,6 +512,117 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
         _rateError = userFriendlyError(e);
       });
     }
+  }
+
+  /// Dismiss banner koreksi harga TANPA aksi server — silent = setuju
+  /// (auto-accept lazy di server setelah `koreksi_expired_at`, master spec
+  /// §5.4). Cuma menghilangkan banner dari layar, TIDAK ada request "tolak".
+  void _dismissKoreksi(RincianItemDikoreksiEvent event) {
+    setState(() {
+      _koreksiQueue.removeWhere((e) => e.itemId == event.itemId);
+    });
+  }
+
+  /// "Kunci" — pelanggan terima nominal koreksi mitra apa adanya
+  /// (override null) ATAU override manual ke nominal sendiri
+  /// (`hargaSatuanOverride` terisi). Sekali sukses, final untuk item itu.
+  /// 422 "sudah dikunci" (race timeout server vs tap pelanggan) ditangani
+  /// sebagai sukses-diam — item itu memang sudah final, pesan ramah saja.
+  Future<void> _kunciPickupItem(
+    RincianItemDikoreksiEvent event, {
+    int? hargaSatuanOverride,
+  }) async {
+    if (_kunciSubmitting) return;
+    setState(() => _kunciSubmitting = true);
+    try {
+      final updated = await ref.read(biddingRepositoryProvider).kunciPickupItem(
+            _order.uuid,
+            event.itemId,
+            hargaSatuanOverride: hargaSatuanOverride,
+          );
+      if (!mounted) return;
+      setState(() {
+        _order = updated;
+        _koreksiItemIdsHandled.add(event.itemId);
+        _koreksiQueue.removeWhere((e) => e.itemId == event.itemId);
+        _kunciSubmitting = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final alreadyLocked = e.statusCode == 422;
+      setState(() {
+        _koreksiItemIdsHandled.add(event.itemId);
+        _koreksiQueue.removeWhere((e2) => e2.itemId == event.itemId);
+        _kunciSubmitting = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            alreadyLocked
+                ? 'Item ini sudah dikunci duluan (mungkin waktu 60 detik sudah habis).'
+                : e.message,
+          ),
+          backgroundColor:
+              alreadyLocked ? AppColors.navy : AppColors.danger,
+        ),
+      );
+      _poll();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _kunciSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(userFriendlyError(e)),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showKunciOverrideDialog(RincianItemDikoreksiEvent event) async {
+    final ctrl = TextEditingController(
+      text: event.hargaSatuanBaru.toString(),
+    );
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kunci Harga Item'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${event.namaItem} — ${event.lokasiNama}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Harga satuan (Rp)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final v = int.tryParse(ctrl.text.trim());
+              Navigator.of(ctx).pop(v);
+            },
+            child: const Text('Kunci'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _kunciPickupItem(event, hargaSatuanOverride: result);
   }
 
   Future<void> _telepon() async {
@@ -702,9 +834,24 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
               status: _order.status,
               kategoriNama: _order.kategori.nama,
             ),
-            const SizedBox(height: 14),
+            // Banner koreksi harga (RincianItemDikoreksi) — mencolok,
+            // dialog-level Container di atas alur normal, BUKAN badge kecil
+            // (master spec §5.4). Render SEMUA yang masih di-queue, paling
+            // baru di atas.
+            for (final koreksi in _koreksiQueue.reversed) ...[
+              _buildKoreksiBanner(koreksi),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 4),
             _buildMitraRow(mitra),
             const SizedBox(height: 14),
+            // Checklist per-lokasi (jastip multi-pickup, >1 titik saja —
+            // TIDAK render apa pun untuk order pickups.length<=1, harus
+            // identik dgn tampilan lama, master spec constraint).
+            if (order.pickups != null && order.pickups!.length > 1) ...[
+              _buildPickupChecklist(order.pickups!),
+              const SizedBox(height: 14),
+            ],
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -811,7 +958,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
                 ),
               ],
             ),
-            if (order.pin != null && order.pin!.isNotEmpty) ...[
+            if (_pinCardValue(order) != null) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -825,12 +972,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
                     const Icon(Icons.vpn_key,
                         color: AppColors.navyDark, size: 22),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
+                          const Text(
                             'PIN KONFIRMASI',
                             style: TextStyle(
                               fontSize: 10,
@@ -839,10 +986,18 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
                               color: Color(0xFFA07700),
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Sebut ke mitra saat ketemu',
-                            style: TextStyle(
+                            // Jastip multi-lokasi (>1 pickup) & order sudah
+                            // berjalan (bukan sepakat) → ini PIN handover
+                            // KEDUA (kolom `pin_handover`, TERPISAH dari `pin`
+                            // pertama) — TAMPILAN SAJA, dicocokkan lisan oleh
+                            // mitra (bukan divalidasi backend). Beda konteks
+                            // dari PIN pertama (sepakat→berjalan, tervalidasi).
+                            _isHandoverPinContext(order)
+                                ? 'Sebutkan PIN ini ke mitra saat barang diserahkan'
+                                : 'Sebut ke mitra saat ketemu',
+                            style: const TextStyle(
                               fontSize: 11,
                               color: Color(0xFF4B5680),
                             ),
@@ -851,7 +1006,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
                       ),
                     ),
                     Text(
-                      order.pin!,
+                      _pinCardValue(order)!,
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w900,
@@ -1294,6 +1449,173 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
     );
   }
 
+  // ── Banner koreksi harga item (RincianItemDikoreksi) ────────────────
+  // Mencolok (Container full-width, border+background danger-tint), BUKAN
+  // badge kecil — master spec §5.4 minta pelanggan sungguh sadar. 2 aksi
+  // saja: diam (dismiss lokal, TIDAK ada request tolak) atau Edit & Kunci.
+  Widget _buildKoreksiBanner(RincianItemDikoreksiEvent koreksi) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1EE),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.priority_high_rounded,
+                  color: AppColors.danger, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Mitra koreksi harga item',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Mitra koreksi harga di ${koreksi.lokasiNama}: '
+            '${koreksi.namaItem} ${_formatRp(koreksi.hargaSatuanLama)} '
+            '→ ${_formatRp(koreksi.hargaSatuanBaru)}',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1A2240),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Diamkan = otomatis dianggap setuju setelah beberapa saat. '
+            'Mau ubah nominal? Tekan Edit & Kunci.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF4B5680)),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed:
+                      _kunciSubmitting ? null : () => _dismissKoreksi(koreksi),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.navy,
+                    side: const BorderSide(color: AppColors.slate200),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text('Oke, Sembunyikan'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: _kunciSubmitting
+                      ? null
+                      : () => _showKunciOverrideDialog(koreksi),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text('Edit & Kunci'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Checklist per-lokasi (jastip multi-pickup, pickups.length > 1) ──
+  // Read-only — status berdasarkan `visitedAt` (null = belum dikunjungi).
+  // Gaya kotak sama dgn info container lain di sheet ini (AppColors.bgWash,
+  // radius 12, label caption 10px w700 abu #8892B0).
+  Widget _buildPickupChecklist(List<PickupPoint> pickups) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.bgWash,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'PROGRES LOKASI JEMPUT',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF8892B0),
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < pickups.length; i++)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: i == pickups.length - 1 ? 0 : 6,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    pickups[i].visitedAt != null
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 16,
+                    color: pickups[i].visitedAt != null
+                        ? AppColors.navy
+                        : AppColors.slate400,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Lokasi ${i + 1} · ${pickups[i].alamat}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: pickups[i].visitedAt != null
+                            ? const Color(0xFF1A2240)
+                            : const Color(0xFF8892B0),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    pickups[i].visitedAt != null
+                        ? 'Dikunjungi'
+                        : 'Belum dikunjungi',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: pickups[i].visitedAt != null
+                          ? AppColors.navy
+                          : AppColors.slate400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // Avatar circle + nama + rating + kendaraan — dipakai matched & rating view.
   Widget _buildMitraRow(_MatchedMitraVm mitra) {
     return Row(
@@ -1375,6 +1697,27 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
 // TODO(cleanup-terpisah): _formatRp ke-duplikat di 3 tempat lain juga
 // (riwayat_screen.dart, order_detail_screen.dart). Worth extract bareng
 // di refactor terpisah nanti.
+
+/// True kalau kartu PIN sedang menampilkan PIN HANDOVER (kolom
+/// `pin_handover`, 4-digit, tampilan-saja) — bukan PIN pertama (`pin`,
+/// 6-digit, tervalidasi). Konteks: Jastip multi-lokasi (>1 titik pickup)
+/// yang sudah `berjalan` (PIN pertama sudah confirmed sebelumnya).
+bool _isHandoverPinContext(BiddingOrder order) =>
+    (order.pickups?.length ?? 0) > 1 && order.isBerjalan;
+
+/// Nilai PIN yang ditampilkan di kartu — pilih sumber sesuai konteks
+/// (lihat [_isHandoverPinContext]). Return null kalau tidak ada PIN yang
+/// relevan ditampilkan sama sekali (mis. order berjalan tapi
+/// `pin_handover` belum di-generate backend — mitra belum check-in semua
+/// titik).
+String? _pinCardValue(BiddingOrder order) {
+  if (_isHandoverPinContext(order)) {
+    final h = order.pinHandover;
+    return (h != null && h.isNotEmpty) ? h : null;
+  }
+  final p = order.pin;
+  return (p != null && p.isNotEmpty) ? p : null;
+}
 
 String _formatRp(int n) {
   final s = n.toString();

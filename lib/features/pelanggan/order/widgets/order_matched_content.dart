@@ -221,6 +221,15 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
       case TawaranMasukEvent():
         // Tidak relevan pasca-sepakat — ignore.
         break;
+      case RincianItemDikoreksiEvent():
+        // Koreksi harga item pickup jastip multi-lokasi. Host ini (dipakai
+        // OrderFlowScreen step "matched") belum punya UI banner dedicated
+        // untuk event ini — display detail (banner mencolok + kunci item)
+        // ada di matched_screen.dart (jalur push/riwayat). Minimal di sini:
+        // refetch /status supaya `order.pickups[].items[].status` tetap
+        // sinkron sehingga `onOrderUpdated` meneruskan state terbaru ke
+        // host, TIDAK crash/ignore diam-diam.
+        _poll();
     }
   }
 
@@ -579,7 +588,7 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
             ),
           ],
         ),
-        if (order.pin != null && order.pin!.isNotEmpty) ...[
+        if (_pinCardValue(order) != null) ...[
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(16),
@@ -592,12 +601,12 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
               children: [
                 const Icon(Icons.vpn_key, color: AppColors.navyDark, size: 22),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      const Text(
                         'PIN KONFIRMASI',
                         style: TextStyle(
                           fontSize: 10,
@@ -606,10 +615,18 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
                           color: Color(0xFFA07700),
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Sebut ke mitra saat ketemu',
-                        style: TextStyle(
+                        // Jastip multi-lokasi (>1 pickup) & order sudah
+                        // berjalan → ini PIN HANDOVER (kolom `pin_handover`,
+                        // TERPISAH dari `pin` pertama) — TAMPILAN SAJA,
+                        // dicocokkan lisan oleh mitra, tidak divalidasi
+                        // backend. Beda konteks dari PIN pertama
+                        // (sepakat→berjalan, tervalidasi).
+                        _isHandoverPinContext(order)
+                            ? 'Sebutkan PIN ini ke mitra saat barang diserahkan'
+                            : 'Sebut ke mitra saat ketemu',
+                        style: const TextStyle(
                           fontSize: 11,
                           color: Color(0xFF4B5680),
                         ),
@@ -618,7 +635,7 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
                   ),
                 ),
                 Text(
-                  order.pin!,
+                  _pinCardValue(order)!,
                   style: const TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w900,
@@ -1065,6 +1082,27 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
 
 // ── Helpers — duplikasi dari matched_screen.dart (top-level private di
 // file asal, tidak bisa diimpor lintas file). SYNC manual kalau berubah. ──
+
+/// True kalau kartu PIN sedang menampilkan PIN HANDOVER (kolom
+/// `pin_handover`, 4-digit, tampilan-saja) — bukan PIN pertama (`pin`,
+/// 6-digit, tervalidasi). Konteks: Jastip multi-lokasi (>1 titik pickup)
+/// yang sudah `berjalan` (PIN pertama sudah confirmed sebelumnya).
+bool _isHandoverPinContext(BiddingOrder order) =>
+    (order.pickups?.length ?? 0) > 1 && order.isBerjalan;
+
+/// Nilai PIN yang ditampilkan di kartu — pilih sumber sesuai konteks
+/// (lihat [_isHandoverPinContext]). Return null kalau tidak ada PIN yang
+/// relevan ditampilkan sama sekali (mis. order berjalan tapi
+/// `pin_handover` belum di-generate backend — mitra belum check-in semua
+/// titik).
+String? _pinCardValue(BiddingOrder order) {
+  if (_isHandoverPinContext(order)) {
+    final h = order.pinHandover;
+    return (h != null && h.isNotEmpty) ? h : null;
+  }
+  final p = order.pin;
+  return (p != null && p.isNotEmpty) ? p : null;
+}
 
 String _formatRp(int n) {
   final s = n.toString();

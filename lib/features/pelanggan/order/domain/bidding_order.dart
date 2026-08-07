@@ -111,6 +111,109 @@ class MitraLocation {
   }
 }
 
+/// Satu item rincian belanja di dalam satu titik pickup (jastip
+/// multi-lokasi) — backend: `BiddingPresenter::order()`, field
+/// `pickups[].items[]`. `status` = `statusEfektif()` server (string, sudah
+/// resolve lazy-timeout, misal 'menunggu' | 'dikunci' | 'sepakat').
+class PickupItem {
+  final int id;
+  final String namaItem;
+  final int qty;
+  final int hargaSatuan;
+  final int subtotal;
+  final int urutan;
+  final String status;
+  final DateTime? koreksiExpiredAt;
+
+  const PickupItem({
+    required this.id,
+    required this.namaItem,
+    required this.qty,
+    required this.hargaSatuan,
+    required this.subtotal,
+    required this.urutan,
+    required this.status,
+    this.koreksiExpiredAt,
+  });
+
+  factory PickupItem.fromJson(Map<String, dynamic> json) {
+    return PickupItem(
+      id: (json['id'] as num).toInt(),
+      namaItem: (json['nama_item'] ?? '') as String,
+      qty: (json['qty'] as num?)?.toInt() ?? 0,
+      hargaSatuan: (json['harga_satuan'] as num?)?.toInt() ?? 0,
+      subtotal: (json['subtotal'] as num?)?.toInt() ?? 0,
+      urutan: (json['urutan'] as num?)?.toInt() ?? 0,
+      status: (json['status'] ?? '') as String,
+      koreksiExpiredAt: BiddingOrder._parseDate(json['koreksi_expired_at']),
+    );
+  }
+
+  PickupItem copyWith({
+    int? hargaSatuan,
+    int? subtotal,
+    String? status,
+    DateTime? koreksiExpiredAt,
+  }) {
+    return PickupItem(
+      id: id,
+      namaItem: namaItem,
+      qty: qty,
+      hargaSatuan: hargaSatuan ?? this.hargaSatuan,
+      subtotal: subtotal ?? this.subtotal,
+      urutan: urutan,
+      status: status ?? this.status,
+      koreksiExpiredAt: koreksiExpiredAt ?? this.koreksiExpiredAt,
+    );
+  }
+}
+
+/// Satu titik pickup jastip multi-lokasi — backend: `BiddingPresenter::
+/// order()`, field `pickups[]` (dari tabel `order_jastip_pickups`).
+/// STATIS sepanjang order berjalan (immutable lokasi, lihat catatan di
+/// `BiddingOrder.pickups` soal kenapa ini WAJIB dipisah dari `mitraLocation`
+/// posisi live mitra — jangan sampai satu update field yang lain).
+class PickupPoint {
+  final int id;
+  final String alamat;
+  final double lat;
+  final double lng;
+  final int urutan;
+  final DateTime? visitedAt;
+  final List<PickupItem> items;
+  final int totalItems;
+
+  const PickupPoint({
+    required this.id,
+    required this.alamat,
+    required this.lat,
+    required this.lng,
+    required this.urutan,
+    this.visitedAt,
+    this.items = const [],
+    this.totalItems = 0,
+  });
+
+  factory PickupPoint.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    return PickupPoint(
+      id: (json['id'] as num).toInt(),
+      alamat: (json['alamat'] ?? '') as String,
+      lat: BiddingOrder._toDouble(json['lat']),
+      lng: BiddingOrder._toDouble(json['lng']),
+      urutan: (json['urutan'] as num?)?.toInt() ?? 0,
+      visitedAt: BiddingOrder._parseDate(json['visited_at']),
+      items: rawItems is List
+          ? rawItems
+              .whereType<Map<String, dynamic>>()
+              .map(PickupItem.fromJson)
+              .toList(growable: false)
+          : const [],
+      totalItems: (json['total_items'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class BiddingOrder {
   /// Integer primary key dari backend. Dipakai oleh endpoint chat
   /// (`/v1/chat/{order}/...` + channel `private-chat.order.{id}`) yang
@@ -141,10 +244,30 @@ class BiddingOrder {
   final double lokasiLng;
   final String alamat;
   final String? pin;
+
+  /// PIN handover (Jastip multi-lokasi, gerbang serah terima KEDUA) — 4
+  /// digit, TAMPILAN SAJA, TIDAK PERNAH divalidasi backend. Kolom
+  /// TERPISAH dari [pin] (PIN pertama, 6-digit, tervalidasi) — sengaja
+  /// dipisah supaya dua mekanisme ini tidak pernah tertukar. Null sampai
+  /// mitra check-in titik pickup terakhir. Lihat
+  /// prompts/koreksi-2-handover-pin-masih-salah.md.
+  final String? pinHandover;
   final ZashaInfo? zasha;
   final MitraLocation? mitraLocation;
   final JastipTokoRef? jastipToko;
   final TitikLokasi? titikLokasi;
+
+  /// Titik-titik pickup jastip multi-lokasi (>1 = multi-pickup aktif) —
+  /// backend: `BiddingPresenter::order()`, field `pickups[]`. Null untuk
+  /// order non-jastip atau jastip 1-titik lama.
+  ///
+  /// STATIS — WAJIB tidak pernah ter-overwrite oleh update posisi live
+  /// mitra (`mitraLocation`). `copyWith` di bawah TIDAK punya parameter
+  /// `pickups` sama sekali, jadi tiap panggilan copyWith (termasuk dari
+  /// `MitraLocationUpdatedEvent` handler) otomatis mempertahankan nilai
+  /// lama lewat body constructor `pickups: pickups` (bukan parameter) —
+  /// lihat §4.2 master spec soal kenapa 2 state ini wajib terpisah.
+  final List<PickupPoint>? pickups;
 
   /// Titik pickup SEBENARNYA untuk order Jastip Produk (katalog) —
   /// backend: `BiddingPresenter::order()`, field `alamat_pickup_lat/lng`.
@@ -201,10 +324,12 @@ class BiddingOrder {
     required this.lokasiLng,
     required this.alamat,
     this.pin,
+    this.pinHandover,
     this.zasha,
     this.mitraLocation,
     this.jastipToko,
     this.titikLokasi,
+    this.pickups,
     this.alamatPickupLat,
     this.alamatPickupLng,
     this.menungguKurir = false,
@@ -267,6 +392,7 @@ class BiddingOrder {
       lokasiLng: _toDouble(json['lokasi_lng']),
       alamat: (json['alamat'] ?? '') as String,
       pin: json['pin'] as String?,
+      pinHandover: json['pin_handover'] as String?,
       zasha: json['zasha'] == null
           ? null
           : ZashaInfo.fromJson(json['zasha'] as Map<String, dynamic>),
@@ -283,6 +409,12 @@ class BiddingOrder {
       titikLokasi: json['titik_lokasi'] == null
           ? null
           : TitikLokasi.fromJson(json['titik_lokasi'] as Map<String, dynamic>),
+      pickups: json['pickups'] is List
+          ? (json['pickups'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PickupPoint.fromJson)
+              .toList(growable: false)
+          : null,
       alamatPickupLat: json['alamat_pickup_lat'] == null
           ? null
           : _toDouble(json['alamat_pickup_lat']),
@@ -314,6 +446,7 @@ class BiddingOrder {
     DateTime? batalAt,
     String? batalReason,
     String? pin,
+    String? pinHandover,
     ZashaInfo? zasha,
     MitraLocation? mitraLocation,
     int? pesananDibawa,
@@ -341,14 +474,89 @@ class BiddingOrder {
       lokasiLng: lokasiLng,
       alamat: alamat,
       pin: pin ?? this.pin,
+      pinHandover: pinHandover ?? this.pinHandover,
       zasha: zasha ?? this.zasha,
       mitraLocation: mitraLocation ?? this.mitraLocation,
       jastipToko: jastipToko,
       titikLokasi: titikLokasi,
+      // SENGAJA tidak ada parameter `pickups` di copyWith() — titik pickup
+      // statis, tidak pernah dipatch lewat event live (MitraLocationUpdated
+      // dkk). Kalau perlu update item terkunci, pakai
+      // `withPickupItemLocked()` di bawah, bukan copyWith.
+      pickups: pickups,
       alamatPickupLat: alamatPickupLat,
       alamatPickupLng: alamatPickupLng,
       menungguKurir: menungguKurir,
       pesananDibawa: pesananDibawa ?? this.pesananDibawa,
+    );
+  }
+
+  /// Patch lokal satu `PickupItem` (dipakai setelah customer sukses "Kunci"
+  /// harga koreksi via `kunciPickupItem` — lihat matched_screen.dart) tanpa
+  /// full re-fetch /status. Cuma item bersangkutan yang diganti; sisanya
+  /// (termasuk `pickups` titik statis lain) apa adanya.
+  BiddingOrder withPickupItemLocked({
+    required int itemId,
+    required int hargaSatuanBaru,
+    required String statusBaru,
+  }) {
+    if (pickups == null) return this;
+    final newPickups = [
+      for (final p in pickups!)
+        PickupPoint(
+          id: p.id,
+          alamat: p.alamat,
+          lat: p.lat,
+          lng: p.lng,
+          urutan: p.urutan,
+          visitedAt: p.visitedAt,
+          totalItems: p.totalItems,
+          items: [
+            for (final it in p.items)
+              if (it.id == itemId)
+                it.copyWith(
+                  hargaSatuan: hargaSatuanBaru,
+                  subtotal: hargaSatuanBaru * it.qty,
+                  status: statusBaru,
+                )
+              else
+                it,
+          ],
+        ),
+    ];
+    return BiddingOrder(
+      id: id,
+      uuid: uuid,
+      status: status,
+      kategori: kategori,
+      title: title,
+      deskripsi: deskripsi,
+      rincian: rincian,
+      hargaAjuan: hargaAjuan,
+      hargaSepakat: hargaSepakat,
+      komisi: komisi,
+      metodeBayar: metodeBayar,
+      timeoutAt: timeoutAt,
+      matchedAt: matchedAt,
+      pinConfirmedAt: pinConfirmedAt,
+      batalAt: batalAt,
+      batalReason: batalReason,
+      createdAt: createdAt,
+      jadwalMulai: jadwalMulai,
+      lokasiLat: lokasiLat,
+      lokasiLng: lokasiLng,
+      alamat: alamat,
+      pin: pin,
+      pinHandover: pinHandover,
+      zasha: zasha,
+      mitraLocation: mitraLocation,
+      jastipToko: jastipToko,
+      titikLokasi: titikLokasi,
+      pickups: newPickups,
+      alamatPickupLat: alamatPickupLat,
+      alamatPickupLng: alamatPickupLng,
+      menungguKurir: menungguKurir,
+      pesananDibawa: pesananDibawa,
     );
   }
 
