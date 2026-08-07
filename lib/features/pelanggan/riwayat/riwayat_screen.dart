@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../shared/widgets/back_exit_guard.dart';
@@ -511,9 +512,14 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
         kind == _StatusKind.expired;
     // Backend BiddingService::batal allow status mencari/nego/sepakat.
     // Berjalan (PIN udah konfirmasi) — gak bisa batal, cuma selesai.
-    final canCancel = kind == _StatusKind.mencari ||
-        kind == _StatusKind.nego ||
-        kind == _StatusKind.sepakat;
+    //
+    // Tombol batal disembunyikan sementara (semua kategori order) —
+    // keputusan 7 Agustus 2026, lihat prompts/hapus-tombol-batal-order.md.
+    // Backend tetap hidup.
+    final canCancel = AppConfig.tampilkanTombolBatalOrder &&
+        (kind == _StatusKind.mencari ||
+            kind == _StatusKind.nego ||
+            kind == _StatusKind.sepakat);
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,

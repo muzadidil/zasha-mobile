@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
@@ -472,7 +473,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         const SizedBox(height: 40),
         _buildOrderSummaryCard(order),
         const SizedBox(height: 24),
-        _CancelButton(loading: _cancelling, onTap: _batalkan),
+        // Tombol batal disembunyikan sementara (semua kategori order) —
+        // keputusan 7 Agustus 2026, lihat
+        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
+        if (AppConfig.tampilkanTombolBatalOrder)
+          _CancelButton(loading: _cancelling, onTap: _batalkan),
       ];
 
   // ── nego → menunggu kurir ────────────────────────────────────────────────
@@ -482,7 +487,9 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   ///
   /// Sengaja TIDAK menampilkan tombol Terima/Tolak lagi — keputusan pelanggan
   /// sudah diambil dan harganya tidak berubah walau yang mengantar kurir lain.
-  /// Tombol batal tetap ada supaya pelanggan tidak terkunci menunggu.
+  /// Tombol batal biasanya ada di sini supaya pelanggan tidak terkunci
+  /// menunggu, tapi untuk sementara disembunyikan (lihat
+  /// AppConfig.tampilkanTombolBatalOrder).
   List<Widget> _menungguKurirContent(BiddingOrder order) => [
         _JastipTimeline(status: order.status),
         const SizedBox(height: 32),
@@ -507,7 +514,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         const SizedBox(height: 40),
         _buildOrderSummaryCard(order),
         const SizedBox(height: 24),
-        _CancelButton(loading: _cancelling, onTap: _batalkan),
+        // Tombol batal disembunyikan sementara (semua kategori order) —
+        // keputusan 7 Agustus 2026, lihat
+        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
+        if (AppConfig.tampilkanTombolBatalOrder)
+          _CancelButton(loading: _cancelling, onTap: _batalkan),
       ];
 
   // ── nego ──────────────────────────────────────────────────────────────────
@@ -574,14 +585,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Center(
-          child: TextButton(
-            onPressed: _cancelling ? null : _batalkan,
-            child: const Text('Batalkan order',
-                style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+        // Tombol batal disembunyikan sementara (semua kategori order) —
+        // keputusan 7 Agustus 2026, lihat
+        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
+        if (AppConfig.tampilkanTombolBatalOrder) ...[
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: _cancelling ? null : _batalkan,
+              child: const Text('Batalkan order',
+                  style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+            ),
           ),
-        ),
+        ],
       ];
 
   /// Kartu rincian ongkir + harga produk + total — pola sama dipakai di

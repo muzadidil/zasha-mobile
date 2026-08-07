@@ -21,6 +21,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vibration/vibration.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/config/polling_config.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
@@ -172,7 +173,11 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
         _poll();
       case OrderStatusChangedEvent(status: final s):
         if (s.isNotEmpty) _poll();
-      case OrderBerjalanEvent() || MitraLocationUpdatedEvent():
+      case OrderBerjalanEvent() ||
+          MitraLocationUpdatedEvent() ||
+          RincianItemDikoreksiEvent():
+        // Belum relevan sebelum sepakat (belum ada pickup items utk
+        // dikoreksi mitra) — ignore, sama seperti 2 event lain di grup ini.
         break;
     }
   }
@@ -791,19 +796,24 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _onCancel,
-              child: const Text(
-                'Batalkan pencarian',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF4B5680),
-                  decoration: TextDecoration.underline,
+            // Tombol batal disembunyikan sementara (semua kategori order) —
+            // keputusan 7 Agustus 2026, lihat
+            // prompts/hapus-tombol-batal-order.md. Backend tetap hidup.
+            if (AppConfig.tampilkanTombolBatalOrder) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _onCancel,
+                child: const Text(
+                  'Batalkan pencarian',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF4B5680),
+                    decoration: TextDecoration.underline,
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

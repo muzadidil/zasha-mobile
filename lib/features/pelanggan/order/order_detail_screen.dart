@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/domain/kategori.dart';
@@ -35,10 +36,15 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   _StatusKind get _kind => _kindOf(o.status);
 
+  // Tombol batal disembunyikan sementara (semua kategori order) — keputusan
+  // 7 Agustus 2026, lihat prompts/hapus-tombol-batal-order.md. Backend tetap
+  // hidup, cuma trigger UI ini yang dimatikan. Set
+  // AppConfig.tampilkanTombolBatalOrder = true untuk mengaktifkan lagi.
   bool get _canCancel =>
-      _kind == _StatusKind.mencari ||
-      _kind == _StatusKind.nego ||
-      _kind == _StatusKind.sepakat;
+      AppConfig.tampilkanTombolBatalOrder &&
+      (_kind == _StatusKind.mencari ||
+          _kind == _StatusKind.nego ||
+          _kind == _StatusKind.sepakat);
 
   bool get _canOrderLagi =>
       _kind == _StatusKind.selesai ||

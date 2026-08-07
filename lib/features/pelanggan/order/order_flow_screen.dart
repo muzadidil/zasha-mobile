@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
+import '../../../core/config/app_config.dart';
 import '../../../theme/colors.dart';
 import '../dashboard/categories.dart';
 import 'data/bidding_repository.dart';
@@ -659,7 +660,15 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
         break;
       case OrderFlowStep.searching:
       case OrderFlowStep.offers:
-        _confirmCancelSearch(context);
+        // Tombol batal disembunyikan sementara (semua kategori order) —
+        // keputusan 7 Agustus 2026, lihat
+        // prompts/hapus-tombol-batal-order.md. Backend tetap hidup
+        // (_confirmCancelSearch masih ada di bawah, tinggal panggil lagi
+        // untuk mengaktifkan). Back button jadi no-op di step ini sampai
+        // diaktifkan lagi, biar tidak ada cara tersembunyi buat cancel.
+        if (AppConfig.tampilkanTombolBatalOrder) {
+          _confirmCancelSearch(context);
+        }
       case OrderFlowStep.matched:
       case OrderFlowStep.pin:
         // Tidak bisa cancel setelah matching (aturan bisnis inti,

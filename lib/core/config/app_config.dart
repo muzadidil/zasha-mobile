@@ -111,4 +111,14 @@ class AppConfig {
 
   /// True kalau key chat di-config. ChatPusherService cek ini sebelum init.
   static bool get chatPusherConfigured => chatPusherKey.isNotEmpty;
+
+  /// Tampilkan tombol "Batalkan Order" di app pelanggan (semua kategori:
+  /// Umum, Ojek, Jastip 1-titik, Jastip multi-lokasi). Disembunyikan
+  /// sementara per keputusan 7 Agustus 2026 — lihat
+  /// `prompts/hapus-tombol-batal-order.md`. Backend (`batal()`/
+  /// `BiddingService::batal()`) TETAP HIDUP, cuma UI trigger-nya yang
+  /// dimatikan sampai logic rollback order Jastip multi-lokasi yang
+  /// dibatalkan di tengah check-in selesai didesain. Set ke true untuk
+  /// mengaktifkan kembali tanpa banyak perubahan.
+  static const bool tampilkanTombolBatalOrder = false;
 }
