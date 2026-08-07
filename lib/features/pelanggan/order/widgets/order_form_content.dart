@@ -561,6 +561,14 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _tujuanAntarLat != null &&
           _tujuanAntarLng != null;
       if (!jemputOk || !tujuanAntarOk) return false;
+      // Kategori Jastip (tipeLokasi=='jastip') — baris "Tempat Beli"
+      // tambahan yang sudah ditambahkan wajib lengkap juga, sama aturan
+      // dengan _extraPickups di jalur butuhAlamatPickup (legacy) di atas.
+      if (cat.tipeLokasi == 'jastip') {
+        for (final row in _extraPickups) {
+          if (row.lat == null || row.lng == null) return false;
+        }
+      }
     }
     // Template rincian: minimal 1 item dicentang — tanpa item, mitra
     // tidak tahu apa yang dipesan.
@@ -610,6 +618,7 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     if (picked != null) {
       final wasPickupKategori = _selectedCategory?.butuhAlamatPickup ?? false;
       final wasOjek = _selectedCategory?.tipeLokasi == 'ojek';
+      final wasJastipTipeLokasi = _selectedCategory?.tipeLokasi == 'jastip';
       setState(() {
         _selectedCategory = picked;
         _resetTemplate(picked);
@@ -636,6 +645,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
           _tujuanAntarAlamat = null;
           _tujuanAntarLat = null;
           _tujuanAntarLng = null;
+        }
+        // Baris "Tempat Beli" tambahan (Jastip tipeLokasi) tidak valid
+        // dipakai ulang di kategori lain — clear terpisah dari _pickupAlamat
+        // di atas karena field sumbernya beda (_jemputAlamat, bukan
+        // _pickupAlamat) untuk jalur tipeLokasi=='jastip'.
+        if (wasJastipTipeLokasi && picked.tipeLokasi != 'jastip') {
+          _extraPickups.clear();
         }
         _estimasi = null;
       });
@@ -712,17 +728,34 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   }
 
   /// Payload `pickups` untuk backend (lihat bidding_repository.dart) — titik
-  /// pertama (`_pickupAlamat/Lat/Lng`) + semua baris `_extraPickups` yang
-  /// sudah lengkap. Repository sendiri yang skip kirim kalau panjangnya <= 1
-  /// (perilaku lama, backend tidak perlu tahu bedanya).
+  /// pertama + semua baris `_extraPickups` yang sudah lengkap. Repository
+  /// sendiri yang skip kirim kalau panjangnya <= 1 (perilaku lama, backend
+  /// tidak perlu tahu bedanya).
+  ///
+  /// Titik pertama beda sumber tergantung jalur lokasi kategori (mutually
+  /// exclusive, sama seperti _maybeRequestEstimasi()): kategori LEGACY
+  /// (`butuhAlamatPickup`, tipeLokasi null) pakai `_pickupAlamat/Lat/Lng`;
+  /// kategori Jastip BARU (`tipeLokasi=='jastip'`) pakai
+  /// `_jemputAlamat/Lat/Lng` ("Tempat Beli" di _buildTitikLokasiCard()) —
+  /// _extraPickups TETAP list yang sama untuk kedua jalur, cuma titik
+  /// pertamanya beda field sumber.
   List<Map<String, dynamic>> _buildPickupsPayload() {
+    final cat = _selectedCategory;
+    final String? firstAlamat;
+    final double? firstLat;
+    final double? firstLng;
+    if (cat?.tipeLokasi == 'jastip') {
+      firstAlamat = _jemputAlamat;
+      firstLat = _jemputLat;
+      firstLng = _jemputLng;
+    } else {
+      firstAlamat = _pickupAlamat;
+      firstLat = _pickupLat;
+      firstLng = _pickupLng;
+    }
     final list = <Map<String, dynamic>>[];
-    if (_pickupAlamat != null && _pickupLat != null && _pickupLng != null) {
-      list.add({
-        'alamat': _pickupAlamat,
-        'lat': _pickupLat,
-        'lng': _pickupLng,
-      });
+    if (firstAlamat != null && firstLat != null && firstLng != null) {
+      list.add({'alamat': firstAlamat, 'lat': firstLat, 'lng': firstLng});
     }
     for (final row in _extraPickups) {
       if (row.alamat == null || row.lat == null || row.lng == null) continue;
@@ -775,7 +808,9 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             alamatPickup: needsPickup ? _pickupAlamat : null,
             alamatPickupLat: needsPickup ? _pickupLat : null,
             alamatPickupLng: needsPickup ? _pickupLng : null,
-            pickups: needsPickup ? _buildPickupsPayload() : null,
+            pickups: (needsPickup || tipeLokasi == 'jastip')
+                ? _buildPickupsPayload()
+                : null,
             jemputAlamat: tipeLokasi != null ? _jemputAlamat : null,
             jemputLat: tipeLokasi != null ? _jemputLat : null,
             jemputLng: tipeLokasi != null ? _jemputLng : null,
@@ -2048,6 +2083,50 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
             icon: Icons.pin_drop_outlined,
             onTap: _pickJemputLocation,
           ),
+          // Multi-titik jemput — HANYA kategori Jastip (tipeLokasi=='jastip'),
+          // bukan Ojek/Kurir. "Tempat Beli" bisa >1 (beli di 2 toko), "Antar
+          // Ke (Pelanggan)" di bawah TETAP selalu 1 titik, tidak disentuh.
+          // Sebelumnya UI ini salah ditaruh di _buildPickupCard() (kartu lama
+          // 1-kolom) yang sudah tidak lagi dirender untuk kategori dengan
+          // tipeLokasi != null seperti Jasa Titip — dipindah ke sini supaya
+          // benar-benar muncul. Backend (BiddingService::createOrder) sudah
+          // menerima `pickups` independen dari tipe_lokasi, tidak perlu ubah.
+          if (tipeLokasi == 'jastip') ...[
+            for (int i = 0; i < _extraPickups.length; i++) ...[
+              const SizedBox(height: 8),
+              _buildExtraPickupRow(i),
+            ],
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: _extraPickups.length >= 9
+                  ? null
+                  : () => setState(() => _extraPickups.add(_PickupRow())),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.bgWash,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.slate200),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add, size: 16, color: AppColors.navy),
+                    SizedBox(width: 6),
+                    Text(
+                      'Tambah Alamat Jemput',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           _buildTitikLokasiRow(
             label: labelTujuanAntar,
