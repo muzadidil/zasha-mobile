@@ -5,13 +5,20 @@ class OrderKategori {
   final String nama;
   final String? icon;
   final int hargaMinimum;
+  // 'jastip' | 'ojek' | 'kurir' | null (kategori Umum). Dipakai untuk
+  // caption kartu PIN pertama — jastip/ojek pakai gerbang 4-digit
+  // verbal-only (case 14), selain itu 6-digit tervalidasi.
+  final String? tipeLokasi;
 
   const OrderKategori({
     required this.id,
     required this.nama,
     this.icon,
     required this.hargaMinimum,
+    this.tipeLokasi,
   });
+
+  bool get isJastipAtauOjek => tipeLokasi == 'jastip' || tipeLokasi == 'ojek';
 
   factory OrderKategori.fromJson(Map<String, dynamic> json) {
     return OrderKategori(
@@ -19,6 +26,7 @@ class OrderKategori {
       nama: (json['nama'] ?? '') as String,
       icon: json['icon'] as String?,
       hargaMinimum: (json['harga_minimum'] as num?)?.toInt() ?? 0,
+      tipeLokasi: json['tipe_lokasi'] as String?,
     );
   }
 }
