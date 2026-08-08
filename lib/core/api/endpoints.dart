@@ -128,6 +128,10 @@ class ApiEndpoints {
   // Response: { estimasi_harga, jarak_km, tarif_per_km, sumber }
   static const String orderEstimasiHarga = '/v1/pelanggan/order/estimasi-harga';
 
+  // Kamus autocomplete nama item + harga referensi Jastip (case 13).
+  // ?q=goreng — Response: { data: [{ nama_item, harga_satuan }] }
+  static const String jastipItemKamus = '/v1/pelanggan/jastip/item-kamus';
+
   // Jastip katalog (Tahap 2a — UI bagian 1). Backend siap di
   // /api/v1/jastip/* (public-ish, mungkin tetap auth Sanctum sesuai backend
   // setup).

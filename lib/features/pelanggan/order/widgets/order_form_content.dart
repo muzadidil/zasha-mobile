@@ -30,6 +30,7 @@ import '../domain/bidding_order.dart';
 import '../google_pickup_map_picker_screen.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
+import 'jastip_item_autocomplete_field.dart';
 
 class _TabelRow {
   _TabelRow()
@@ -2473,28 +2474,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         children: [
           Expanded(
             flex: 4,
-            child: TextField(
-              controller: row.namaCtrl,
-              onChanged: (_) => setState(() {}),
-              style: const TextStyle(fontSize: 12, color: Color(0xFF1A2240)),
-              decoration: InputDecoration(
-                hintText: 'Mis. Gorengan',
-                hintStyle: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF8892B0),
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-              ),
+            child: JastipItemAutocompleteField(
+              namaCtrl: row.namaCtrl,
+              onNamaChanged: () => setState(() {}),
+              onSuggestionPicked: (s) {
+                row.hargaCtrl.text = s.hargaSatuan.toString();
+                setState(() => row.hargaSatuan = s.hargaSatuan);
+              },
             ),
           ),
           const SizedBox(width: 6),
