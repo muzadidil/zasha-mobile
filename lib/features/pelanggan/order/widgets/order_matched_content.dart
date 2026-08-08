@@ -249,6 +249,14 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
           OrderBerjalanEvent() ||
           OrderSepakatEvent():
         _poll();
+      case MitraMenujuLokasiEvent():
+        // Case 15 — checkpoint on-demand. Host ini (dipakai OrderFlowScreen,
+        // bottom-sheet order aktif) belum punya wiring camera-move dedicated
+        // seperti matched_screen.dart (jalur push/riwayat, lihat
+        // _onMenujuLokasi di sana) — scope case 15 sengaja dibatasi ke jalur
+        // itu dulu. Minimal di sini: refetch supaya state tetap sinkron,
+        // TIDAK crash/ignore diam-diam.
+        _poll();
       case TawaranMasukEvent():
         // Tidak relevan pasca-sepakat — ignore.
         break;

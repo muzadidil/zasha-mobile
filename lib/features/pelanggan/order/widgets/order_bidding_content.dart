@@ -174,6 +174,7 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
         if (s.isNotEmpty) _poll();
       case OrderBerjalanEvent() ||
           MitraLocationUpdatedEvent() ||
+          MitraMenujuLokasiEvent() ||
           RincianItemDikoreksiEvent():
         // Belum relevan sebelum sepakat (belum ada pickup items utk
         // dikoreksi mitra) — ignore, sama seperti 2 event lain di grup ini.

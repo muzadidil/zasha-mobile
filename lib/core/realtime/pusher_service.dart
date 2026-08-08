@@ -223,6 +223,17 @@ class PusherService {
               () => MitraLocationUpdatedEvent.fromJson(_payload(e)),
               'MitraLocationUpdated',
             )),
+        // Case 15 — checkpoint on-demand "Menuju Lokasi N" (Jastip
+        // multi-lokasi). BEDA dari MitraLocationUpdated di atas: cuma
+        // ditembak SEKALI per checkpoint (bukan tiap 5 detik), dan mitra
+        // Jastip multi-lokasi berhenti manggil endpoint /location sama
+        // sekali — jadi channel yang sama dipakai 2 event yang saling
+        // eksklusif tergantung kategori order.
+        ch.bind('MitraMenujuLokasi').listen((e) => _safeEmit(
+              controller,
+              () => MitraMenujuLokasiEvent.fromJson(_payload(e)),
+              'MitraMenujuLokasi',
+            )),
         ch.bind('RincianItemDikoreksi').listen((e) => _safeEmit(
               controller,
               () => RincianItemDikoreksiEvent.fromJson(_payload(e)),
@@ -552,6 +563,40 @@ class MitraLocationUpdatedEvent extends OrderRealtimeEvent {
       lat: _toDouble(json['lat']),
       lng: _toDouble(json['lng']),
       updatedAt: _parseDate(json['updated_at']),
+    );
+  }
+}
+
+/// `MitraMenujuLokasi` — Case 15, checkpoint on-demand (BUKAN live
+/// tracking). Ditembak SEKALI saat mitra tap "Menuju Lokasi N" di order
+/// Jastip multi-lokasi — snapshot GPS sesaat, tidak ada update lanjutan
+/// sampai checkpoint berikutnya. Payload dari
+/// `app/Events/MitraMenujuLokasi.php`: order_uuid, pickup_id, lat, lng,
+/// sent_at. Konsumen (matched_screen/order_matched_content) re-center peta
+/// SEKALI saat terima ini — tidak ada animasi kontinu seperti
+/// MitraLocationUpdated.
+class MitraMenujuLokasiEvent extends OrderRealtimeEvent {
+  final String orderUuid;
+  final int pickupId;
+  final double lat;
+  final double lng;
+  final DateTime? sentAt;
+
+  const MitraMenujuLokasiEvent({
+    required this.orderUuid,
+    required this.pickupId,
+    required this.lat,
+    required this.lng,
+    required this.sentAt,
+  });
+
+  factory MitraMenujuLokasiEvent.fromJson(Map<String, dynamic> json) {
+    return MitraMenujuLokasiEvent(
+      orderUuid: (json['order_uuid'] ?? '') as String,
+      pickupId: (json['pickup_id'] as num?)?.toInt() ?? 0,
+      lat: _toDouble(json['lat']),
+      lng: _toDouble(json['lng']),
+      sentAt: _parseDate(json['sent_at']),
     );
   }
 }

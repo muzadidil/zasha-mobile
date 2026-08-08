@@ -333,6 +333,17 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
               .addPostFrameCallback((_) => _fitTrackingBounds());
         }
         _maybeUpdateRoute();
+      case MitraMenujuLokasiEvent(
+          pickupId: final pickupId,
+          lat: final lat,
+          lng: final lng
+        ):
+        // Case 15 — checkpoint on-demand, order Jastip multi-lokasi. BUKAN
+        // live tracking: 1 kali pindah kamera, TIDAK update _order.mitraLocation
+        // (yang dipakai animasi kontinu di MitraLocationUpdatedEvent di atas
+        // — dua mekanisme sengaja tidak dicampur, order kategori ini sudah
+        // berhenti kirim GPS 5-detik jadi mitraLocation tetap null/stale).
+        _onMenujuLokasi(pickupId, lat, lng);
       case OrderStatusChangedEvent() ||
             OrderBerjalanEvent() ||
             OrderSepakatEvent():
@@ -450,6 +461,44 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
       ),
     );
     _routeFitDone = true;
+  }
+
+  /// Case 15 — checkpoint "Menuju Lokasi N". SEKALI pindah kamera ke bounds
+  /// antara snapshot GPS mitra saat tap dan titik pickup tujuan (pola sama
+  /// dgn `_fitTrackingBounds`, tapi target lokasinya titik pickup, bukan
+  /// `_order.lokasiLat/lokasiLng` yang mewakili tujuan akhir pelanggan).
+  /// Titik pickup dicocokkan dari `_order.pickups` by id — kalau tidak
+  /// ketemu (payload/state race), skip diam-diam, jangan crash.
+  void _onMenujuLokasi(int pickupId, double lat, double lng) {
+    if (!mounted) return;
+    final ctrl = _trackingGmapCtrl;
+    if (ctrl == null) return;
+    final pickups = _order.pickups;
+    PickupPoint? target;
+    if (pickups != null) {
+      for (final p in pickups) {
+        if (p.id == pickupId) {
+          target = p;
+          break;
+        }
+      }
+    }
+    if (target == null) return;
+
+    final sw = gmaps.LatLng(
+      lat < target.lat ? lat : target.lat,
+      lng < target.lng ? lng : target.lng,
+    );
+    final ne = gmaps.LatLng(
+      lat > target.lat ? lat : target.lat,
+      lng > target.lng ? lng : target.lng,
+    );
+    ctrl.animateCamera(
+      gmaps.CameraUpdate.newLatLngBounds(
+        gmaps.LatLngBounds(southwest: sw, northeast: ne),
+        72,
+      ),
+    );
   }
 
   void _fitTrackingBounds() {
