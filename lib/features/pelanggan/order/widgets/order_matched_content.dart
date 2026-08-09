@@ -114,6 +114,11 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
   bool _thanks = false;
   String? _rateError;
 
+  // Rincian item pickup (case-32) — id item yang sedang diproses "Tolak"
+  // (null = tidak ada yang sedang submit). Dipakai disable tombol item itu
+  // saja, bukan seluruh sheet.
+  int? _tolakSubmittingItemId;
+
   // ── Rute OSRM — logic throttle identik sumber asli. Hasil polyline
   // di-push ke parent (onPolylinesUpdated), TIDAK dirender di sini. ──────
   List<LatLng>? _routePoints;
@@ -475,6 +480,49 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
     }
   }
 
+  /// Tolak koreksi harga 1 item (case-32) — mirror pola `_kunciPickupItem`
+  /// di matched_screen.dart (jalur legacy): 422 "sudah final" ditangani
+  /// sebagai sukses-diam (race auto-accept timeout vs tap pelanggan).
+  Future<void> _tolakPickupItem(int itemId) async {
+    if (_tolakSubmittingItemId != null) return;
+    setState(() => _tolakSubmittingItemId = itemId);
+    try {
+      final updated = await ref
+          .read(biddingRepositoryProvider)
+          .tolakPickupItem(_order.uuid, itemId);
+      if (!mounted) return;
+      setState(() {
+        _order = updated;
+        _tolakSubmittingItemId = null;
+      });
+      widget.onOrderUpdated(_order);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final alreadyFinal = e.statusCode == 422;
+      setState(() => _tolakSubmittingItemId = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            alreadyFinal
+                ? 'Item ini sudah final (mungkin waktu 60 detik sudah habis).'
+                : e.message,
+          ),
+          backgroundColor: alreadyFinal ? AppColors.navy : AppColors.danger,
+        ),
+      );
+      if (alreadyFinal) _poll();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _tolakSubmittingItemId = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(userFriendlyError(e)),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_thanks) return _buildThanksContent();
@@ -669,6 +717,10 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
             ),
           ],
         ),
+        if (order.pickups != null && order.pickups!.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _buildRincianItemSection(order.pickups!),
+        ],
         if (_pinCardValue(order) != null) ...[
           const SizedBox(height: 14),
           Container(
@@ -729,6 +781,167 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
           ),
         ],
       ],
+    );
+  }
+
+  // ── Rincian item per lokasi pickup (case-32) — widget PERMANEN (bukan
+  // cuma banner reaktif-saat-event seperti _buildKoreksiBanner legacy di
+  // matched_screen.dart). Render semua item, dikelompokkan per titik
+  // pickup sesuai `urutan`. TIDAK ADA countdown ditampilkan sama sekali
+  // (auto-accept 60 detik backend tetap jalan diam-diam) — begitu
+  // pelanggan buka layar ini, mereka sudah "menyentuh" order, tekanan
+  // visual countdown tidak relevan lagi (keputusan eksplisit user). ──────
+  Widget _buildRincianItemSection(List<PickupPoint> pickups) {
+    final sorted = [...pickups]..sort((a, b) => a.urutan.compareTo(b.urutan));
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: AppColors.slate200),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Rincian Item',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF1A2240),
+            ),
+          ),
+          for (final p in sorted)
+            if (p.items.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              if (sorted.length > 1) ...[
+                Text(
+                  p.alamat,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4B5680),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              for (final item in [...p.items]
+                ..sort((a, b) => a.urutan.compareTo(b.urutan)))
+                _buildPickupItemRow(item, p.alamat),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPickupItemRow(PickupItem item, String lokasiNama) {
+    final ditolak = item.status == 'ditolak';
+    final dikunci = item.status == 'dikunci';
+    final pending = item.status == 'pending';
+    final submitting = _tolakSubmittingItemId == item.id;
+
+    final textStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: ditolak ? const Color(0xFF8892B0) : const Color(0xFF1A2240),
+      decoration: ditolak ? TextDecoration.lineThrough : null,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  '${item.namaItem} ×${item.qty}',
+                  style: textStyle,
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  _formatRp(item.subtotal),
+                  textAlign: TextAlign.right,
+                  style: textStyle,
+                ),
+              ),
+            ],
+          ),
+          if (pending) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Harga baru dari mitra: ${_formatRp(item.hargaSatuan)}/item',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.danger,
+              ),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Tolak jika perubahan harga tidak sesuai dengan kamu',
+              style: TextStyle(fontSize: 11, color: Color(0xFF4B5680)),
+            ),
+            const Text(
+              'Abaikan jika kamu setuju',
+              style: TextStyle(fontSize: 11, color: Color(0xFF4B5680)),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 32,
+              child: OutlinedButton(
+                onPressed: submitting ? null : () => _tolakPickupItem(item.id),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: const BorderSide(color: AppColors.danger),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: submitting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.danger,
+                        ),
+                      )
+                    : const Text(
+                        'Tolak',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+          if (dikunci) ...[
+            const SizedBox(height: 2),
+            const Text(
+              'Harga final',
+              style: TextStyle(fontSize: 11, color: Color(0xFF4B5680)),
+            ),
+          ],
+          if (ditolak) ...[
+            const SizedBox(height: 2),
+            const Text(
+              'Ditolak — tidak dihitung ke total',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.danger,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

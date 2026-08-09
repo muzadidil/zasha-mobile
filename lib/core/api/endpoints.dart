@@ -181,4 +181,10 @@ class ApiEndpoints {
   // Backend: OrderApiController::kunciPickupItem().
   static String biddingKunciPickupItem(String uuid, int itemId) =>
       '/v1/bidding/orders/$uuid/pickup-items/$itemId/kunci';
+
+  // PATCH — pelanggan tolak koreksi harga item (case-32). Body kosong.
+  // 422 kalau item sudah final (dikunci/ditolak) duluan.
+  // Backend: OrderApiController::tolakPickupItem().
+  static String biddingTolakPickupItem(String uuid, int itemId) =>
+      '/v1/bidding/orders/$uuid/pickup-items/$itemId/tolak';
 }

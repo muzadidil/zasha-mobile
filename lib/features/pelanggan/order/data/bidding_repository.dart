@@ -249,6 +249,23 @@ class BiddingRepository {
     }
   }
 
+  /// Tolak koreksi harga item pickup jastip multi-lokasi (case-32) — mirror
+  /// [kunciPickupItem] tapi tanpa body. Item jadi `status=ditolak`,
+  /// dikeluarkan dari subtotal/total di response `order` yang dikembalikan.
+  /// Sekali ditolak, final (server 422 kalau dipanggil lagi — sama pola
+  /// dengan kunciPickupItem).
+  Future<BiddingOrder> tolakPickupItem(String uuid, int itemId) async {
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.biddingTolakPickupItem(uuid, itemId),
+      );
+      final data = response.data as Map<String, dynamic>;
+      return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menolak item.');
+    }
+  }
+
   Future<BiddingStatusResult> getStatus(String uuid) async {
     try {
       final response = await _dio.get(ApiEndpoints.biddingStatus(uuid));
