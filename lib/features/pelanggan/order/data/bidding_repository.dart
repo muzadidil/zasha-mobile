@@ -127,6 +127,19 @@ class BiddingRepository {
     // alamat_pickup* tunggal di atas untuk penyimpanan detail backend
     // (server tetap isi alamat_pickup* dari titik anchor). Null/kosong =
     // perilaku lama (1 titik dari alamatPickup* saja).
+    //
+    // PENGECUALIAN (case-35): entry manapun yang bawa `items` (rincian
+    // barang, khusus Jastip — lihat _buildPickupsPayload() di
+    // order_form_content.dart) WAJIB tetap dikirim walau cuma 1 titik.
+    // Guard `length > 1` di bawah ditulis SEBELUM fitur rincian-item-per-
+    // lokasi ada — untuk kategori legacy (Kurir/Ojek `butuh_alamat_pickup`
+    // tanpa tipe_lokasi) yang tidak pernah punya `items`, 1 titik memang
+    // cukup lewat alamat_pickup* saja. Tapi untuk Jastip, `pickups[0].items`
+    // adalah SATU-SATUNYA jalur rincian barang sampai ke backend — kalau
+    // dibuang di sini, pelanggan yang isi rincian di form untuk order
+    // 1-lokasi kehilangan data itu tanpa jejak (bug dilaporkan user
+    // 9 Agustus 2026: mitra tidak lihat rincian sama sekali untuk jastip
+    // 1-lokasi, padahal pelanggan sudah isi).
     List<Map<String, dynamic>>? pickups,
     // Mekanisme lokasi dua-titik BARU (`kategoris.tipe_lokasi` — ojek /
     // jastip / kurir). MUTUALLY EXCLUSIVE dgn alamatPickup* di atas (field
@@ -164,7 +177,12 @@ class BiddingRepository {
               ?((alamatPickup?.isNotEmpty ?? false) ? alamatPickup : null),
           'alamat_pickup_lat': ?alamatPickupLat,
           'alamat_pickup_lng': ?alamatPickupLng,
-          'pickups': ?((pickups != null && pickups.length > 1) ? pickups : null),
+          'pickups': ?((pickups != null &&
+                  (pickups.length > 1 ||
+                      pickups.any((p) =>
+                          (p['items'] as List?)?.isNotEmpty ?? false)))
+              ? pickups
+              : null),
           'jemput_alamat':
               ?((jemputAlamat?.isNotEmpty ?? false) ? jemputAlamat : null),
           'jemput_lat': ?jemputLat,
