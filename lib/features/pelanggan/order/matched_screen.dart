@@ -882,6 +882,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
             OrderStepper(
               status: _order.status,
               kategoriNama: _order.kategori.nama,
+              pickups: _order.pickups,
             ),
             // Banner koreksi harga (RincianItemDikoreksi) — mencolok,
             // dialog-level Container di atas alur normal, BUKAN badge kecil

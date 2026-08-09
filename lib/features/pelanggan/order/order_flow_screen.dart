@@ -410,6 +410,9 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
   }
 
   /// Kembali ke kondisi awal (step form, tanpa order) + bersihkan data peta.
+  /// Draft form (case-27) SENGAJA tidak disentuh di sini — dipakai juga
+  /// oleh alur "Coba Lagi" pasca order expired, yang wajib mempertahankan
+  /// draft. Lihat _cancelAndResetFlow() untuk varian yang membuang draft.
   void _resetFlow() {
     setState(() {
       _polylines = const [];
@@ -418,13 +421,21 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
     ref.read(orderFlowProvider.notifier).reset();
   }
 
+  /// Sama seperti _resetFlow(), TAPI juga buang draft form — dipakai saat
+  /// pelanggan SENDIRI yang memutuskan batal (tombol "Batalkan pencarian"/
+  /// cancel eksplisit di OrderBiddingContent), bukan kegagalan sistem.
+  void _cancelAndResetFlow() {
+    _resetFlow();
+    ref.read(orderFlowProvider.notifier).clearDraft();
+  }
+
   // Dibuka dari Riwayat (initialOrder di-set) → pop kembali ke Riwayat, ada
   // history stack untuk itu (sama seperti MatchedScreen lama, "onClose = pop
   // ke riwayat" — lihat komentar route `/orders/matched`). Dibuka dari flow
   // post-order normal (`/form`, tidak ada initialOrder) → tidak ada yang
   // relevan untuk di-pop ke, jadi tetap ke `/home` seperti sebelumnya.
   void _exitToHome() {
-    _resetFlow();
+    _cancelAndResetFlow();
     if (!mounted) return;
     if (widget.initialOrder != null && context.canPop()) {
       context.pop();
@@ -566,45 +577,71 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
           child = _buildCheckingActiveContent();
           break;
         }
-        child = OrderFormContent(
-          initialKategoriId: widget.initialKategoriId,
-          scrollController: scrollController,
-          onOrderCreated: (createdOrder, kategori, estimasiMinimum) {
-            // Polyline form (jemput→tujuan) SENGAJA tidak di-clear di sini —
-            // rute tidak berubah selama step searching/offers (OrderBiddingContent
-            // tidak render polyline sendiri), jadi biarkan tetap tampil tanpa
-            // panggil Directions API lagi. OrderMatchedContent akan menimpanya
-            // sendiri lewat onPolylinesUpdated begitu order matched.
-            setState(() {
-              _kategori = kategori;
-              _estimasiMinimum = estimasiMinimum;
-            });
-            ref.read(orderFlowProvider.notifier).submitOrder(createdOrder);
+        child = PopScope(
+          // Gap Case 27 (lihat "Batasan/gap yang diketahui"): step form
+          // tidak punya tombol back app-bar (`_buildBackButton` disembunyikan
+          // di step ini), jadi satu-satunya jalur keluar adalah gesture back
+          // sistem. canPop=true — route `/form` selalu dibuka via
+          // context.push (lihat home_screen.dart/riwayat_screen.dart), pop
+          // normal aman, tidak perlu diblok. onPopInvokedWithResult hanya
+          // dipakai sebagai hook side-effect SETELAH pop terjadi.
+          canPop: true,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) return;
+            // Urutan: pop → OrderFormContent.dispose() jalan duluan (masih
+            // simpan draft via saveDraft(), lihat _draftHandledOnExit di
+            // order_form_content.dart — tidak diubah, tidak tahu soal
+            // system back ini) → baru clearDraft() di sini MENIMPA balik
+            // jadi null. Sama seperti tombol "Kembali ke Beranda"/cancel
+            // manual (case-27 aturan #2): keluar dari form = draft dibuang,
+            // back gesture sistem dianggap keputusan keluar yang sama.
+            _cancelAndResetFlow();
           },
-          // Bug fix (peta step form pakai GPS asli, bukan fallback Gresik).
-          // setState doang TIDAK cukup — GoogleMap.initialCameraPosition
-          // cuma dibaca sekali saat peta pertama kali dibuat (bukan tiap
-          // rebuild), jadi kalau map sudah lebih dulu render duluan
-          // sebelum GPS resolve, kamera diam di fallback walau marker
-          // sudah pindah ke koordinat asli. animateCamera eksplisit
-          // (sama seperti _goToMyLocation) supaya kamera ikut bergerak
-          // begitu GPS pertama kali resolve.
-          onLocationUpdated: (coord) => _deferredSetState(() {
-            _gpsLat = coord.lat;
-            _gpsLng = coord.lng;
-            _mapController?.animateCamera(
-              gmaps.CameraUpdate.newLatLng(
-                gmaps.LatLng(coord.lat, coord.lng),
-              ),
-            );
-          }),
-          // Polyline rute jemput→tujuan/antar (kategori tipe_lokasi) —
-          // dipakai field yang sama dgn OrderMatchedContent
-          // (onPolylinesUpdated) karena keduanya tidak pernah mounted
-          // bersamaan (step form vs step matched/pin, widget berbeda).
-          onRoutePolylineUpdated: (polylines) => _deferredSetState(() {
-            _polylines = polylines;
-          }),
+          child: OrderFormContent(
+            initialKategoriId: widget.initialKategoriId,
+            scrollController: scrollController,
+            onOrderCreated: (createdOrder, kategori, estimasiMinimum) {
+              // Polyline form (jemput→tujuan) SENGAJA tidak di-clear di sini
+              // — rute tidak berubah selama step searching/offers
+              // (OrderBiddingContent tidak render polyline sendiri), jadi
+              // biarkan tetap tampil tanpa panggil Directions API lagi.
+              // OrderMatchedContent akan menimpanya sendiri lewat
+              // onPolylinesUpdated begitu order matched.
+              setState(() {
+                _kategori = kategori;
+                _estimasiMinimum = estimasiMinimum;
+              });
+              final notifier = ref.read(orderFlowProvider.notifier);
+              // Order berhasil di-post — draft (kalau ada, dari percobaan
+              // sebelumnya) sudah tidak relevan lagi (case-27 aturan #3).
+              notifier.clearDraft();
+              notifier.submitOrder(createdOrder);
+            },
+            // Bug fix (peta step form pakai GPS asli, bukan fallback Gresik).
+            // setState doang TIDAK cukup — GoogleMap.initialCameraPosition
+            // cuma dibaca sekali saat peta pertama kali dibuat (bukan tiap
+            // rebuild), jadi kalau map sudah lebih dulu render duluan
+            // sebelum GPS resolve, kamera diam di fallback walau marker
+            // sudah pindah ke koordinat asli. animateCamera eksplisit
+            // (sama seperti _goToMyLocation) supaya kamera ikut bergerak
+            // begitu GPS pertama kali resolve.
+            onLocationUpdated: (coord) => _deferredSetState(() {
+              _gpsLat = coord.lat;
+              _gpsLng = coord.lng;
+              _mapController?.animateCamera(
+                gmaps.CameraUpdate.newLatLng(
+                  gmaps.LatLng(coord.lat, coord.lng),
+                ),
+              );
+            }),
+            // Polyline rute jemput→tujuan/antar (kategori tipe_lokasi) —
+            // dipakai field yang sama dgn OrderMatchedContent
+            // (onPolylinesUpdated) karena keduanya tidak pernah mounted
+            // bersamaan (step form vs step matched/pin, widget berbeda).
+            onRoutePolylineUpdated: (polylines) => _deferredSetState(() {
+              _polylines = polylines;
+            }),
+          ),
         );
       case OrderFlowStep.searching:
       case OrderFlowStep.offers:
@@ -627,12 +664,13 @@ class _OrderFlowScreenState extends ConsumerState<OrderFlowScreen> {
                     : _budgetFloor),
             scrollController: scrollController,
             // Order dibatalkan (tombol "Batalkan pencarian" / back header —
-            // API cancel sudah dipanggil di dalam content) → balik ke form.
-            onCancel: _resetFlow,
+            // API cancel sudah dipanggil di dalam content) → balik ke form,
+            // draft dibuang (keputusan pelanggan sendiri, bukan expired).
+            onCancel: _cancelAndResetFlow,
             // Timeout habis, "Coba Lagi dengan Harga Baru" → balik ke form.
-            // Catatan: isian form lama hilang (state lokal form ikut
-            // unmount saat pindah step) — beda dari perilaku lama yang
-            // pop kembali ke FormOrderScreen yang masih hidup.
+            // _resetFlow() (BUKAN _cancelAndResetFlow()) — draft SENGAJA
+            // dipertahankan (case-27): expired bukan salah pelanggan,
+            // OrderFormContent.initState() akan restore isian dari draft.
             onCariLagi: _resetFlow,
             onMatched: (matchedOrder) =>
                 ref.read(orderFlowProvider.notifier).onMatched(matchedOrder),

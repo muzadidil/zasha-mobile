@@ -555,7 +555,11 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
           ],
         ),
         const SizedBox(height: 14),
-        OrderStepper(status: _order.status, kategoriNama: _order.kategori.nama),
+        OrderStepper(
+          status: _order.status,
+          kategoriNama: _order.kategori.nama,
+          pickups: _order.pickups,
+        ),
         const SizedBox(height: 14),
         _buildMitraRow(mitra),
         const SizedBox(height: 14),

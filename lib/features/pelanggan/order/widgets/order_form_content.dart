@@ -30,6 +30,7 @@ import '../domain/bidding_order.dart';
 import '../google_pickup_map_picker_screen.dart';
 import '../../../../core/errors/api_exception.dart';
 import '../../../../core/errors/user_friendly_error.dart';
+import '../state/order_flow_notifier.dart';
 import 'jastip_item_autocomplete_field.dart';
 
 class _TabelRow {
@@ -170,6 +171,13 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   int _budget = _budgetFloor;
   final String _metodeBayar = 'cash';
   bool _submitting = false;
+
+  // case-27 — draft in-memory: true kalau exit widget ini sudah "ditangani"
+  // (order sukses di-post, host sudah clearDraft() sendiri) sehingga
+  // dispose() TIDAK perlu menyimpan snapshot lagi. Default false = dispose
+  // dianggap "expired/gagal karena sistem" atau navigasi biasa dalam alur
+  // form yang sama, draft disimpan seperti biasa.
+  bool _draftHandledOnExit = false;
 
   String? _pickupAlamat;
   double? _pickupLat;
@@ -320,11 +328,90 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
   @override
   void initState() {
     super.initState();
-    _tabelRows.add(_TabelRow());
+    final draft = ref.read(orderFlowProvider).draft;
+    if (draft != null) {
+      _restoreFromDraft(draft);
+    } else {
+      _tabelRows.add(_TabelRow());
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshDisplayCoord();
     });
   }
+
+  /// case-27 — isi ulang field dari draft in-memory (order sebelumnya
+  /// gagal/expired karena sistem). `_selectedCategory` SENGAJA tidak
+  /// di-restore di sini — daftar Kategori baru dimuat async oleh
+  /// KategoriRepository (lihat _ensureSelectedCategory, dipanggil dari
+  /// build() begitu data kategori tersedia), jadi kategori dipilih ulang
+  /// dari `draft.kategoriId` di sana (lihat _ensureSelectedCategory).
+  void _restoreFromDraft(OrderFormDraft draft) {
+    _pendingDraftKategoriId = draft.kategoriId;
+    _descController.text = draft.deskripsi;
+    _budget = draft.budget > 0 ? draft.budget : _budgetFloor;
+    _jadwalMulai = draft.jadwalMulai;
+    _pickupAlamat = draft.pickupAlamat;
+    _pickupLat = draft.pickupLat;
+    _pickupLng = draft.pickupLng;
+    _jemputAlamat = draft.jemputAlamat;
+    _jemputLat = draft.jemputLat;
+    _jemputLng = draft.jemputLng;
+    _tujuanAntarAlamat = draft.tujuanAntarAlamat;
+    _tujuanAntarLat = draft.tujuanAntarLat;
+    _tujuanAntarLng = draft.tujuanAntarLng;
+    _selectedVarianIdFromDraft = draft.selectedVarianId;
+    _templateChecked.addAll(draft.templateChecked);
+    _templateQty.addAll(draft.templateQty);
+
+    if (draft.tabelRows.isEmpty) {
+      _tabelRows.add(_TabelRow());
+    } else {
+      for (final item in draft.tabelRows) {
+        final row = _TabelRow()
+          ..keteranganCtrl.text = item.nama
+          ..nominal = item.hargaSatuan;
+        row.nominalCtrl.text = item.hargaSatuan > 0
+            ? item.hargaSatuan.toString()
+            : '';
+        _tabelRows.add(row);
+      }
+    }
+
+    for (final item in draft.firstPickupItems) {
+      final row = _PickupItemRow()
+        ..namaCtrl.text = item.nama
+        ..qtyCtrl.text = item.qty.toString()
+        ..qty = item.qty
+        ..hargaCtrl.text = item.hargaSatuan > 0 ? item.hargaSatuan.toString() : ''
+        ..hargaSatuan = item.hargaSatuan;
+      _firstPickupItems.add(row);
+    }
+
+    for (final pickup in draft.extraPickups) {
+      final row = _PickupRow()
+        ..alamat = pickup.alamat
+        ..lat = pickup.lat
+        ..lng = pickup.lng;
+      for (final item in pickup.items) {
+        final itemRow = _PickupItemRow()
+          ..namaCtrl.text = item.nama
+          ..qtyCtrl.text = item.qty.toString()
+          ..qty = item.qty
+          ..hargaCtrl.text = item.hargaSatuan > 0 ? item.hargaSatuan.toString() : ''
+          ..hargaSatuan = item.hargaSatuan;
+        row.items.add(itemRow);
+      }
+      _extraPickups.add(row);
+    }
+  }
+
+  /// case-27 — kategori id dari draft, dikonsumsi sekali oleh
+  /// _ensureSelectedCategory() begitu daftar Kategori sudah dimuat.
+  int? _pendingDraftKategoriId;
+  // case-27 — varian id dari draft, dikonsumsi oleh _ensureSelectedCategory
+  // lewat _resetTemplate() setelah kategori draft ter-pilih (varian cuma
+  // valid dalam konteks kategori yang sama).
+  int? _selectedVarianIdFromDraft;
 
   Future<void> _refreshDisplayCoord() async {
     final ticket = ++_displayTicket;
@@ -455,8 +542,20 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         list.any((k) => k.id == _selectedCategory!.id);
     if (stillValid) return;
     Kategori? picked;
+    // case-27 — kategori dari draft (order sebelumnya expired/gagal karena
+    // sistem) diprioritaskan di atas initialKategoriId, supaya "Coba Lagi"
+    // balik ke kategori yang sama persis dengan percobaan sebelumnya.
+    final draftKategoriId = _pendingDraftKategoriId;
+    if (draftKategoriId != null) {
+      for (final k in list) {
+        if (k.id == draftKategoriId) {
+          picked = k;
+          break;
+        }
+      }
+    }
     final slug = widget.initialKategoriId;
-    if (slug != null) {
+    if (picked == null && slug != null) {
       for (final k in list) {
         if (k.slug == slug) {
           picked = k;
@@ -464,14 +563,40 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         }
       }
     }
-    picked ??= list.first;
+    final Kategori resolvedPicked = picked ?? list.first;
+    final isFromDraft =
+        draftKategoriId != null && resolvedPicked.id == draftKategoriId;
+    _pendingDraftKategoriId = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() {
-        _selectedCategory = picked;
-        _resetTemplate(picked!);
-        if (_budget < picked.hargaMinimum) {
-          _budget = picked.hargaMinimum;
+        _selectedCategory = resolvedPicked;
+        if (isFromDraft) {
+          // Template rincian sudah di-restore manual di _restoreFromDraft()
+          // (_templateChecked/_templateQty) — _resetTemplate() akan
+          // menimpanya dengan default (semua item tercentang qty 1), jadi
+          // SENGAJA di-skip di sini. Cukup pilih varian dari draft (kalau
+          // ada, kalau tidak fallback varian pertama seperti biasa).
+          final varianId = _selectedVarianIdFromDraft;
+          _selectedVarianIdFromDraft = null;
+          KategoriRincianVarian? matchedVarian;
+          if (varianId != null) {
+            for (final v in resolvedPicked.rincianVarians) {
+              if (v.id == varianId) {
+                matchedVarian = v;
+                break;
+              }
+            }
+          }
+          _selectedVarian = matchedVarian ??
+              (resolvedPicked.rincianVarians.isNotEmpty
+                  ? resolvedPicked.rincianVarians.first
+                  : null);
+        } else {
+          _resetTemplate(resolvedPicked);
+        }
+        if (_budget < resolvedPicked.hargaMinimum && !isFromDraft) {
+          _budget = resolvedPicked.hargaMinimum;
         }
       });
       _maybeAutoFillJemputOjek();
@@ -481,6 +606,18 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
 
   @override
   void dispose() {
+    // case-27 — simpan snapshot draft in-memory SEBELUM controller dibuang
+    // (butuh .text-nya), kecuali exit ini sudah "ditangani" (order sukses
+    // di-post, lihat _draftHandledOnExit di _cariMitra()). Ini menangkap
+    // baik "Coba Lagi" pasca expired MAUPUN unmount lain dalam alur form
+    // yang sama (mis. reorder step internal) — cancel/keluar-ke-home
+    // sengaja tetap tersimpan di sini lalu DIBUANG belakangan oleh
+    // clearDraft() di parent (OrderFlowScreen._cancelAndResetFlow(),
+    // dipanggil setelah widget ini sudah ter-dispose duluan karena step
+    // sudah pindah dari 'form' sebelum cancel/exit terjadi).
+    if (!_draftHandledOnExit) {
+      ref.read(orderFlowProvider.notifier).saveDraft(_buildDraftSnapshot());
+    }
     _descController.dispose();
     for (final r in _tabelRows) {
       r.dispose();
@@ -496,6 +633,57 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
     _estimasiDebounce?.cancel();
     _routeDebounce?.cancel();
     super.dispose();
+  }
+
+  /// case-27 — bangun snapshot data mentah (bukan controller) dari state
+  /// form sekarang, untuk disimpan sebagai draft in-memory.
+  OrderFormDraft _buildDraftSnapshot() {
+    return OrderFormDraft(
+      kategoriId: _selectedCategory?.id,
+      deskripsi: _descController.text,
+      budget: _budget,
+      jadwalMulai: _jadwalMulai,
+      tabelRows: _tabelRows
+          .map((r) => OrderFormDraftItem(
+                nama: r.keteranganCtrl.text,
+                qty: 1,
+                hargaSatuan: r.nominal,
+              ))
+          .toList(growable: false),
+      selectedVarianId: _selectedVarian?.id,
+      templateChecked: Set<int>.from(_templateChecked),
+      templateQty: Map<int, int>.from(_templateQty),
+      pickupAlamat: _pickupAlamat,
+      pickupLat: _pickupLat,
+      pickupLng: _pickupLng,
+      jemputAlamat: _jemputAlamat,
+      jemputLat: _jemputLat,
+      jemputLng: _jemputLng,
+      tujuanAntarAlamat: _tujuanAntarAlamat,
+      tujuanAntarLat: _tujuanAntarLat,
+      tujuanAntarLng: _tujuanAntarLng,
+      firstPickupItems: _firstPickupItems
+          .map((r) => OrderFormDraftItem(
+                nama: r.namaCtrl.text,
+                qty: r.qty,
+                hargaSatuan: r.hargaSatuan,
+              ))
+          .toList(growable: false),
+      extraPickups: _extraPickups
+          .map((p) => OrderFormDraftPickup(
+                alamat: p.alamat,
+                lat: p.lat,
+                lng: p.lng,
+                items: p.items
+                    .map((r) => OrderFormDraftItem(
+                          nama: r.namaCtrl.text,
+                          qty: r.qty,
+                          hargaSatuan: r.hargaSatuan,
+                        ))
+                    .toList(growable: false),
+              ))
+          .toList(growable: false),
+    );
   }
 
   // ── Polyline rute jemput→tujuan/antar (tipe_lokasi ojek/jastip/kurir) ──
@@ -914,6 +1102,11 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
       setState(() => _submitting = false);
       final cat = _selectedCategory!;
       final estimasiMinimum = cat.estimasiHargaAktif ? _estimasi?.estimasiHarga : null;
+      // Order berhasil di-post — dispose() TIDAK boleh menyimpan draft lagi
+      // (case-27 aturan #3, host sudah panggil clearDraft() di
+      // onOrderCreated). Guard di sini karena unmount widget ini terjadi
+      // setelah callback, jadi dispose() perlu tahu untuk skip save.
+      _draftHandledOnExit = true;
       widget.onOrderCreated(order, cat, estimasiMinimum);
     } on ApiException catch (e) {
       if (!mounted) return;
