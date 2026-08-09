@@ -797,6 +797,17 @@ class _OrderFormContentState extends ConsumerState<OrderFormContent> {
         for (final row in _extraPickups) {
           if (row.lat == null || row.lng == null) return false;
         }
+        // Minimal 1 rincian item terisi (gabungan semua titik) — tanpa
+        // ini order jastip terkirim kosong, mitra ambil tawaran tanpa
+        // tahu barang apa yang harus dibeli (keputusan user 9 Agustus
+        // 2026, case-35 lanjutan: cegah mitra "di-PHP" order kosong).
+        // Kriteria "terisi" sama persis dengan _buildPickupItemsPayload()
+        // — nama item tidak kosong, baris lain diabaikan.
+        final adaItemTerisi = _firstPickupItems
+                .any((r) => r.namaCtrl.text.trim().isNotEmpty) ||
+            _extraPickups.any((row) =>
+                row.items.any((r) => r.namaCtrl.text.trim().isNotEmpty));
+        if (!adaItemTerisi) return false;
       }
     }
     // Template rincian: minimal 1 item dicentang — tanpa item, mitra

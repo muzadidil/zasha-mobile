@@ -103,6 +103,34 @@ ter-deploy akan tersimpan dengan benar.
   jastip 1-lokasi baru, verifikasi via Filament sebelum dianggap
   benar-benar tuntas.
 
+## Tambahan — validasi minimal 1 rincian item (permintaan susulan)
+
+Setelah fix di atas, user minta pencegahan di sisi lain: pelanggan
+seharusnya TIDAK BISA menekan "Cari Mitra" untuk order jastip kalau
+belum isi rincian item sama sekali — supaya mitra tidak menerima order
+kosong ("di-PHP").
+
+`lib/features/pelanggan/order/widgets/order_form_content.dart` —
+getter `_isFormValid()`: ditambah cek khusus `cat.tipeLokasi ==
+'jastip'` — minimal 1 baris di `_firstPickupItems` ATAU di salah satu
+`_extraPickups[].items` harus punya nama item terisi (kriteria sama
+persis dengan `_buildPickupItemsPayload()`: `namaCtrl.text.trim()
+.isNotEmpty`), baru tombol "Cari Mitra" aktif.
+
+Reaktivitas dikonfirmasi: input nama item (`JastipItemAutocompleteField`)
+sudah punya `onNamaChanged: () => setState(() {})` (baris ~2683) —
+tombol otomatis re-evaluasi begitu pelanggan mengetik, tidak perlu
+listener baru.
+
+### Verifikasi
+
+- `flutter analyze lib/features/pelanggan/order/widgets/order_form_content.dart`
+  → **No issues found!**
+- Belum ditest di device — perlu dicek manual: buka form jastip, isi
+  lokasi tapi kosongkan rincian item → tombol "Cari Mitra" harus
+  disabled; ketik 1 nama item → tombol aktif.
+
 ## File yang diubah
 
 - `lib/features/pelanggan/order/data/bidding_repository.dart`
+- `lib/features/pelanggan/order/widgets/order_form_content.dart`
