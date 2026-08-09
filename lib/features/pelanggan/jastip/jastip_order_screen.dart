@@ -1091,7 +1091,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                         ),
                       ),
                       Text(
-                        _rupiahFormat(item.harga * item.qty),
+                        _rupiahFormat(_itemSubtotal(item)),
                         style: const TextStyle(
                             fontSize: 13, color: AppColors.slate600),
                       ),
@@ -1207,7 +1207,18 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   int? _extractProdukTotal(BiddingOrder order) {
     final items = _extractItems(order);
     if (items.isEmpty) return null;
-    return items.fold<int>(0, (sum, i) => sum + i.harga * i.qty);
+    return items.fold<int>(0, (sum, i) => sum + _itemSubtotal(i));
+  }
+
+  /// Subtotal 1 item TERMASUK tambahan harga varian (mis. "M Large
+  /// +Rp25.000") — tanpa ini kartu "Ringkasan Pesanan" (mencari/nego/
+  /// sepakat/berjalan) menampilkan harga dasar produk saja, padahal
+  /// pelanggan sudah bayar varian di checkout. `_RincianItemRow` sudah
+  /// menghitung ini dengan benar; helper ini menyamakan kartu lain.
+  static int _itemSubtotal(_ItemVm item) {
+    final tambahHargaVarian =
+        item.varians.fold<double>(0, (s, v) => s + v.tambahHarga);
+    return ((item.harga + tambahHargaVarian) * item.qty).round();
   }
 
   static String _rupiahFormat(int amount) {
@@ -1871,10 +1882,7 @@ class _RincianItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tambahHargaVarian =
-        item.varians.fold<double>(0, (s, v) => s + v.tambahHarga);
-    final subtotal =
-        ((item.harga + tambahHargaVarian) * item.qty).round();
+    final subtotal = _JastipOrderScreenState._itemSubtotal(item);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
