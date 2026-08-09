@@ -13,6 +13,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../theme/colors.dart';
 import '../data/jastip_kamus_repository.dart';
 
@@ -140,7 +141,7 @@ class _JastipItemAutocompleteFieldState
                             ),
                           ),
                           Text(
-                            'Rp ${s.hargaSatuan}',
+                            Formatters.rupiah(s.hargaSatuan),
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.navy,
