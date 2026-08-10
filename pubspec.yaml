@@ -2,7 +2,7 @@ name: zasha_mobile
 description: "Zasha mobile app — aggregator marketplace ala inDrive untuk segala jasa."
 publish_to: 'none'
 
-version: 1.0.0+4
+version: 1.0.0+5
 
 environment:
   sdk: ^3.11.4
