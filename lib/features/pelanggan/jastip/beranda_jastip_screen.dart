@@ -167,6 +167,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
             SliverToBoxAdapter(
               child: JastipCategoryRow(
                 active: state.kategori,
+                parentId: state.drillParentId,
                 onKategori: (k) =>
                     ref.read(jastipBerandaProvider.notifier).setKategori(k),
               ),

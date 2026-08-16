@@ -41,9 +41,15 @@ class JastipRepository {
   /// Daftar kategori produk jastip aktif — dipakai chip filter kategori
   /// di beranda. No cache lokal, fetch fresh tiap dipanggil (provider
   /// pemanggil yang atur frekuensi refetch).
-  Future<List<JastipKategoriItem>> kategoriList() async {
+  ///
+  /// `parentId` null → kategori ROOT (level teratas). Diisi → anak
+  /// langsung dari kategori itu (drill-down, sub-tugas 5.2).
+  Future<List<JastipKategoriItem>> kategoriList({int? parentId}) async {
     try {
-      final res = await _dio.get(ApiEndpoints.jastipKategoris);
+      final res = await _dio.get(
+        ApiEndpoints.jastipKategoris,
+        queryParameters: parentId != null ? {'parent_id': parentId} : null,
+      );
       final data = res.data;
       final items = (data is Map ? data['items'] : null) as List? ?? const [];
       return items

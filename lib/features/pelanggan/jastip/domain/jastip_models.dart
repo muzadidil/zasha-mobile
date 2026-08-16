@@ -370,6 +370,10 @@ class JastipKategoriItem {
   // URL gambar icon custom upload admin (Filament, 128x128 webp). Null =
   // kategori belum di-upload gambar, UI fallback ke Material Icon per-slug.
   final String? iconImageUrl;
+  // Punya kategori anak (sub-tugas 5.2, drill-down) — true = tap chip
+  // men-drill baris chip ke anak-anaknya; false = daun, tap cuma filter
+  // produk seperti biasa.
+  final bool hasChildren;
 
   const JastipKategoriItem({
     required this.id,
@@ -377,6 +381,7 @@ class JastipKategoriItem {
     required this.nama,
     this.icon,
     this.iconImageUrl,
+    this.hasChildren = false,
   });
 
   factory JastipKategoriItem.fromJson(Map<String, dynamic> json) {
@@ -386,6 +391,7 @@ class JastipKategoriItem {
       nama: (json['nama'] ?? '') as String,
       icon: json['icon'] as String?,
       iconImageUrl: JastipToko._nonEmptyString(json['icon_image_url']),
+      hasChildren: (json['has_children'] as bool?) ?? false,
     );
   }
 }

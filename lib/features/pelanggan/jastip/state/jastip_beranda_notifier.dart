@@ -14,6 +14,13 @@ class JastipBerandaState {
   final List<JastipProduk> produk;
   /// `null` = "Semua" (no filter kategori).
   final JastipKategoriItem? kategori;
+  /// Parent id kategori yang SEDANG ditampilkan di baris chip (drill-down,
+  /// sub-tugas 5.2). `null` = baris chip di level ROOT. Diisi id kategori
+  /// begitu tap kategori berAnak (chip row berganti ke anak-anaknya) —
+  /// TERPISAH dari [kategori] (filter produk aktif), karena keduanya bisa
+  /// beda: tap kategori berAnak set filter KE kategori itu sendiri, TAPI
+  /// baris chip berikutnya menampilkan anak-anaknya, bukan dirinya lagi.
+  final int? drillParentId;
   final JastipSortHarga sort;
   final int currentPage;
   final int lastPage;
@@ -31,6 +38,7 @@ class JastipBerandaState {
     this.promo = const [],
     this.produk = const [],
     this.kategori,
+    this.drillParentId,
     this.sort = JastipSortHarga.hargaAsc,
     this.currentPage = 1,
     this.lastPage = 1,
@@ -62,6 +70,9 @@ class JastipBerandaState {
     /// Set true untuk pilih "Semua" (kategori jadi null) — `kategori: null`
     /// saja tidak cukup karena null berarti "tidak diubah" di pola copyWith ini.
     bool clearKategori = false,
+    int? drillParentId,
+    /// Set true untuk reset baris chip ke ROOT (drillParentId jadi null).
+    bool clearDrillParentId = false,
     JastipSortHarga? sort,
     int? currentPage,
     int? lastPage,
@@ -75,6 +86,8 @@ class JastipBerandaState {
       promo: promo ?? this.promo,
       produk: produk ?? this.produk,
       kategori: clearKategori ? null : (kategori ?? this.kategori),
+      drillParentId:
+          clearDrillParentId ? null : (drillParentId ?? this.drillParentId),
       sort: sort ?? this.sort,
       currentPage: currentPage ?? this.currentPage,
       lastPage: lastPage ?? this.lastPage,
@@ -149,12 +162,33 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
     await _bootstrap();
   }
 
-  /// Ganti kategori — reset list, refetch page 1. `null` = "Semua".
+  /// Ganti kategori — reset list, refetch page 1. `null` = "Semua" — reset
+  /// TOTAL ke baris chip ROOT (bukan "back 1 level" dari drill saat ini).
+  ///
+  /// Tap kategori berAnak: filter produk langsung ke kategori itu DAN baris
+  /// chip berikutnya berganti tampilkan anak-anaknya (drill + filter
+  /// sekaligus, keputusan user sub-tugas 5.2). Tap kategori daun (tanpa
+  /// anak): filter produk saja, baris chip tidak berubah.
   Future<void> setKategori(JastipKategoriItem? kategori) async {
-    if (state.kategori?.id == kategori?.id) return;
+    if (kategori == null) {
+      if (state.kategori == null && state.drillParentId == null) return;
+      state = state.copyWith(
+        clearKategori: true,
+        clearDrillParentId: true,
+        produk: const [],
+        currentPage: 1,
+        lastPage: 1,
+        loadingInitial: true,
+        clearError: true,
+      );
+      await _refetchProdukOnly();
+      return;
+    }
+
+    if (state.kategori?.id == kategori.id) return;
     state = state.copyWith(
       kategori: kategori,
-      clearKategori: kategori == null,
+      drillParentId: kategori.hasChildren ? kategori.id : null,
       produk: const [],
       currentPage: 1,
       lastPage: 1,
@@ -268,9 +302,13 @@ final jastipTokoListProvider =
 /// Categories" di beranda. Fetch dinamis dari backend (bukan hardcode)
 /// supaya kategori baru yang admin tambah di Filament langsung muncul
 /// tanpa perlu rebuild app.
-final jastipKategoriListProvider =
-    FutureProvider.autoDispose<List<JastipKategoriItem>>((ref) {
-  return ref.read(jastipRepositoryProvider).kategoriList();
+///
+/// Family key = parent id yang sedang di-drill (sub-tugas 5.2). `null` =
+/// kategori ROOT. Diisi id kategori berAnak yang baru di-tap → refetch
+/// anak-anaknya untuk baris chip berikutnya.
+final jastipKategoriListProvider = FutureProvider.autoDispose
+    .family<List<JastipKategoriItem>, int?>((ref, parentId) {
+  return ref.read(jastipRepositoryProvider).kategoriList(parentId: parentId);
 });
 
 /// Daftar merek approved, mengikuti kategori aktif (sub-tugas 5.4). `null`

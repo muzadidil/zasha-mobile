@@ -10,23 +10,35 @@ import '../state/jastip_beranda_notifier.dart';
 /// Kategori di-fetch dinamis dari backend ([jastipKategoriListProvider])
 /// supaya kategori baru yang admin tambah di Filament langsung muncul
 /// tanpa rebuild app. Tile pertama selalu "Semua" (kategori = null, no
-/// filter). Tiap kategori punya warna aksen sendiri (ala grocery app
-/// modern); state aktif = tile terisi warna aksen + shadow + animasi
-/// halus. Tap = filter kategori (setKategori di notifier).
+/// filter, reset baris chip ke ROOT). Tiap kategori punya warna aksen
+/// sendiri (ala grocery app modern); state aktif = tile terisi warna aksen
+/// + shadow + animasi halus.
+///
+/// Drill-down (sub-tugas 5.2): tap kategori berAnak → baris chip GANTI
+/// tampilkan anak-anaknya (widget ini re-render dari [parentId] baru yang
+/// dikirim parent via `active`/state notifier) + produk langsung ter-filter
+/// ke kategori itu. Tap kategori daun (tanpa anak) → filter produk saja,
+/// baris chip tidak berubah. Logic drill dikelola notifier
+/// (`setKategori`), widget ini murni render dari state.
 class JastipCategoryRow extends ConsumerWidget {
   final JastipKategoriItem? active;
   final ValueChanged<JastipKategoriItem?> onKategori;
+  /// Parent id kategori yang sedang di-drill (sub-tugas 5.2) — `null` =
+  /// baris chip level ROOT. Dari `jastipBerandaProvider.state.drillParentId`.
+  final int? parentId;
   const JastipCategoryRow({
     super.key,
     required this.active,
     required this.onKategori,
+    this.parentId,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hPad = MediaQuery.sizeOf(context).width * 0.04;
     final kategoris =
-        ref.watch(jastipKategoriListProvider).value ?? const <JastipKategoriItem>[];
+        ref.watch(jastipKategoriListProvider(parentId)).value ??
+            const <JastipKategoriItem>[];
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, 18, 0, 4),
       child: Column(
