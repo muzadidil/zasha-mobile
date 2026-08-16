@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../theme/colors.dart';
-import 'jastip_produk_grid.dart';
+import '../state/jastip_grid_density_provider.dart';
 
 /// Skeleton banner promo — rounded rectangle solid-color seukuran banner
 /// asli (tinggi 130, radius 18) supaya transisi loading→data halus.
@@ -25,31 +26,34 @@ class JastipPromoSkeleton extends StatelessWidget {
 }
 
 /// Skeleton grid produk — rounded rectangle solid-color sejumlah
-/// placeholder, ikut crossAxisCount & aspect ratio responsive yang sama
-/// dengan grid asli supaya bentuknya konsisten.
-class JastipProdukGridSkeleton extends StatelessWidget {
+/// placeholder.
+///
+/// Kolom & aspect ratio dibaca dari [jastipGridDensityProvider], SAMA
+/// dengan grid asli — kalau tidak sinkron, layout "loncat" pas data
+/// selesai load (skeleton 2 kolom → grid 4 kolom).
+class JastipProdukGridSkeleton extends ConsumerWidget {
   const JastipProdukGridSkeleton({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final density = ref.watch(jastipGridDensityProvider);
     final screenW = MediaQuery.sizeOf(context).width;
-    final cols = jastipGridCrossAxisCount(screenW);
     final hPad = screenW * 0.04;
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 24),
       child: GridView.count(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: cols,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 8,
-        childAspectRatio: cols == 3 ? 0.66 : 0.56,
+        crossAxisCount: density.cols,
+        mainAxisSpacing: 18,
+        crossAxisSpacing: 12,
+        childAspectRatio: density.aspectRatio,
         children: List.generate(
-          cols * 2,
+          density.cols * 2,
           (_) => Container(
             decoration: BoxDecoration(
               color: AppColors.slate100,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(density.compact ? 14 : 18),
             ),
           ),
         ),

@@ -324,7 +324,7 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
                 data: (_) => _buildList(_orders ?? const []),
               ),
             ),
-            const BottomNav(activeIndex: 1),
+            const BottomNav(activeIndex: 2),
           ],
         ),
       ),

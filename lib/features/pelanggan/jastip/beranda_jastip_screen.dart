@@ -1,11 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../theme/colors.dart';
-import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
+import 'state/jastip_grid_density_provider.dart';
 import 'widgets/cart_app_bar_action.dart';
 import 'widgets/jastip_category_row.dart';
 import 'widgets/jastip_empty_states.dart';
@@ -13,8 +12,18 @@ import 'widgets/jastip_produk_grid.dart';
 import 'widgets/jastip_promo_carousel.dart';
 import 'widgets/jastip_search_bar.dart';
 import 'widgets/jastip_skeletons.dart';
+import 'widgets/jastip_toko_row.dart';
 
 /// Beranda jastip — katalog produk gaya grocery app.
+///
+/// ⚠️ **TIDAK DIPAKAI LAGI sejak case-5.** Isinya sudah pindah jadi
+/// beranda utama (`dashboard/home_screen.dart`, versi katalog gaya
+/// Shopee) dan route `/jastip` sekarang redirect ke `/home`. File ini
+/// SENGAJA tidak dihapus — mengikuti pola project untuk layar lama yang
+/// digantikan (lihat `MatchedScreen`/`FormOrderScreen` di
+/// `app_router.dart`): cukup daftarkan lagi routenya kalau suatu saat
+/// perlu rollback.
+///
 /// Struktur (atas→bawah): AppBar (rounded-bottom) + Search bar (+ tombol
 /// menu/sort) + Promo banner (carousel auto-play) + Explore Categories
 /// (horizontal filter) + Popular Dishes (grid responsive, paginated
@@ -63,7 +72,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(jastipBerandaProvider);
-    final cols = jastipGridCrossAxisCount(MediaQuery.sizeOf(context).width);
+    final density = ref.watch(jastipGridDensityProvider);
 
     // Snack error transient.
     ref.listen<JastipBerandaState>(jastipBerandaProvider, (prev, next) {
@@ -141,7 +150,7 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
 
             // Baris ikon toko jastip — horizontal scroll, di bawah search.
             // Gagal load atau kosong → tersembunyi otomatis (no error banner).
-            const SliverToBoxAdapter(child: _JastipTokoRow()),
+            const SliverToBoxAdapter(child: JastipTokoRow()),
 
             // Promo banner — fitur existing, dipertahankan (bukan bagian
             // struktur baru tapi gak dibuang supaya fitur promo gak hilang).
@@ -193,18 +202,19 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
+                    // Kolom & rasio ikut pilihan kepadatan user (case-5),
+                    // sumber yang sama dengan skeleton di atas.
+                    crossAxisCount: density.cols,
                     mainAxisSpacing: 18,
                     crossAxisSpacing: 12,
-                    // Ratio dari konstanta shared — kartu baru butuh ruang
-                    // ekstra untuk nama 2 baris + meta "Terjual".
-                    childAspectRatio: jastipGridChildAspectRatio,
+                    childAspectRatio: density.aspectRatio,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
                       final p = state.filteredProduk[i];
                       return JastipProdukTile(
                         produk: p,
+                        compact: density.compact,
                         onTap: () => context.push('/jastip/produk/${p.id}'),
                       );
                     },
@@ -228,103 +238,6 @@ class _BerandaJastipScreenState extends ConsumerState<BerandaJastipScreen> {
 }
 
 // ── Popular Dishes header ───────────────────────────────────────────────
-
-// ── Baris ikon toko jastip ───────────────────────────────────────────────────
-
-class _JastipTokoRow extends ConsumerWidget {
-  const _JastipTokoRow();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(jastipTokoListProvider);
-    return async.when(
-      loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
-      data: (tokos) {
-        if (tokos.isEmpty) return const SizedBox.shrink();
-        return SizedBox(
-          height: 96,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            scrollDirection: Axis.horizontal,
-            itemCount: tokos.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 16),
-            itemBuilder: (_, i) => _TokoIconItem(toko: tokos[i]),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TokoIconItem extends StatelessWidget {
-  final JastipTokoRingkas toko;
-  const _TokoIconItem({required this.toko});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.push('/jastip/toko/${toko.id}'),
-      child: SizedBox(
-        width: 60,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _TokoAvatar(foto: toko.foto, nama: toko.namaToko),
-            const SizedBox(height: 5),
-            Text(
-              toko.namaToko,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: AppColors.navyDark,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TokoAvatar extends StatelessWidget {
-  final String? foto;
-  final String nama;
-  const _TokoAvatar({required this.foto, required this.nama});
-
-  @override
-  Widget build(BuildContext context) {
-    final inisial = nama.isNotEmpty ? nama[0].toUpperCase() : '?';
-    final Widget placeholder = CircleAvatar(
-      radius: 28,
-      backgroundColor: AppColors.navy.withValues(alpha: 0.1),
-      child: Text(
-        inisial,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
-          color: AppColors.navy,
-        ),
-      ),
-    );
-
-    if (foto == null || foto!.isEmpty) return placeholder;
-
-    return ClipOval(
-      child: CachedNetworkImage(
-        imageUrl: foto!,
-        width: 56,
-        height: 56,
-        fit: BoxFit.cover,
-        placeholder: (_, _) => placeholder,
-        errorWidget: (_, _, _) => placeholder,
-      ),
-    );
-  }
-}
 
 class _PopularDishesHeader extends StatelessWidget {
   const _PopularDishesHeader();

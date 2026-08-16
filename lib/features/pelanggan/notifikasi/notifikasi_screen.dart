@@ -359,7 +359,7 @@ class _NotifikasiScreenState extends ConsumerState<NotifikasiScreen> {
                 ),
               ),
             ),
-            const BottomNav(activeIndex: 2),
+            const BottomNav(activeIndex: 3),
           ],
         ),
       ),

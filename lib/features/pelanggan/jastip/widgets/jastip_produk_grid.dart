@@ -5,15 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../theme/colors.dart';
 import '../domain/jastip_models.dart';
 import '../state/jastip_cart_notifier.dart';
+import '../state/jastip_grid_density_provider.dart';
 import 'jastip_format.dart';
 import 'ongkir_sash_badge.dart';
 
-/// Jumlah kolom grid produk — 2 kolom tetap (semua ukuran HP). Card lebih
-/// lebar sehingga harga tidak terpotong dan gambar lebih jelas.
-int jastipGridCrossAxisCount(double screenWidth) => 2;
-
-/// Rasio sel grid untuk [JastipProdukTile] — foto square + info 2 baris
-/// nama + harga + meta. Dipakai beranda & detail toko supaya konsisten.
+/// Rasio sel grid untuk [JastipProdukTile] mode 2-kolom — foto square +
+/// info 2 baris nama + harga + meta.
+///
+/// Dipakai layar yang kolomnya MEMANG tetap 2 (mis. detail toko). Beranda
+/// TIDAK pakai konstanta ini lagi sejak case-5 — di sana kolom & rasio
+/// ikut pilihan user, baca dari [JastipGridDensity].
 const double jastipGridChildAspectRatio = 0.68;
 
 /// Kartu produk modern gaya grocery app:
@@ -21,13 +22,19 @@ const double jastipGridChildAspectRatio = 0.68;
 ///  - stok habis → foto grayscale + overlay label
 ///  - nama 2 baris (bold), harga menonjol, "Terjual N" (data nyata)
 ///  - tombol + gold besar menimpa sudut foto (tap target lega)
+///
+/// [compact] = mode grid padat (4 kolom, lihat [JastipGridDensity]): font,
+/// padding, dan tombol + dikecilkan, baris "Terjual" disembunyikan — kartu
+/// cuma ~separuh lebar, tanpa penyesuaian ini nama/harga terpotong.
 class JastipProdukTile extends ConsumerWidget {
   final JastipProduk produk;
   final VoidCallback onTap;
+  final bool compact;
   const JastipProdukTile({
     super.key,
     required this.produk,
     required this.onTap,
+    this.compact = false,
   });
 
   /// Coba tambah produk ke cart. Kalau cross-toko, tampilkan dialog confirm
@@ -104,15 +111,19 @@ class JastipProdukTile extends ConsumerWidget {
     // field belum ke-load, biar tidak salah nge-grey produk saat loading.
     final isTutup = produk.toko?.sedangBuka == false;
     final isUnavailable = isHabis || isTutup;
+    // Mode padat: sudut & bayangan sedikit lebih rapat supaya kartu kecil
+    // tidak kelihatan "gemuk" dan grid terbaca sebagai satu kesatuan.
+    final radius = compact ? 14.0 : 18.0;
+    final cols = compact ? 4 : 2;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         child: Ink(
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(radius),
             boxShadow: [
               BoxShadow(
                 color: AppColors.navy.withValues(alpha: 0.07),
@@ -129,8 +140,8 @@ class JastipProdukTile extends ConsumerWidget {
                 clipBehavior: Clip.none,
                 children: [
                   ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(18),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(radius),
                     ),
                     child: OngkirSashBadge(
                       label: produk.ongkirBadgeLabel,
@@ -145,21 +156,21 @@ class JastipProdukTile extends ConsumerWidget {
                                   0.2126, 0.7152, 0.0722, 0, 0,
                                   0, 0, 0, 1, 0,
                                 ]),
-                                child: _ProdukImage(url: produk.foto),
+                                child: _ProdukImage(url: produk.foto, cols: cols),
                               )
-                            : _ProdukImage(url: produk.foto),
+                            : _ProdukImage(url: produk.foto, cols: cols),
                       ),
                     ),
                   ),
                   // Badge diskon — kiri-atas foto, merah solid.
                   if (produk.hasPromo && !isUnavailable)
                     Positioned(
-                      top: 8,
-                      left: 8,
+                      top: compact ? 5 : 8,
+                      left: compact ? 5 : 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 5 : 7,
+                          vertical: compact ? 2 : 3,
                         ),
                         decoration: BoxDecoration(
                           color: AppColors.danger,
@@ -174,8 +185,8 @@ class JastipProdukTile extends ConsumerWidget {
                         ),
                         child: Text(
                           '-${(((produk.harga - produk.hargaFinal) / produk.harga) * 100).round()}%',
-                          style: const TextStyle(
-                            fontSize: 10,
+                          style: TextStyle(
+                            fontSize: compact ? 8.5 : 10,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
@@ -188,9 +199,9 @@ class JastipProdukTile extends ConsumerWidget {
                     Positioned.fill(
                       child: Center(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 7 : 12,
+                            vertical: compact ? 3 : 5,
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.slate800.withValues(alpha: 0.78),
@@ -198,8 +209,8 @@ class JastipProdukTile extends ConsumerWidget {
                           ),
                           child: Text(
                             isHabis ? 'Stok Habis' : 'Tutup',
-                            style: const TextStyle(
-                              fontSize: 11,
+                            style: TextStyle(
+                              fontSize: compact ? 8.5 : 11,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                               letterSpacing: 0.2,
@@ -209,12 +220,15 @@ class JastipProdukTile extends ConsumerWidget {
                       ),
                     ),
                   // Tombol + gold — menimpa tepi bawah-kanan foto (setengah
-                  // keluar), tap target 34px, gaya GoFood/Tokopedia.
+                  // keluar), tap target 34px, gaya GoFood/Tokopedia. Mode
+                  // padat: 26px — masih ke-tap dengan nyaman, tapi tidak
+                  // menelan kartu yang lebarnya cuma ~separuh.
                   Positioned(
-                    right: 8,
-                    bottom: -16,
+                    right: compact ? 5 : 8,
+                    bottom: compact ? -12 : -16,
                     child: _AddToCartBubble(
                       enabled: !isUnavailable,
+                      compact: compact,
                       onTap: () => _tryAddToCart(context, ref, produk),
                     ),
                   ),
@@ -223,7 +237,9 @@ class JastipProdukTile extends ConsumerWidget {
               // ── Info ────────────────────────────────────────────────
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 8, 11, 10),
+                  padding: compact
+                      ? const EdgeInsets.fromLTRB(7, 6, 7, 7)
+                      : const EdgeInsets.fromLTRB(11, 8, 11, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -231,22 +247,24 @@ class JastipProdukTile extends ConsumerWidget {
                       // Nama — 2 baris, tegas. Sisakan ruang kanan untuk
                       // tombol + yang menjorok dari foto.
                       Padding(
-                        padding: const EdgeInsets.only(right: 30),
+                        padding: EdgeInsets.only(right: compact ? 20 : 30),
                         child: Text(
                           produk.nama,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
+                          style: TextStyle(
+                            fontSize: compact ? 10 : 12.5,
                             fontWeight: FontWeight.w700,
                             color: AppColors.slate800,
                             height: 1.25,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      _PriceBlock(produk: produk),
-                      if (produk.terjual > 0) ...[
+                      SizedBox(height: compact ? 3 : 6),
+                      _PriceBlock(produk: produk, compact: compact),
+                      // "Terjual N" disembunyikan di mode padat — tidak ada
+                      // ruang vertikal tersisa, dan nama+harga lebih penting.
+                      if (produk.terjual > 0 && !compact) ...[
                         const SizedBox(height: 4),
                         Row(
                           children: [
@@ -283,10 +301,12 @@ class JastipProdukTile extends ConsumerWidget {
 /// besar di bawah. Tanpa promo → harga normal navy besar.
 class _PriceBlock extends StatelessWidget {
   final JastipProduk produk;
-  const _PriceBlock({required this.produk});
+  final bool compact;
+  const _PriceBlock({required this.produk, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
+    final hargaSize = compact ? 12.0 : 14.5;
     if (produk.hasPromo) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,8 +316,8 @@ class _PriceBlock extends StatelessWidget {
             formatRupiah(produk.harga),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 10,
+            style: TextStyle(
+              fontSize: compact ? 8.5 : 10,
               fontWeight: FontWeight.w500,
               color: AppColors.slate400,
               decoration: TextDecoration.lineThrough,
@@ -311,8 +331,8 @@ class _PriceBlock extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(
               formatRupiah(produk.hargaFinal),
-              style: const TextStyle(
-                fontSize: 14.5,
+              style: TextStyle(
+                fontSize: hargaSize,
                 fontWeight: FontWeight.w800,
                 color: AppColors.navy,
                 letterSpacing: -0.2,
@@ -328,8 +348,8 @@ class _PriceBlock extends StatelessWidget {
       fit: BoxFit.scaleDown,
       child: Text(
         formatRupiah(produk.harga),
-        style: const TextStyle(
-          fontSize: 14.5,
+        style: TextStyle(
+          fontSize: hargaSize,
           fontWeight: FontWeight.w800,
           color: AppColors.navy,
           letterSpacing: -0.2,
@@ -344,11 +364,17 @@ class _PriceBlock extends StatelessWidget {
 /// saat enabled; abu saat stok habis.
 class _AddToCartBubble extends StatelessWidget {
   final bool enabled;
+  final bool compact;
   final VoidCallback onTap;
-  const _AddToCartBubble({required this.enabled, required this.onTap});
+  const _AddToCartBubble({
+    required this.enabled,
+    required this.onTap,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final size = compact ? 26.0 : 34.0;
     return Material(
       color: enabled ? AppColors.gold : AppColors.slate200,
       shape: const CircleBorder(),
@@ -357,11 +383,11 @@ class _AddToCartBubble extends StatelessWidget {
         onTap: enabled ? onTap : null,
         customBorder: const CircleBorder(),
         child: Container(
-          width: 34,
-          height: 34,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
+            border: Border.all(color: Colors.white, width: compact ? 1.5 : 2),
             boxShadow: enabled
                 ? [
                     BoxShadow(
@@ -374,7 +400,7 @@ class _AddToCartBubble extends StatelessWidget {
           ),
           child: Icon(
             Icons.add_rounded,
-            size: 20,
+            size: compact ? 16 : 20,
             color: enabled ? AppColors.navyDark : AppColors.slate400,
           ),
         ),
@@ -387,7 +413,13 @@ class _AddToCartBubble extends StatelessWidget {
 /// ClipRRect handle top-only radius).
 class _ProdukImage extends StatelessWidget {
   final String? url;
-  const _ProdukImage({required this.url});
+
+  /// Jumlah kolom grid tempat kartu ini dirender — dipakai menghitung
+  /// ukuran decode. Sejak case-5 kolom bisa 2 atau 4 (pilihan user), jadi
+  /// TIDAK boleh hardcode lagi: 4 kolom = sel separuh lebar = decode
+  /// separuh, hemat memori dua kali lipat.
+  final int cols;
+  const _ProdukImage({required this.url, required this.cols});
 
   @override
   Widget build(BuildContext context) {
@@ -408,7 +440,6 @@ class _ProdukImage extends StatelessWidget {
     // sisanya.
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final screenW = MediaQuery.sizeOf(context).width;
-    final cols = jastipGridCrossAxisCount(screenW);
     final hPad = screenW * 0.04;
     final cacheW = (((screenW - hPad * 2 - (cols - 1) * 8) / cols) * dpr)
         .round();

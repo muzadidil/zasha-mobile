@@ -18,8 +18,8 @@ import '../shared/widgets/changelog_screen.dart';
 import '../shared/widgets/legal_page_screen.dart';
 import '../features/pelanggan/dashboard/category_picker_screen.dart';
 import '../features/pelanggan/dashboard/home_screen.dart';
+import '../features/pelanggan/dashboard/kategori_jasa_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
-import '../features/pelanggan/jastip/beranda_jastip_screen.dart';
 import '../features/pelanggan/jastip/detail_produk_screen.dart';
 import '../features/pelanggan/jastip/detail_toko_screen.dart';
 import '../features/pelanggan/jastip/jastip_cart_screen.dart';
@@ -52,6 +52,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/home',
         builder: (context, state) => const HomeScreen(),
+      ),
+      // Tab "Jasa" — isi beranda LAMA (kategori jasa umum + antar-jemput,
+      // banner, aktivitas order). Dipisah dari /home saat beranda dirombak
+      // jadi katalog produk (case-5).
+      GoRoute(
+        path: '/jasa',
+        builder: (context, state) => const KategoriJasaScreen(),
       ),
       GoRoute(
         path: '/form',
@@ -133,11 +140,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/notifikasi',
         builder: (context, state) => const NotifikasiScreen(),
       ),
-      // Jastip (Tahap 2a — Bagian 1): beranda katalog + detail produk.
-      // Detail toko + keranjang menyusul di Bagian 2.
+      // /jastip — katalog jastip SEKARANG ADALAH beranda (case-5), jadi
+      // path ini di-redirect ke /home alih-alih punya layar sendiri.
+      //
+      // Route TIDAK dihapus karena masih dipakai sebagai tujuan fallback di
+      // banyak layar jastip (`context.go('/jastip')` di detail produk,
+      // detail toko, keranjang, order) — redirect bikin semua itu mendarat
+      // di katalog yang benar tanpa perlu disentuh satu-satu.
+      //
+      // Deep link TIDAK terpengaruh: `DeepLinkService` cuma menangani
+      // `/jastip/produk/{id}` (route terpisah di bawah), tidak pernah
+      // `/jastip` telanjang — sudah dicek sebelum redirect ini dipasang.
+      // `BerandaJastipScreen` sengaja tidak dihapus filenya (pola project:
+      // layar lama disimpan untuk rollback, lihat MatchedScreen di atas).
       GoRoute(
         path: '/jastip',
-        builder: (context, state) => const BerandaJastipScreen(),
+        redirect: (context, state) => '/home',
       ),
       GoRoute(
         path: '/jastip/produk/:id',

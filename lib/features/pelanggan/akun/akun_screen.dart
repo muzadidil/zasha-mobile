@@ -155,7 +155,7 @@ class AkunScreen extends ConsumerWidget {
               ),
             ),
           ),
-            const BottomNav(activeIndex: 3),
+            const BottomNav(activeIndex: 4),
           ],
         ),
       ),

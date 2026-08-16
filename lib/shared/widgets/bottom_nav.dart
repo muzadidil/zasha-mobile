@@ -10,10 +10,15 @@ class BottomNav extends ConsumerWidget {
   const BottomNav({super.key, required this.activeIndex});
 
   /// Index tab notifikasi — dipakai untuk attach badge unread di icon-nya.
-  static const int _notifTabIndex = 2;
+  /// WAJIB ikut berubah kalau urutan [_items] diubah (sempat 2 sebelum tab
+  /// "Jasa" disisipkan di case-5).
+  static const int _notifTabIndex = 3;
 
   static const _items = [
+    // "Home" sekarang katalog produk; kategori jasa (ojek/kuli/tukang/dst)
+    // pindah ke tab "Jasa" di sebelahnya — lihat case-5.
     _NavItem(icon: Icons.home_rounded, label: 'Home', route: '/home'),
+    _NavItem(icon: Icons.grid_view_rounded, label: 'Jasa', route: '/jasa'),
     _NavItem(icon: Icons.history_rounded, label: 'Riwayat', route: '/riwayat'),
     _NavItem(
       icon: Icons.notifications_rounded,
@@ -51,18 +56,23 @@ class BottomNav extends ConsumerWidget {
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          // Expanded (bukan spaceAround) — sejak jadi 5 tab, label panjang
+          // seperti "Notifikasi" bisa overflow di HP sempit kalau tiap
+          // tombol pakai lebar intrinsik. Dengan Expanded tiap tab dapat
+          // jatah lebar sama dan teks ellipsis kalau benar-benar mepet.
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               for (int i = 0; i < _items.length; i++)
-                _NavButton(
-                  item: _items[i],
-                  active: i == activeIndex,
-                  badge: i == _notifTabIndex ? unread : 0,
-                  onTap: () {
-                    if (i == activeIndex) return;
-                    context.go(_items[i].route);
-                  },
+                Expanded(
+                  child: _NavButton(
+                    item: _items[i],
+                    active: i == activeIndex,
+                    badge: i == _notifTabIndex ? unread : 0,
+                    onTap: () {
+                      if (i == activeIndex) return;
+                      context.go(_items[i].route);
+                    },
+                  ),
                 ),
             ],
           ),
@@ -104,7 +114,7 @@ class _NavButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -126,6 +136,8 @@ class _NavButton extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
                 fontSize: 11,
