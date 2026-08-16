@@ -16,11 +16,11 @@ import '../jastip/widgets/jastip_brand_row.dart';
 import '../jastip/widgets/jastip_category_row.dart';
 import '../jastip/widgets/jastip_empty_states.dart';
 import '../jastip/widgets/jastip_produk_grid.dart';
-import '../jastip/widgets/jastip_promo_carousel.dart';
 import '../jastip/widgets/jastip_search_bar.dart';
 import '../jastip/widgets/jastip_skeletons.dart';
 import '../jastip/widgets/jastip_toko_row.dart';
 import 'widgets/home_chrome.dart';
+import 'widgets/jastip_banner_carousel.dart';
 
 /// Beranda pelanggan — **katalog produk gaya Shopee** (case-5).
 ///
@@ -142,13 +142,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: JastipBrandRow(kategoriId: state.kategori?.id),
                   ),
 
-                  // 4. Promo produk.
-                  if (state.loadingInitial && state.promo.isEmpty)
-                    const SliverToBoxAdapter(child: JastipPromoSkeleton())
-                  else if (state.promo.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: JastipPromoCarousel(items: state.promo),
+                  // 4. Banner promo — sumber SAMA dengan tab Jasa (sub-tugas
+                  //    5.6, GET /v1/banners, admin-managed via Filament).
+                  //    Dulu JastipPromoCarousel (auto-generate dari produk
+                  //    ber-`harga_promo`, tanpa kontrol admin soal
+                  //    gambar/link) — diganti supaya admin bisa atur
+                  //    gambar+link (toko/produk tertentu) satu tempat untuk
+                  //    kedua tab.
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: JastipBannerCarousel(),
                     ),
+                  ),
 
                   // 4b. Baris toko — pelanggan bisa pilih toko mana yang mau
                   //     dikunjungi. Dipindah ke sini (setelah Promo, sebelum
