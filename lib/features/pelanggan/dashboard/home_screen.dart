@@ -12,6 +12,7 @@ import '../jastip/domain/jastip_models.dart';
 import '../jastip/state/jastip_beranda_notifier.dart';
 import '../jastip/state/jastip_grid_density_provider.dart';
 import '../jastip/widgets/cart_app_bar_action.dart';
+import '../jastip/widgets/jastip_brand_row.dart';
 import '../jastip/widgets/jastip_category_row.dart';
 import '../jastip/widgets/jastip_empty_states.dart';
 import '../jastip/widgets/jastip_produk_grid.dart';
@@ -29,8 +30,9 @@ import 'widgets/home_chrome.dart';
 /// kategori jasa pindah ke tab "Jasa" (lihat `kategori_jasa_screen.dart`).
 ///
 /// Struktur (atas→bawah): top bar navy ramping (sapaan + lokasi + bell +
-/// keranjang + search) → kategori PRODUK → baris toko → promo → header
-/// "Semua Produk" + toggle kepadatan → grid produk infinite-scroll.
+/// keranjang + search) → kategori PRODUK → brand (ikut kategori aktif,
+/// sub-tugas 5.4) → promo → baris toko → header "Semua Produk" + toggle
+/// kepadatan → grid produk infinite-scroll.
 ///
 /// **Data/logic TIDAK berubah** dari layar jastip lama — state, repository,
 /// dan pagination sama persis (`jastipBerandaProvider`), cuma susunan
@@ -133,9 +135,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
 
-                  // 3. Baris toko — pelanggan bisa pilih toko mana yang mau
-                  //    dikunjungi. Kosong/gagal → tersembunyi otomatis.
-                  const SliverToBoxAdapter(child: JastipTokoRow()),
+                  // 3. Baris Brand — logo merek, ikut kategori aktif (5.4).
+                  //    "Semua" aktif (kategori == null) → tersembunyi.
+                  SliverToBoxAdapter(
+                    child: JastipBrandRow(kategoriId: state.kategori?.id),
+                  ),
 
                   // 4. Promo produk.
                   if (state.loadingInitial && state.promo.isEmpty)
@@ -144,6 +148,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     SliverToBoxAdapter(
                       child: JastipPromoCarousel(items: state.promo),
                     ),
+
+                  // 4b. Baris toko — pelanggan bisa pilih toko mana yang mau
+                  //     dikunjungi. Dipindah ke sini (setelah Promo, sebelum
+                  //     header grid) per keputusan user sub-tugas 5.4 — dulu
+                  //     langsung di bawah Kategori. Kosong/gagal → tersembunyi.
+                  const SliverToBoxAdapter(child: JastipTokoRow()),
 
                   // 5. Header grid + toggle kepadatan (2 ↔ 4 kolom).
                   SliverToBoxAdapter(

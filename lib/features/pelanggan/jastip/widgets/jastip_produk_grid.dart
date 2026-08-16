@@ -17,6 +17,12 @@ import 'ongkir_sash_badge.dart';
 /// ikut pilihan user, baca dari [JastipGridDensity].
 const double jastipGridChildAspectRatio = 0.68;
 
+/// Threshold "TERLARIS" (sub-tugas 5.5) — pakai `produk.terjual` yang SUDAH
+/// ADA (field yang sama dipakai baris "Terjual N"), tanpa endpoint/kolom
+/// backend baru. Angka absolut sederhana dulu (bukan top-N per halaman) —
+/// cukup untuk MVP, bisa dinaikkan ke ranking backend kalau user minta.
+const int jastipBestSellerThreshold = 50;
+
 /// Kartu produk modern gaya grocery app:
 ///  - foto square, badge diskon merah di kiri-atas foto
 ///  - stok habis → foto grayscale + overlay label
@@ -124,6 +130,15 @@ class JastipProdukTile extends ConsumerWidget {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(radius),
+            // Border eksplisit selain shadow — shadow tipis (alpha 0.07)
+            // gampang "hilang" di atas background senada (slate100/bg
+            // terang), kartu jadi terasa "menyatu" tanpa batas jelas
+            // (laporan user, case-5 sub-tugas 5.5). Mode padat sedikit
+            // lebih tipis supaya tidak berlebihan di kartu kecil.
+            border: Border.all(
+              color: AppColors.slate200,
+              width: compact ? 0.75 : 1,
+            ),
             boxShadow: [
               BoxShadow(
                 color: AppColors.navy.withValues(alpha: 0.07),
@@ -189,6 +204,42 @@ class JastipProdukTile extends ConsumerWidget {
                             fontSize: compact ? 8.5 : 10,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Badge Terlaris — kanan-atas foto (badge diskon sudah
+                  // pakai kiri-atas, supaya tidak tabrakan kalau produk promo
+                  // DAN best-seller sekaligus). Gold, bukan merah — merah
+                  // sudah dipakai diskon, warna beda = makna beda.
+                  if (produk.terjual >= jastipBestSellerThreshold &&
+                      !isUnavailable)
+                    Positioned(
+                      top: compact ? 5 : 8,
+                      right: compact ? 5 : 8,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 5 : 7,
+                          vertical: compact ? 2 : 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.gold,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.goldDark.withValues(alpha: 0.35),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          'TERLARIS',
+                          style: TextStyle(
+                            fontSize: compact ? 7.5 : 9,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyDark,
+                            letterSpacing: 0.1,
                           ),
                         ),
                       ),

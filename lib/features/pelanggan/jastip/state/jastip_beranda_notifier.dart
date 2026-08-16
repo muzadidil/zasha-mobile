@@ -273,6 +273,16 @@ final jastipKategoriListProvider =
   return ref.read(jastipRepositoryProvider).kategoriList();
 });
 
+/// Daftar merek approved, mengikuti kategori aktif (sub-tugas 5.4). `null`
+/// = "Semua" kategori aktif → semua merek approved. Family key = id
+/// kategori aktif (dari `jastipBerandaProvider.state.kategori`, state yang
+/// SAMA dipakai filter produk — JANGAN bikin state kategori-aktif terpisah,
+/// lihat catatan case-5 sub-tugas 5.4).
+final jastipMerekListProvider = FutureProvider.autoDispose
+    .family<List<JastipMerekItem>, int?>((ref, kategoriId) {
+  return ref.read(jastipRepositoryProvider).merekList(kategoriId: kategoriId);
+});
+
 /// Promo standalone — dipakai banner di beranda utama (home_screen).
 /// Sengaja standalone (BUKAN reuse `jastipBerandaProvider`) karena:
 /// - Beranda utama gak perlu state pagination + filter kategori.

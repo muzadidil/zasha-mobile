@@ -145,6 +145,10 @@ class ApiEndpoints {
   // Kategori produk jastip (master baru, dikelola admin Filament) —
   // dynamic, no cache. Response: { items: [{id, slug, nama, icon}] }.
   static const String jastipKategoris = '/v1/jastip/kategoris';
+  // Merek/brand produk jastip, opsional filter ?produk_kategori_id=
+  // (sub-tugas 5.4) — dipakai baris Brand di beranda mengikuti kategori
+  // aktif. Response: { items: [{id, nama, logo_url}] }.
+  static const String jastipMereks = '/v1/jastip/mereks';
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
 

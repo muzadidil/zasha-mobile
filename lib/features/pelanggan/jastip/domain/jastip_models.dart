@@ -390,6 +390,29 @@ class JastipKategoriItem {
   }
 }
 
+/// Merek/brand produk jastip — fetch dari `GET /v1/jastip/mereks`, opsional
+/// filter `produk_kategori_id` (sub-tugas 5.4). Dipakai baris Brand di
+/// beranda, mengikuti kategori yang sedang aktif.
+class JastipMerekItem {
+  final int id;
+  final String nama;
+  final String? logoUrl;
+
+  const JastipMerekItem({
+    required this.id,
+    required this.nama,
+    this.logoUrl,
+  });
+
+  factory JastipMerekItem.fromJson(Map<String, dynamic> json) {
+    return JastipMerekItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      nama: (json['nama'] ?? '') as String,
+      logoUrl: JastipToko._nonEmptyString(json['logo_url']),
+    );
+  }
+}
+
 /// Sort harga — toggle 2 arah. Default `hargaAsc` (termurah dulu, gaya
 /// GoFood/Tokopedia search default).
 enum JastipSortHarga { hargaAsc, hargaDesc }

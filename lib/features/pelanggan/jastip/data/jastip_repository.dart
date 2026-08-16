@@ -54,6 +54,26 @@ class JastipRepository {
     }
   }
 
+  /// Daftar merek approved, opsional filter by kategori aktif (sub-tugas
+  /// 5.4). `kategoriId` null → semua merek approved (caller yang putuskan
+  /// apakah mau tampilkan atau sembunyikan baris Brand saat "Semua" aktif).
+  Future<List<JastipMerekItem>> merekList({int? kategoriId}) async {
+    try {
+      final res = await _dio.get(
+        ApiEndpoints.jastipMereks,
+        queryParameters:
+            kategoriId != null ? {'produk_kategori_id': kategoriId} : null,
+      );
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipMerekItem.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat daftar merek.');
+    }
+  }
+
   /// Daftar toko jastip aktif — ringan (id, nama_toko, foto). Dipakai baris
   /// ikon toko di beranda. Gagal → throw ApiException (caller silent-hide).
   Future<List<JastipTokoRingkas>> tokoList() async {
