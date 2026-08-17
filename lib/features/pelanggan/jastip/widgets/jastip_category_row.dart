@@ -71,7 +71,10 @@ class JastipCategoryRow extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
           SizedBox(
-            height: 96,
+            // 108 (dulu 96) — label kategori sekarang bisa 2 baris (lihat
+            // _CategoryTile) supaya nama panjang seperti "Beras Merah"
+            // tidak terpotong "...".
+            height: 108,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.only(right: hPad),
@@ -205,11 +208,12 @@ class _CategoryTile extends StatelessWidget {
                 fontSize: 11,
                 fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                 color: active ? AppColors.navyDark : AppColors.slate600,
+                height: 1.15,
               ),
               child: Text(
                 _label,
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
