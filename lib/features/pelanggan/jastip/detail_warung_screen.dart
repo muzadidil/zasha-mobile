@@ -91,41 +91,29 @@ class _DetailWarungScreenState extends ConsumerState<DetailWarungScreen> {
           SizedBox(width: 4),
         ],
       ),
-      body: Column(
-        children: [
-          JastipWarungSearchBar(
-            warungId: widget.warungId,
-            controller: _searchCtrl,
-            onChanged: (_) {},
-            onSubmit: (q) => setState(() => _query = q),
-            onClear: () => setState(() => _query = ''),
-          ),
-          _FilterToggleRow(
-            hanyaPromo: _hanyaPromo,
-            hanyaTersedia: _hanyaTersedia,
-            onTogglePromo: () => setState(() => _hanyaPromo = !_hanyaPromo),
-            onToggleTersedia: () =>
-                setState(() => _hanyaTersedia = !_hanyaTersedia),
-          ),
-          Expanded(
-            child: async.when(
-              loading: () => const _WarungSkeleton(),
-              error: (e, _) => _WarungError(
-                message: e is ApiException ? e.message : userFriendlyError(e),
-                onRetry: () => ref.invalidate(jastipWarungDetailProvider(key)),
-              ),
-              data: (result) => _WarungBody(
-                warungId: widget.warungId,
-                warung: result.warung,
-                produks: result.produks,
-                kategoriAktif: _kategoriAktif,
-                onKategori: (k) => setState(() => _kategoriAktif = k),
-                merekAktif: _merekAktif,
-                onMerek: (m) => setState(() => _merekAktif = m),
-              ),
-            ),
-          ),
-        ],
+      body: async.when(
+        loading: () => const _WarungSkeleton(),
+        error: (e, _) => _WarungError(
+          message: e is ApiException ? e.message : userFriendlyError(e),
+          onRetry: () => ref.invalidate(jastipWarungDetailProvider(key)),
+        ),
+        data: (result) => _WarungBody(
+          warungId: widget.warungId,
+          warung: result.warung,
+          produks: result.produks,
+          kategoriAktif: _kategoriAktif,
+          onKategori: (k) => setState(() => _kategoriAktif = k),
+          merekAktif: _merekAktif,
+          onMerek: (m) => setState(() => _merekAktif = m),
+          searchCtrl: _searchCtrl,
+          onSearchSubmit: (q) => setState(() => _query = q),
+          onSearchClear: () => setState(() => _query = ''),
+          hanyaPromo: _hanyaPromo,
+          hanyaTersedia: _hanyaTersedia,
+          onTogglePromo: () => setState(() => _hanyaPromo = !_hanyaPromo),
+          onToggleTersedia: () =>
+              setState(() => _hanyaTersedia = !_hanyaTersedia),
+        ),
       ),
     );
   }
@@ -229,6 +217,13 @@ class _WarungBody extends ConsumerWidget {
   final ValueChanged<JastipKategoriItem?> onKategori;
   final JastipMerekItem? merekAktif;
   final ValueChanged<JastipMerekItem?> onMerek;
+  final TextEditingController searchCtrl;
+  final ValueChanged<String> onSearchSubmit;
+  final VoidCallback onSearchClear;
+  final bool hanyaPromo;
+  final bool hanyaTersedia;
+  final VoidCallback onTogglePromo;
+  final VoidCallback onToggleTersedia;
   const _WarungBody({
     required this.warungId,
     required this.warung,
@@ -237,6 +232,13 @@ class _WarungBody extends ConsumerWidget {
     required this.onKategori,
     required this.merekAktif,
     required this.onMerek,
+    required this.searchCtrl,
+    required this.onSearchSubmit,
+    required this.onSearchClear,
+    required this.hanyaPromo,
+    required this.hanyaTersedia,
+    required this.onTogglePromo,
+    required this.onToggleTersedia,
   });
 
   // Kelompokkan produk per kategori. 'lainnya' sebagai fallback.
@@ -267,6 +269,22 @@ class _WarungBody extends ConsumerWidget {
       padding: EdgeInsets.zero,
       children: [
         _WarungHeroHeader(warung: warung),
+        // Pencarian + filter DI BAWAH header warung (nama/alamat/foto) —
+        // sebelumnya dipasang di luar area scroll, jadi tampil duluan
+        // sebelum pelanggan tahu ini warung apa. Laporan user 18 Agustus 2026.
+        JastipWarungSearchBar(
+          warungId: warungId,
+          controller: searchCtrl,
+          onChanged: (_) {},
+          onSubmit: onSearchSubmit,
+          onClear: onSearchClear,
+        ),
+        _FilterToggleRow(
+          hanyaPromo: hanyaPromo,
+          hanyaTersedia: hanyaTersedia,
+          onTogglePromo: onTogglePromo,
+          onToggleTersedia: onToggleTersedia,
+        ),
         JastipCategoryRow(
           warungId: warungId,
           active: kategoriAktif,

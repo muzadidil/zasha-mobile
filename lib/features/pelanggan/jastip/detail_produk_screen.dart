@@ -630,7 +630,18 @@ class _HeroGalleryState extends State<_HeroGallery> {
   Widget build(BuildContext context) {
     final urls = widget.urls;
     if (urls.isEmpty) return _fallback();
-    if (urls.length == 1) return _image(context, urls.first);
+    if (urls.length == 1) {
+      // WAJIB dibungkus tinggi eksplisit — widget ini duduk langsung di
+      // dalam ListView (tinggi unbounded), sedangkan _image() isinya
+      // Stack(fit: StackFit.expand) yang butuh constraint tinggi pasti.
+      // Tanpa SizedBox ini, layout gagal total untuk produk 1-foto
+      // (mayoritas produk) dan seluruh konten di bawah hero ikut kosong.
+      return SizedBox(
+        width: double.infinity,
+        height: 260,
+        child: _image(context, urls.first),
+      );
+    }
 
     return SizedBox(
       width: double.infinity,
