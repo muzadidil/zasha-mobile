@@ -22,6 +22,7 @@ import '../features/pelanggan/dashboard/kategori_jasa_screen.dart';
 import '../features/pelanggan/jadi_zasha/jadi_zasha_screen.dart';
 import '../features/pelanggan/jastip/detail_produk_screen.dart';
 import '../features/pelanggan/jastip/detail_toko_screen.dart';
+import '../features/pelanggan/jastip/detail_warung_screen.dart';
 import '../features/pelanggan/jastip/jastip_cart_screen.dart';
 import '../features/pelanggan/jastip/jastip_order_screen.dart';
 import '../features/pelanggan/notifikasi/notifikasi_screen.dart';
@@ -169,6 +170,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
           return DetailTokoScreen(tokoId: id);
+        },
+      ),
+      // Warung (lokasi fisik) — case-6, GANTI /jastip/toko/:id di beranda
+      // baru (JastipWarungRow). /jastip/toko/:id TETAP ADA (dipakai
+      // beranda_jastip_screen.dart legacy yang sengaja tidak di-routing
+      // lagi) — bukan breaking change, route baru berdampingan.
+      GoRoute(
+        path: '/jastip/warung/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return DetailWarungScreen(warungId: id);
         },
       ),
       GoRoute(

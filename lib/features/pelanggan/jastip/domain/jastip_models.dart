@@ -23,6 +23,54 @@ class JastipTokoRingkas {
   }
 }
 
+/// Model ringan untuk daftar WARUNG (lokasi fisik) di beranda — GANTI
+/// [JastipTokoRingkas] di level presentasi pelanggan (case-6, lihat
+/// solution_and_problem/case-6-warung-vs-toko-tampilan-pelanggan.md di
+/// repo backend zasha-app): pelanggan browsing warung/lokasi fisik, BUKAN
+/// toko/identitas reseller mitra — 1 warung fisik bisa "digabung-jualan"
+/// banyak mitra sekaligus, produknya digabung tampil 1 halaman.
+/// Sumber: GET /v1/jastip/warung.
+class JastipWarungRingkas {
+  final int id;
+  final String nama;
+  final String? alamat;
+  final double? lat;
+  final double? lng;
+  // Fallback ke foto toko owner (warung belum punya kolom foto sendiri di
+  // DB, lihat case-6 keputusan Bagian A poin 1) — nullable, UI fallback ke
+  // inisial/ikon generik kalau kosong.
+  final String? foto;
+  final String? jamBuka;
+  final String? jamTutup;
+  final bool sedangBuka;
+
+  const JastipWarungRingkas({
+    required this.id,
+    required this.nama,
+    this.alamat,
+    this.lat,
+    this.lng,
+    this.foto,
+    this.jamBuka,
+    this.jamTutup,
+    this.sedangBuka = true,
+  });
+
+  factory JastipWarungRingkas.fromJson(Map<String, dynamic> json) {
+    return JastipWarungRingkas(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      nama: (json['nama'] ?? '') as String,
+      alamat: JastipToko._nonEmptyString(json['alamat']),
+      lat: (json['lat'] as num?)?.toDouble(),
+      lng: (json['lng'] as num?)?.toDouble(),
+      foto: JastipToko._nonEmptyString(json['foto']),
+      jamBuka: JastipToko._nonEmptyString(json['jam_buka']),
+      jamTutup: JastipToko._nonEmptyString(json['jam_tutup']),
+      sedangBuka: json['sedang_buka'] != false,
+    );
+  }
+}
+
 /// Domain model jastip — produk yang dijual toko, dengan toko inline.
 ///
 /// Sumber: GET /v1/jastip/produk, /produk/promo, /produk/{id}.

@@ -18,7 +18,7 @@ import '../jastip/widgets/jastip_empty_states.dart';
 import '../jastip/widgets/jastip_produk_grid.dart';
 import '../jastip/widgets/jastip_search_bar.dart';
 import '../jastip/widgets/jastip_skeletons.dart';
-import '../jastip/widgets/jastip_toko_row.dart';
+import '../jastip/widgets/jastip_warung_row.dart';
 import 'widgets/home_chrome.dart';
 import 'widgets/jastip_banner_carousel.dart';
 
@@ -156,11 +156,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
 
-                  // 4b. Baris toko — pelanggan bisa pilih toko mana yang mau
-                  //     dikunjungi. Dipindah ke sini (setelah Promo, sebelum
-                  //     header grid) per keputusan user sub-tugas 5.4 — dulu
-                  //     langsung di bawah Kategori. Kosong/gagal → tersembunyi.
-                  const SliverToBoxAdapter(child: JastipTokoRow()),
+                  // 4b. Baris WARUNG (lokasi fisik, case-6 — GANTI JastipTokoRow
+                  //     yang render identitas reseller mitra). Dipindah ke sini
+                  //     (setelah Promo, sebelum header grid) per keputusan user
+                  //     sub-tugas 5.4 — dulu langsung di bawah Kategori.
+                  //     Kosong/gagal → tersembunyi.
+                  const SliverToBoxAdapter(child: JastipWarungRow()),
 
                   // 5. Header grid + toggle kepadatan (2 ↔ 4 kolom).
                   SliverToBoxAdapter(

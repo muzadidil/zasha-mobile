@@ -151,6 +151,13 @@ class ApiEndpoints {
   static const String jastipMereks = '/v1/jastip/mereks';
   static String jastipProdukDetail(int id) => '/v1/jastip/produk/$id';
   static String jastipTokoDetail(int id) => '/v1/jastip/toko/$id';
+  // Warung (lokasi fisik) — case-6, GANTI toko di level presentasi
+  // pelanggan. Response list: { items: [{id, nama, alamat, lat, lng,
+  // foto, jam_buka, jam_tutup, sedang_buka}] }. Detail: { warung: {...
+  // shape sama}, produks: [...] } (produk GABUNGAN semua toko yang
+  // gabung jualan di warung ini).
+  static const String jastipWarungList = '/v1/jastip/warung';
+  static String jastipWarungDetail(int id) => '/v1/jastip/warung/$id';
 
   // Jastip — create order. Body:
   //   { toko_id, items: [{produk_id, qty}], alamat, lat, lng, catatan? }

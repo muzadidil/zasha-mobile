@@ -95,6 +95,51 @@ class JastipRepository {
     }
   }
 
+  /// Daftar warung (lokasi fisik) aktif — case-6, GANTI tokoList() di level
+  /// presentasi pelanggan. Dipakai baris warung di beranda.
+  Future<List<JastipWarungRingkas>> warungList() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipWarungList);
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipWarungRingkas.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat daftar warung.');
+    }
+  }
+
+  /// Detail warung + daftar produk GABUNGAN semua toko yang gabung jualan
+  /// di warung ini (case-6). Backend kirim shape:
+  ///   `{ warung: {id, nama, alamat, lat, lng, foto, jam_buka, jam_tutup,
+  ///      sedang_buka}, produks: [{...JastipProduk}, ...] }`
+  Future<({JastipWarungRingkas warung, List<JastipProduk> produks})>
+      warungDetailFull(int id) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipWarungDetail(id));
+      final raw = res.data;
+      if (raw is! Map<String, dynamic>) {
+        throw ApiException('Respons detail warung tidak valid.');
+      }
+      final warungJson = raw['warung'];
+      if (warungJson is! Map<String, dynamic>) {
+        throw ApiException('Data warung tidak ditemukan dalam respons.');
+      }
+      final warung = JastipWarungRingkas.fromJson(warungJson);
+      final produksRaw = raw['produks'];
+      final produks = produksRaw is List
+          ? produksRaw
+              .whereType<Map<String, dynamic>>()
+              .map(JastipProduk.fromJson)
+              .toList(growable: false)
+          : const <JastipProduk>[];
+      return (warung: warung, produks: produks);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat detail warung.');
+    }
+  }
+
   /// List produk promo (flat, gak paginated). Server kirim subset highlight.
   Future<List<JastipProduk>> produkPromo() async {
     try {

@@ -293,10 +293,29 @@ final jastipTokoDetailProvider = FutureProvider.autoDispose
 
 /// Daftar toko jastip aktif — ringan (id, nama_toko, foto). Dipakai baris
 /// ikon toko di beranda jastip. Gagal load → stream error, UI silent-hide.
+/// LEGACY (case-6) — dipertahankan (endpoint /toko non-breaking), tapi UI
+/// baru pakai [jastipWarungListProvider].
 final jastipTokoListProvider =
     FutureProvider.autoDispose<List<JastipTokoRingkas>>((ref) {
   return ref.read(jastipRepositoryProvider).tokoList();
 });
+
+/// Daftar warung (lokasi fisik) aktif — case-6, GANTI baris toko di beranda.
+/// Pelanggan browsing warung (lokasi fisik), bukan toko (identitas
+/// reseller mitra). Gagal load → stream error, UI silent-hide.
+final jastipWarungListProvider =
+    FutureProvider.autoDispose<List<JastipWarungRingkas>>((ref) {
+  return ref.read(jastipRepositoryProvider).warungList();
+});
+
+/// Detail warung + produks per warung id (case-6). Produk sudah GABUNGAN
+/// semua toko yang gabung jualan di warung ini (backend, bukan client).
+final jastipWarungDetailProvider = FutureProvider.autoDispose.family<
+    ({JastipWarungRingkas warung, List<JastipProduk> produks}), int>(
+  (ref, id) {
+    return ref.read(jastipRepositoryProvider).warungDetailFull(id);
+  },
+);
 
 /// Daftar kategori produk jastip aktif — dipakai chip filter "Explore
 /// Categories" di beranda. Fetch dinamis dari backend (bukan hardcode)
