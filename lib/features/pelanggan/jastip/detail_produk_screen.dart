@@ -263,6 +263,48 @@ class _DetailBodyState extends State<_DetailBody> {
                         ),
                       const SizedBox(height: 4),
                     ],
+                    if (produk.spesifikasi.isNotEmpty) ...[
+                      const Text(
+                        'Spesifikasi',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.slate600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      for (final entry in produk.spesifikasi.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 130,
+                                child: Text(
+                                  entry.key,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.slate600,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  entry.value,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.slate800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                    ],
                     if (produk.deskripsi != null) ...[
                       const Text(
                         'Deskripsi',

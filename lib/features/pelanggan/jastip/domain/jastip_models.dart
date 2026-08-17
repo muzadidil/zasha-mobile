@@ -320,6 +320,10 @@ class JastipProduk {
   // Label selempang ongkir (mis. "GRATIS ONGKIR" / "ONGKIR -20%"). Null =
   // ongkir normal, UI tidak render selempang. Lihat docs/fitur/ongkir-per-produk.md
   final String? ongkirBadgeLabel;
+  // Spesifikasi produk (mis. RAM/Storage/Warna/Kondisi/Garansi untuk Hape),
+  // key-value dari Produk Master. Kosong = produk tanpa spek (kategori
+  // belum punya field spek, atau produk bukan dari Master). Case-11.
+  final Map<String, String> spesifikasi;
 
   const JastipProduk({
     required this.id,
@@ -338,6 +342,7 @@ class JastipProduk {
     this.warungId,
     this.varianGroups = const [],
     this.ongkirBadgeLabel,
+    this.spesifikasi = const {},
   });
 
   /// Galeri untuk UI (mis. slide di halaman detail): pakai `fotos` kalau
@@ -377,6 +382,11 @@ class JastipProduk {
               .toList(growable: false)
           : const [],
       ongkirBadgeLabel: JastipToko._nonEmptyString(json['ongkir_badge_label']),
+      spesifikasi: (json['spesifikasi'] is Map)
+          ? (json['spesifikasi'] as Map).map(
+              (key, value) => MapEntry(key.toString(), value.toString()),
+            )
+          : const {},
     );
   }
 
