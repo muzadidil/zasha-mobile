@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -282,7 +284,8 @@ class _DetailBodyState extends State<_DetailBody> {
                       ),
                       const SizedBox(height: 16),
                     ],
-                    if (produk.toko != null) _TokoCard(toko: produk.toko!),
+                    if (produk.toko != null)
+                      _TokoCard(toko: produk.toko!, warungId: produk.warungId),
                   ],
                 ),
               ),
@@ -543,14 +546,41 @@ class _HeroGalleryState extends State<_HeroGallery> {
     final cacheW =
         (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
             .round();
-    return CachedNetworkImage(
-      imageUrl: url,
-      width: double.infinity,
-      height: 260,
-      fit: BoxFit.cover,
-      memCacheWidth: cacheW > 0 ? cacheW : null,
-      placeholder: (_, _) => _fallback(),
-      errorWidget: (_, _, _) => _fallback(),
+
+    // Foto asli proporsi 4:3/1:1 dipaksa ke rasio pita hero (260px tinggi)
+    // akan terpotong kalau pakai BoxFit.cover. Solusinya: layer 1 = foto
+    // yang sama di-cover + blur untuk mengisi area kosong (gaya
+    // Spotify/Shopee), layer 2 = foto asli utuh (contain) di atasnya.
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            child: CachedNetworkImage(
+              imageUrl: url,
+              width: double.infinity,
+              height: 260,
+              fit: BoxFit.cover,
+              memCacheWidth: cacheW > 0 ? cacheW : null,
+              placeholder: (_, _) => _fallback(),
+              errorWidget: (_, _, _) => _fallback(),
+            ),
+          ),
+          Container(color: Colors.black.withValues(alpha: 0.18)),
+          Center(
+            child: CachedNetworkImage(
+              imageUrl: url,
+              width: double.infinity,
+              height: 260,
+              fit: BoxFit.contain,
+              memCacheWidth: cacheW > 0 ? cacheW : null,
+              placeholder: (_, _) => const SizedBox.shrink(),
+              errorWidget: (_, _, _) => _fallback(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -630,7 +660,12 @@ class _KategoriBadge extends StatelessWidget {
 
 class _TokoCard extends StatelessWidget {
   final JastipToko toko;
-  const _TokoCard({required this.toko});
+  // Id warung (lokasi fisik) produk ini, kalau ada — case-6 bug lanjutan:
+  // tap kartu produk harus ke DetailWarungScreen (bukan detail toko/mitra),
+  // konsisten dengan baris warung di beranda. Null = produk belum
+  // warung-aware, fallback ke rute toko lama.
+  final int? warungId;
+  const _TokoCard({required this.toko, this.warungId});
 
   @override
   Widget build(BuildContext context) {
@@ -638,8 +673,12 @@ class _TokoCard extends StatelessWidget {
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        // Push ke layar detail toko (foto + alamat + tarif + grid produk).
-        onTap: () => context.push('/jastip/toko/${toko.id}'),
+        // Push ke layar detail warung (lokasi fisik) kalau produk sudah
+        // di-assign ke warung; fallback ke detail toko (mitra) lama kalau
+        // belum warung-aware.
+        onTap: () => context.push(
+          warungId != null ? '/jastip/warung/$warungId' : '/jastip/toko/${toko.id}',
+        ),
         borderRadius: BorderRadius.circular(14),
         child: Container(
           padding: const EdgeInsets.all(12),

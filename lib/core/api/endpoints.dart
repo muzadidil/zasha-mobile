@@ -141,6 +141,10 @@ class ApiEndpoints {
   //  - GET /toko/{id}                                                    → detail toko (Bagian 2 nanti)
   static const String jastipProduk = '/v1/jastip/produk';
   static const String jastipProdukPromo = '/v1/jastip/produk/promo';
+  // Autocomplete search beranda (sub-tugas 5.7) — ?q= min 2 karakter.
+  // Response: { items: [{label, type: produk|warung|merek}] }.
+  static const String jastipProdukSearchSuggest =
+      '/v1/jastip/produk/search-suggest';
   static const String jastipTokoList = '/v1/jastip/toko';
   // Kategori produk jastip (master baru, dikelola admin Filament) —
   // dynamic, no cache. Response: { items: [{id, slug, nama, icon}] }.
@@ -158,6 +162,16 @@ class ApiEndpoints {
   // gabung jualan di warung ini).
   static const String jastipWarungList = '/v1/jastip/warung';
   static String jastipWarungDetail(int id) => '/v1/jastip/warung/$id';
+  static String jastipWarungKategoris(int id) =>
+      '/v1/jastip/warung/$id/kategoris';
+  // Merek TERFILTER milik 1 warung (case-6 diskusi lanjutan) — beda dari
+  // jastipMereks (global). Response shape sama.
+  static String jastipWarungMereks(int id) => '/v1/jastip/warung/$id/mereks';
+  // Autocomplete search DALAM 1 warung (case-6 diskusi lanjutan) — beda
+  // dari jastipProdukSearchSuggest (global beranda). ?q= min 2 karakter.
+  // Response: { items: [{label, type: 'produk'}] }.
+  static String jastipWarungSearchSuggest(int id) =>
+      '/v1/jastip/warung/$id/search-suggest';
 
   // Jastip — create order. Body:
   //   { toko_id, items: [{produk_id, qty}], alamat, lat, lng, catatan? }

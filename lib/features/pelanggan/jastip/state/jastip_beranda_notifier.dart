@@ -28,11 +28,17 @@ class JastipBerandaState {
   final bool loadingMore;
   final String? error;
 
-  /// Query pencarian client-side. Trim'd + case-insensitive di `filteredProduk`.
-  /// Kosong = no filter (semua produk tampil). Diketik user via TextField di
-  /// beranda. TIDAK trigger refetch — purely UI-side filter atas `produk`
-  /// yang sudah ke-load (pagination tetap jalan pakai filter kategori+sort).
+  /// Query pencarian beranda (sub-tugas 5.7) — SERVER-SIDE search lintas
+  /// nama produk + warung, dikirim sebagai `q=` ke `produkList`. Berubah
+  /// dari client-side filter lama (yang cuma narrow page yang sudah
+  /// ke-load) karena tujuan fitur ini "bandingkan lintas warung", jadi
+  /// hasil harus mencakup SEMUA produk yang cocok, bukan cuma 1 halaman.
   final String searchQuery;
+
+  /// Filter rentang harga (sub-tugas 5.7) — berdampingan dengan [sort]
+  /// (bukan menggantikan). `null` = tidak difilter di sisi itu.
+  final int? hargaMin;
+  final int? hargaMax;
 
   const JastipBerandaState({
     this.promo = const [],
@@ -46,22 +52,16 @@ class JastipBerandaState {
     this.loadingMore = false,
     this.error,
     this.searchQuery = '',
+    this.hargaMin,
+    this.hargaMax,
   });
 
   bool get hasMore => currentPage < lastPage;
 
-  /// Produk yang ditampilkan = `produk` server-filtered (kategori+sort) DAN
-  /// match `searchQuery`. Empty searchQuery → return semua produk apa adanya.
-  ///
-  /// Note: pagination tetap pakai `produk.length` (request page berikut),
-  /// bukan filteredProduk — search cuma narrow tampilan, gak ngubah cursor.
-  List<JastipProduk> get filteredProduk {
-    final q = searchQuery.trim().toLowerCase();
-    if (q.isEmpty) return produk;
-    return produk
-        .where((p) => p.nama.toLowerCase().contains(q))
-        .toList(growable: false);
-  }
+  /// `produk` sudah difilter server-side (kategori+sort+search+rentang
+  /// harga) — tinggal ditampilkan apa adanya. Nama dipertahankan untuk
+  /// minim perubahan di widget pemanggil.
+  List<JastipProduk> get filteredProduk => produk;
 
   JastipBerandaState copyWith({
     List<JastipProduk>? promo,
@@ -81,6 +81,10 @@ class JastipBerandaState {
     String? error,
     bool clearError = false,
     String? searchQuery,
+    int? hargaMin,
+    bool clearHargaMin = false,
+    int? hargaMax,
+    bool clearHargaMax = false,
   }) {
     return JastipBerandaState(
       promo: promo ?? this.promo,
@@ -95,6 +99,8 @@ class JastipBerandaState {
       loadingMore: loadingMore ?? this.loadingMore,
       error: clearError ? null : (error ?? this.error),
       searchQuery: searchQuery ?? this.searchQuery,
+      hargaMin: clearHargaMin ? null : (hargaMin ?? this.hargaMin),
+      hargaMax: clearHargaMax ? null : (hargaMax ?? this.hargaMax),
     );
   }
 }
@@ -110,6 +116,13 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
   }
 
   final Ref _ref;
+  Timer? _searchDebounce;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
 
   Future<void> _bootstrap() async {
     state = state.copyWith(loadingInitial: true, clearError: true);
@@ -130,7 +143,13 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
       return null;
     });
     final produkFuture = repo
-        .produkList(kategori: state.kategori, sort: state.sort)
+        .produkList(
+          kategori: state.kategori,
+          sort: state.sort,
+          query: state.searchQuery,
+          hargaMin: state.hargaMin,
+          hargaMax: state.hargaMax,
+        )
         .then<JastipProdukPage?>((v) => v)
         .catchError((e) {
       recordError(e);
@@ -221,6 +240,9 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
             kategori: state.kategori,
             sort: state.sort,
             page: state.currentPage + 1,
+            query: state.searchQuery,
+            hargaMin: state.hargaMin,
+            hargaMax: state.hargaMax,
           );
       state = state.copyWith(
         produk: [...state.produk, ...page.items],
@@ -240,6 +262,9 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
       final page = await _ref.read(jastipRepositoryProvider).produkList(
             kategori: state.kategori,
             sort: state.sort,
+            query: state.searchQuery,
+            hargaMin: state.hargaMin,
+            hargaMax: state.hargaMax,
           );
       state = state.copyWith(
         produk: page.items,
@@ -263,13 +288,90 @@ class JastipBerandaNotifier extends StateNotifier<JastipBerandaState> {
     }
   }
 
-  /// Update query pencarian client-side. Murni state update — no refetch,
-  /// no debounce (filter cuma jalan di-list yang udah ke-load, super murah).
+  /// Update query pencarian beranda (sub-tugas 5.7) — debounce 400ms lalu
+  /// refetch server (page 1) dgn filter kategori+sort+harga saat ini tetap
+  /// dipertahankan. Debounce supaya tiap keystroke tidak langsung hit API.
   void updateSearch(String q) {
     if (state.searchQuery == q) return;
     state = state.copyWith(searchQuery: q);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+      _resetAndRefetch();
+    });
+  }
+
+  /// Set rentang harga MIN/MAX (sub-tugas 5.7) — `null` di salah satu sisi
+  /// berarti sisi itu tidak difilter. Reset list, refetch page 1.
+  Future<void> setHargaRange({int? min, int? max}) async {
+    _searchDebounce?.cancel();
+    state = state.copyWith(
+      hargaMin: min,
+      clearHargaMin: min == null,
+      hargaMax: max,
+      clearHargaMax: max == null,
+    );
+    await _resetAndRefetch();
+  }
+
+  Future<void> _resetAndRefetch() async {
+    state = state.copyWith(
+      produk: const [],
+      currentPage: 1,
+      lastPage: 1,
+      loadingInitial: true,
+      clearError: true,
+    );
+    await _refetchProdukOnly();
   }
 }
+
+/// Notifier saran autocomplete search beranda (sub-tugas 5.7) — terpisah
+/// dari [JastipBerandaNotifier] karena scope-nya beda: ini murni UI-side
+/// dropdown saran saat mengetik, TIDAK menyentuh pagination/filter produk.
+/// Debounce 300ms (lebih pendek dari search utama karena cuma nge-query
+/// nama, bukan produk penuh).
+class JastipSearchSuggestNotifier
+    extends StateNotifier<List<JastipSearchSuggestion>> {
+  JastipSearchSuggestNotifier(this._ref) : super(const []);
+
+  final Ref _ref;
+  Timer? _debounce;
+
+  void query(String q) {
+    _debounce?.cancel();
+    if (q.trim().length < 2) {
+      state = const [];
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final items =
+            await _ref.read(jastipRepositoryProvider).searchSuggest(q);
+        state = items;
+      } catch (_) {
+        // Gagal load saran = silent — autocomplete bukan fitur kritikal,
+        // user tetap bisa search manual (enter) tanpa saran.
+        state = const [];
+      }
+    });
+  }
+
+  void clear() {
+    _debounce?.cancel();
+    state = const [];
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+}
+
+final jastipSearchSuggestProvider = StateNotifierProvider.autoDispose<
+    JastipSearchSuggestNotifier, List<JastipSearchSuggestion>>((ref) {
+  return JastipSearchSuggestNotifier(ref);
+});
 
 /// AutoDispose — pas user keluar layar jastip, state di-buang.
 final jastipBerandaProvider =
@@ -310,12 +412,97 @@ final jastipWarungListProvider =
 
 /// Detail warung + produks per warung id (case-6). Produk sudah GABUNGAN
 /// semua toko yang gabung jualan di warung ini (backend, bukan client).
+///
+/// Family key `kategoriId`/`merekId`/`query`/`hanyaPromo`/`hanyaTersedia`
+/// — semua null/false/kosong = semua produk warung (default), diisi →
+/// server-side re-fetch produk TERFILTER (fitur lanjutan + diskusi
+/// lanjutan case-6, 17 Agustus 2026). TIDAK ADA rentang harga (khusus
+/// beranda, lihat [JastipBerandaState.hargaMin]/[hargaMax]).
 final jastipWarungDetailProvider = FutureProvider.autoDispose.family<
-    ({JastipWarungRingkas warung, List<JastipProduk> produks}), int>(
-  (ref, id) {
-    return ref.read(jastipRepositoryProvider).warungDetailFull(id);
+    ({JastipWarungRingkas warung, List<JastipProduk> produks}),
+    ({
+      int id,
+      int? kategoriId,
+      int? merekId,
+      String query,
+      bool hanyaPromo,
+      bool hanyaTersedia,
+    })>(
+  (ref, key) {
+    return ref.read(jastipRepositoryProvider).warungDetailFull(
+          key.id,
+          kategoriId: key.kategoriId,
+          merekId: key.merekId,
+          query: key.query,
+          hanyaPromo: key.hanyaPromo,
+          hanyaTersedia: key.hanyaTersedia,
+        );
   },
 );
+
+/// Kategori TERFILTER milik 1 warung — hanya kategori yang benar-benar
+/// dimiliki produk warung itu (fitur lanjutan case-6, 17 Agustus 2026).
+/// Beda dari [jastipKategoriListProvider] (global, dipakai beranda).
+final jastipWarungKategoriListProvider = FutureProvider.autoDispose
+    .family<List<JastipKategoriItem>, int>((ref, warungId) {
+  return ref.read(jastipRepositoryProvider).kategoriListWarung(warungId);
+});
+
+/// Merek TERFILTER milik 1 warung (diskusi lanjutan case-6, 17 Agustus
+/// 2026) — logic sama [jastipWarungKategoriListProvider]. Beda dari
+/// [jastipMerekListProvider] (global, dipakai beranda).
+final jastipWarungMerekListProvider = FutureProvider.autoDispose
+    .family<List<JastipMerekItem>, int>((ref, warungId) {
+  return ref.read(jastipRepositoryProvider).merekListWarung(warungId);
+});
+
+/// Notifier saran autocomplete search DALAM 1 warung (diskusi lanjutan
+/// case-6, 17 Agustus 2026) — mirror [JastipSearchSuggestNotifier]
+/// beranda, scope produk dipersempit ke warung ini saja. Family by
+/// `warungId` supaya tiap DetailWarungScreen dapat notifier sendiri.
+class JastipWarungSearchSuggestNotifier
+    extends StateNotifier<List<JastipSearchSuggestion>> {
+  JastipWarungSearchSuggestNotifier(this._ref, this._warungId) : super(const []);
+
+  final Ref _ref;
+  final int _warungId;
+  Timer? _debounce;
+
+  void query(String q) {
+    _debounce?.cancel();
+    if (q.trim().length < 2) {
+      state = const [];
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final items = await _ref
+            .read(jastipRepositoryProvider)
+            .searchSuggestWarung(_warungId, q);
+        state = items;
+      } catch (_) {
+        state = const [];
+      }
+    });
+  }
+
+  void clear() {
+    _debounce?.cancel();
+    state = const [];
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+}
+
+final jastipWarungSearchSuggestProvider = StateNotifierProvider.autoDispose
+    .family<JastipWarungSearchSuggestNotifier, List<JastipSearchSuggestion>,
+        int>((ref, warungId) {
+  return JastipWarungSearchSuggestNotifier(ref, warungId);
+});
 
 /// Daftar kategori produk jastip aktif — dipakai chip filter "Explore
 /// Categories" di beranda. Fetch dinamis dari backend (bukan hardcode)

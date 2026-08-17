@@ -16,9 +16,9 @@ import '../jastip/widgets/jastip_brand_row.dart';
 import '../jastip/widgets/jastip_category_row.dart';
 import '../jastip/widgets/jastip_empty_states.dart';
 import '../jastip/widgets/jastip_produk_grid.dart';
-import '../jastip/widgets/jastip_search_bar.dart';
 import '../jastip/widgets/jastip_skeletons.dart';
 import '../jastip/widgets/jastip_warung_row.dart';
+import 'widgets/beranda_search_bar.dart';
 import 'widgets/home_chrome.dart';
 import 'widgets/jastip_banner_carousel.dart';
 
@@ -113,6 +113,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: _CatalogTopBar(
                       searchCtrl: _searchCtrl,
                       sort: state.sort,
+                      hargaMin: state.hargaMin,
+                      hargaMax: state.hargaMax,
                       onToggleSort: () =>
                           ref.read(jastipBerandaProvider.notifier).toggleSort(),
                       onSearchChanged: (q) =>
@@ -121,6 +123,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         _searchCtrl.clear();
                         ref.read(jastipBerandaProvider.notifier).updateSearch('');
                       },
+                      onHargaRangeChanged: ({min, max}) => ref
+                          .read(jastipBerandaProvider.notifier)
+                          .setHargaRange(min: min, max: max),
                     ),
                   ),
 
@@ -257,16 +262,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 class _CatalogTopBar extends ConsumerWidget {
   final TextEditingController searchCtrl;
   final JastipSortHarga sort;
+  final int? hargaMin;
+  final int? hargaMax;
   final VoidCallback onToggleSort;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onSearchClear;
+  final void Function({int? min, int? max}) onHargaRangeChanged;
 
   const _CatalogTopBar({
     required this.searchCtrl,
     required this.sort,
+    required this.hargaMin,
+    required this.hargaMax,
     required this.onToggleSort,
     required this.onSearchChanged,
     required this.onSearchClear,
+    required this.onHargaRangeChanged,
   });
 
   @override
@@ -318,12 +329,15 @@ class _CatalogTopBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          JastipSearchBar(
+          BerandaSearchBar(
             controller: searchCtrl,
             sort: sort,
             onToggleSort: onToggleSort,
             onChanged: onSearchChanged,
             onClear: onSearchClear,
+            hargaMin: hargaMin,
+            hargaMax: hargaMax,
+            onHargaRangeChanged: onHargaRangeChanged,
           ),
         ],
       ),

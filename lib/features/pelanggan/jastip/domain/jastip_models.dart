@@ -310,6 +310,10 @@ class JastipProduk {
   final double? hargaPromo;
   final double? biayaAdmin;
   final JastipToko? toko;
+  // Id warung (lokasi fisik) produk ini di-assign — case-6 bug lanjutan.
+  // Null kalau produk belum warung-aware (mitra simple 1-warung); UI
+  // fallback navigasi ke '/jastip/toko/{toko.id}' kalau null.
+  final int? warungId;
   // Grup varian/topping (mis. Topping, Ukuran) — kosong = produk tanpa
   // varian, UI hide section-nya (backward compatible).
   final List<JastipVarianGroup> varianGroups;
@@ -331,6 +335,7 @@ class JastipProduk {
     this.hargaPromo,
     this.biayaAdmin,
     this.toko,
+    this.warungId,
     this.varianGroups = const [],
     this.ongkirBadgeLabel,
   });
@@ -362,6 +367,9 @@ class JastipProduk {
       hargaPromo: (json['harga_promo'] as num?)?.toDouble(),
       biayaAdmin: (json['biaya_admin'] as num?)?.toDouble(),
       toko: tokoRaw is Map<String, dynamic> ? JastipToko.fromJson(tokoRaw) : null,
+      warungId: tokoRaw is Map<String, dynamic>
+          ? (tokoRaw['warung_id'] as num?)?.toInt()
+          : null,
       varianGroups: varianGroupsRaw is List
           ? varianGroupsRaw
               .whereType<Map<String, dynamic>>()
@@ -403,6 +411,23 @@ class JastipProdukPage {
   });
 
   bool get hasMore => currentPage < lastPage;
+}
+
+/// Satu saran autocomplete search beranda (sub-tugas 5.7) — sumbernya nama
+/// produk, nama warung, atau nama merek yang benar-benar ada di sistem.
+/// `type` dipakai UI buat kasih ikon/label beda per sumber.
+class JastipSearchSuggestion {
+  final String label;
+  final String type;
+
+  const JastipSearchSuggestion({required this.label, required this.type});
+
+  factory JastipSearchSuggestion.fromJson(Map<String, dynamic> json) {
+    return JastipSearchSuggestion(
+      label: json['label'] as String? ?? '',
+      type: json['type'] as String? ?? 'produk',
+    );
+  }
 }
 
 /// Kategori produk jastip — fetch dinamis dari `GET /v1/jastip/kategoris`

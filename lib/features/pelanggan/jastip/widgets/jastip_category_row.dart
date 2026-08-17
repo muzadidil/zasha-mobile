@@ -25,19 +25,28 @@ class JastipCategoryRow extends ConsumerWidget {
   final ValueChanged<JastipKategoriItem?> onKategori;
   /// Parent id kategori yang sedang di-drill (sub-tugas 5.2) — `null` =
   /// baris chip level ROOT. Dari `jastipBerandaProvider.state.drillParentId`.
+  /// Diabaikan kalau [warungId] diisi (kategori warung tidak ada drill-down).
   final int? parentId;
+  /// Diisi → sumber kategori GANTI ke [jastipWarungKategoriListProvider]
+  /// (kategori TERFILTER milik warung ini saja, fitur lanjutan case-6, 17
+  /// Agustus 2026), bukan [jastipKategoriListProvider] global. Dipakai
+  /// [DetailWarungScreen].
+  final int? warungId;
   const JastipCategoryRow({
     super.key,
     required this.active,
     required this.onKategori,
     this.parentId,
+    this.warungId,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hPad = MediaQuery.sizeOf(context).width * 0.04;
-    final kategoris =
-        ref.watch(jastipKategoriListProvider(parentId)).value ??
+    final kategoris = warungId != null
+        ? ref.watch(jastipWarungKategoriListProvider(warungId!)).value ??
+            const <JastipKategoriItem>[]
+        : ref.watch(jastipKategoriListProvider(parentId)).value ??
             const <JastipKategoriItem>[];
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, 18, 0, 4),

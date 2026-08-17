@@ -21,12 +21,21 @@ class JastipRepository {
     JastipKategoriItem? kategori,
     JastipSortHarga? sort,
     int page = 1,
+    /// Search bebas beranda (sub-tugas 5.7) — refetch server, BUKAN filter
+    /// client-side (itu cuma narrow page yang sudah di-load).
+    String? query,
+    /// Filter rentang harga (sub-tugas 5.7) — berdampingan dengan [sort].
+    int? hargaMin,
+    int? hargaMax,
   }) async {
     try {
       final qp = <String, dynamic>{
         if (kategori != null) 'produk_kategori_id': kategori.id,
         if (sort != null) 'sort': sort.queryValue,
         if (page > 1) 'page': page,
+        if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        if (hargaMin != null) 'harga_min': hargaMin,
+        if (hargaMax != null) 'harga_max': hargaMax,
       };
       final res = await _dio.get(
         ApiEndpoints.jastipProduk,
@@ -35,6 +44,27 @@ class JastipRepository {
       return _parseProdukPage(res.data);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat produk jastip.');
+    }
+  }
+
+  /// Saran autocomplete search beranda (sub-tugas 5.7) — nama produk +
+  /// warung + merek yang benar-benar ada di sistem. `q` < 2 karakter →
+  /// return kosong tanpa hit backend (hemat request tiap keystroke pertama).
+  Future<List<JastipSearchSuggestion>> searchSuggest(String q) async {
+    final trimmed = q.trim();
+    if (trimmed.length < 2) return const [];
+    try {
+      final res = await _dio.get(
+        ApiEndpoints.jastipProdukSearchSuggest,
+        queryParameters: {'q': trimmed},
+      );
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipSearchSuggestion.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat saran pencarian.');
     }
   }
 
@@ -60,6 +90,23 @@ class JastipRepository {
     }
   }
 
+  /// Kategori TERFILTER milik 1 warung — hanya kategori yang benar-benar
+  /// dimiliki produk warung itu (fitur lanjutan case-6, 17 Agustus 2026).
+  /// Beda dari [kategoriList] (global, dipakai beranda, TETAP ADA).
+  Future<List<JastipKategoriItem>> kategoriListWarung(int warungId) async {
+    try {
+      final res =
+          await _dio.get(ApiEndpoints.jastipWarungKategoris(warungId));
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipKategoriItem.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat kategori warung.');
+    }
+  }
+
   /// Daftar merek approved, opsional filter by kategori aktif (sub-tugas
   /// 5.4). `kategoriId` null → semua merek approved (caller yang putuskan
   /// apakah mau tampilkan atau sembunyikan baris Brand saat "Semua" aktif).
@@ -77,6 +124,47 @@ class JastipRepository {
           .toList(growable: false);
     } on DioException catch (e) {
       throw _toApiException(e, fallback: 'Gagal memuat daftar merek.');
+    }
+  }
+
+  /// Merek TERFILTER milik 1 warung — hanya merek yang benar-benar
+  /// dimiliki produk warung itu (diskusi lanjutan case-6, 17 Agustus 2026).
+  /// Beda dari [merekList] (global).
+  Future<List<JastipMerekItem>> merekListWarung(int warungId) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.jastipWarungMereks(warungId));
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipMerekItem.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat merek warung.');
+    }
+  }
+
+  /// Saran autocomplete search DALAM 1 warung (diskusi lanjutan case-6,
+  /// 17 Agustus 2026) — sama gaya [searchSuggest] beranda, scope produk
+  /// dipersempit ke warung ini saja. `q` < 2 karakter → kosong tanpa hit
+  /// backend.
+  Future<List<JastipSearchSuggestion>> searchSuggestWarung(
+    int warungId,
+    String q,
+  ) async {
+    final trimmed = q.trim();
+    if (trimmed.length < 2) return const [];
+    try {
+      final res = await _dio.get(
+        ApiEndpoints.jastipWarungSearchSuggest(warungId),
+        queryParameters: {'q': trimmed},
+      );
+      final items = _extractItems(res.data);
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(JastipSearchSuggestion.fromJson)
+          .toList(growable: false);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal memuat saran pencarian.');
     }
   }
 
@@ -114,10 +202,36 @@ class JastipRepository {
   /// di warung ini (case-6). Backend kirim shape:
   ///   `{ warung: {id, nama, alamat, lat, lng, foto, jam_buka, jam_tutup,
   ///      sedang_buka}, produks: [{...JastipProduk}, ...] }`
+  ///
+  /// `kategoriId` opsional (fitur lanjutan, 17 Agustus 2026) — filter
+  /// produk ke 1 kategori SERVER-SIDE (re-fetch, bukan filter data yang
+  /// sudah di-load), dipakai JastipCategoryRow versi halaman warung.
+  ///
+  /// `merekId`/`query`/`hanyaPromo`/`hanyaTersedia` opsional (diskusi
+  /// lanjutan case-6, 17 Agustus 2026) — SEMUA server-side re-fetch, sama
+  /// pola. TIDAK ADA rentang harga (sengaja dikeluarkan dari scope warung,
+  /// khusus beranda untuk bandingkan lintas warung).
   Future<({JastipWarungRingkas warung, List<JastipProduk> produks})>
-      warungDetailFull(int id) async {
+      warungDetailFull(
+    int id, {
+    int? kategoriId,
+    int? merekId,
+    String? query,
+    bool hanyaPromo = false,
+    bool hanyaTersedia = false,
+  }) async {
     try {
-      final res = await _dio.get(ApiEndpoints.jastipWarungDetail(id));
+      final qp = <String, dynamic>{
+        if (kategoriId != null) 'produk_kategori_id': kategoriId,
+        if (merekId != null) 'merek_id': merekId,
+        if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        if (hanyaPromo) 'hanya_promo': 1,
+        if (hanyaTersedia) 'hanya_tersedia': 1,
+      };
+      final res = await _dio.get(
+        ApiEndpoints.jastipWarungDetail(id),
+        queryParameters: qp.isEmpty ? null : qp,
+      );
       final raw = res.data;
       if (raw is! Map<String, dynamic>) {
         throw ApiException('Respons detail warung tidak valid.');

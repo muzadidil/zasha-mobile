@@ -9,7 +9,9 @@ import '../../../theme/colors.dart';
 import 'domain/jastip_models.dart';
 import 'state/jastip_beranda_notifier.dart';
 import 'widgets/cart_app_bar_action.dart';
+import 'widgets/jastip_category_row.dart';
 import 'widgets/jastip_produk_grid.dart';
+import 'widgets/jastip_warung_search_bar.dart';
 
 /// Layar detail WARUNG (lokasi fisik) — info warung (foto owner + nama +
 /// alamat) + grid produk GABUNGAN. Tap produk → /jastip/produk/:id.
@@ -25,13 +27,46 @@ import 'widgets/jastip_produk_grid.dart';
 /// Beda dari [DetailTokoScreen]: warung TIDAK punya `tarif_per_km`,
 /// `deskripsi`, `foto_cover` sendiri (bukan konsepnya) — header lebih
 /// ringkas (navy polos, foto = fallback foto toko owner dari backend).
-class DetailWarungScreen extends ConsumerWidget {
+class DetailWarungScreen extends ConsumerStatefulWidget {
   final int warungId;
   const DetailWarungScreen({super.key, required this.warungId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(jastipWarungDetailProvider(warungId));
+  ConsumerState<DetailWarungScreen> createState() =>
+      _DetailWarungScreenState();
+}
+
+class _DetailWarungScreenState extends ConsumerState<DetailWarungScreen> {
+  // Kategori aktif — null = semua produk warung (fitur lanjutan case-6,
+  // 17 Agustus 2026). Filter kategori server-side re-fetch, lihat
+  // jastipWarungDetailProvider.
+  JastipKategoriItem? _kategoriAktif;
+  // Merek aktif — null = semua merek (diskusi lanjutan case-6).
+  JastipMerekItem? _merekAktif;
+  // Search dalam warung (diskusi lanjutan case-6) — autocomplete, TIDAK
+  // ada rentang harga (khusus beranda).
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _hanyaPromo = false;
+  bool _hanyaTersedia = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = (
+      id: widget.warungId,
+      kategoriId: _kategoriAktif?.id,
+      merekId: _merekAktif?.id,
+      query: _query,
+      hanyaPromo: _hanyaPromo,
+      hanyaTersedia: _hanyaTersedia,
+    );
+    final async = ref.watch(jastipWarungDetailProvider(key));
     return Scaffold(
       backgroundColor: AppColors.bgWash,
       appBar: AppBar(
@@ -56,25 +91,153 @@ class DetailWarungScreen extends ConsumerWidget {
           SizedBox(width: 4),
         ],
       ),
-      body: async.when(
-        loading: () => const _WarungSkeleton(),
-        error: (e, _) => _WarungError(
-          message: e is ApiException ? e.message : userFriendlyError(e),
-          onRetry: () => ref.invalidate(jastipWarungDetailProvider(warungId)),
+      body: Column(
+        children: [
+          JastipWarungSearchBar(
+            warungId: widget.warungId,
+            controller: _searchCtrl,
+            onChanged: (_) {},
+            onSubmit: (q) => setState(() => _query = q),
+            onClear: () => setState(() => _query = ''),
+          ),
+          _FilterToggleRow(
+            hanyaPromo: _hanyaPromo,
+            hanyaTersedia: _hanyaTersedia,
+            onTogglePromo: () => setState(() => _hanyaPromo = !_hanyaPromo),
+            onToggleTersedia: () =>
+                setState(() => _hanyaTersedia = !_hanyaTersedia),
+          ),
+          Expanded(
+            child: async.when(
+              loading: () => const _WarungSkeleton(),
+              error: (e, _) => _WarungError(
+                message: e is ApiException ? e.message : userFriendlyError(e),
+                onRetry: () => ref.invalidate(jastipWarungDetailProvider(key)),
+              ),
+              data: (result) => _WarungBody(
+                warungId: widget.warungId,
+                warung: result.warung,
+                produks: result.produks,
+                kategoriAktif: _kategoriAktif,
+                onKategori: (k) => setState(() => _kategoriAktif = k),
+                merekAktif: _merekAktif,
+                onMerek: (m) => setState(() => _merekAktif = m),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Toggle "cuma promo"/"cuma tersedia" (diskusi lanjutan case-6, 17
+/// Agustus 2026) — chip sederhana, berdampingan (bukan radio, bisa dua2nya
+/// aktif sekaligus).
+class _FilterToggleRow extends StatelessWidget {
+  final bool hanyaPromo;
+  final bool hanyaTersedia;
+  final VoidCallback onTogglePromo;
+  final VoidCallback onToggleTersedia;
+  const _FilterToggleRow({
+    required this.hanyaPromo,
+    required this.hanyaTersedia,
+    required this.onTogglePromo,
+    required this.onToggleTersedia,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hPad = MediaQuery.sizeOf(context).width * 0.04;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 0),
+      child: Row(
+        children: [
+          _ToggleChip(
+            label: 'Promo',
+            icon: Icons.local_offer_rounded,
+            active: hanyaPromo,
+            onTap: onTogglePromo,
+          ),
+          const SizedBox(width: 8),
+          _ToggleChip(
+            label: 'Tersedia',
+            icon: Icons.check_circle_rounded,
+            active: hanyaTersedia,
+            onTap: onToggleTersedia,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToggleChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  const _ToggleChip({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(100),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.gold.withValues(alpha: 0.15) : Colors.white,
+          borderRadius: BorderRadius.circular(100),
+          border: Border.all(
+            color: active ? AppColors.gold : AppColors.slate200,
+          ),
         ),
-        data: (result) => _WarungBody(
-          warung: result.warung,
-          produks: result.produks,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 14,
+                color: active ? AppColors.goldDark : AppColors.slate400),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: active ? AppColors.goldDark : AppColors.slate600,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _WarungBody extends StatelessWidget {
+class _WarungBody extends ConsumerWidget {
+  final int warungId;
   final JastipWarungRingkas warung;
   final List<JastipProduk> produks;
-  const _WarungBody({required this.warung, required this.produks});
+  final JastipKategoriItem? kategoriAktif;
+  final ValueChanged<JastipKategoriItem?> onKategori;
+  final JastipMerekItem? merekAktif;
+  final ValueChanged<JastipMerekItem?> onMerek;
+  const _WarungBody({
+    required this.warungId,
+    required this.warung,
+    required this.produks,
+    required this.kategoriAktif,
+    required this.onKategori,
+    required this.merekAktif,
+    required this.onMerek,
+  });
 
   // Kelompokkan produk per kategori. 'lainnya' sebagai fallback.
   // Urutan: alfabetis dengan 'lainnya' selalu paling akhir.
@@ -94,13 +257,23 @@ class _WarungBody extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final grouped = _groupByKategori(produks);
+    final mereks =
+        ref.watch(jastipWarungMerekListProvider(warungId)).value ??
+            const <JastipMerekItem>[];
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
         _WarungHeroHeader(warung: warung),
+        JastipCategoryRow(
+          warungId: warungId,
+          active: kategoriAktif,
+          onKategori: onKategori,
+        ),
+        if (mereks.isNotEmpty)
+          _MerekRow(mereks: mereks, active: merekAktif, onMerek: onMerek),
         const SizedBox(height: 12),
         if (produks.isEmpty)
           const Padding(
@@ -173,6 +346,78 @@ class _WarungBody extends StatelessWidget {
 
   static String _capitalize(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+}
+
+/// Baris merek TERFILTER & SELECTABLE (diskusi lanjutan case-6, 17 Agustus
+/// 2026) — beda dari [JastipBrandRow] beranda (murni display, tidak bisa
+/// difilter): tap merek → filter produk warung ke merek itu (server-side).
+class _MerekRow extends StatelessWidget {
+  final List<JastipMerekItem> mereks;
+  final JastipMerekItem? active;
+  final ValueChanged<JastipMerekItem?> onMerek;
+  const _MerekRow({required this.mereks, required this.active, required this.onMerek});
+
+  @override
+  Widget build(BuildContext context) {
+    final hPad = MediaQuery.sizeOf(context).width * 0.04;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 10, 0, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(right: hPad),
+            child: const Text(
+              'Merek',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navyDark,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.only(right: hPad),
+              itemCount: mereks.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final m = mereks[i];
+                final isActive = active?.id == m.id;
+                return InkWell(
+                  onTap: () => onMerek(isActive ? null : m),
+                  borderRadius: BorderRadius.circular(100),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isActive ? AppColors.navy : Colors.white,
+                      borderRadius: BorderRadius.circular(100),
+                      border: Border.all(
+                        color: isActive ? AppColors.navy : AppColors.slate200,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      m.nama,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isActive ? Colors.white : AppColors.slate600,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _WarungHeroHeader extends StatelessWidget {
