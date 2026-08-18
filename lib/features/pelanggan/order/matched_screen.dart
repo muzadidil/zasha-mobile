@@ -3,16 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' as ll;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:zasha_core/zasha_core.dart' show RouteTrackingMap;
 import '../../../core/config/polling_config.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
-import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import 'data/bidding_repository.dart';
-import 'data/route_repository.dart';
 import 'domain/bidding_order.dart';
 import 'widgets/order_stepper.dart';
 
@@ -114,10 +113,9 @@ class _MatchedMitraVm {
 }
 
 class _MatchedScreenState extends ConsumerState<MatchedScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
   late BiddingOrder _order = widget.order;
   bool _appInForeground = true;
-  gmaps.BitmapDescriptor? _pelangganIcon;
 
   // Pusher realtime — sama channel dgn _BiddingScreen (ref-counted di service).
   // Listener handle OrderStatusChanged + OrderBerjalan (status flip) +
@@ -149,75 +147,16 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   // Map cuma muncul di _buildMatchedView (status sepakat/berjalan). Pas
   // status berubah ke selesai/batal/expired, build() pindah ke view lain
   // dan map widget di-dispose otomatis oleh framework.
-  // Auto-fit bounds dilakukan SATU KALI pas mitra_location pertama datang,
-  // supaya view gak loncat-loncat tiap mitra gerak. User-controlled zoom
-  // Sekarang pakai Google Map (SDK mobile, map load gratis) — user bebas
-  // pan/zoom manual, gaya sama dengan tracking di app mitra.
+  //
+  // Rendering polyline/marker/rute/cache/animasi marker mitra SEMUA
+  // dipindah ke `RouteTrackingMap` (zasha_core, 18 Agustus 2026, bug-3) —
+  // widget bersama dengan zasha_driver & zasha_mitra, supaya gaya polyline
+  // (hitam solid, tanpa dash fallback) & icon marker (routeOriginMarkerIcon/
+  // routeFinishMarkerIcon) tidak divergen lagi. `_trackingGmapCtrl` masih
+  // dipertahankan (via `onMapCreated` callback ke widget) KHUSUS untuk
+  // checkpoint kamera "Menuju Lokasi N" (case-15, `_onMenujuLokasi`) yang
+  // sifatnya bukan bagian dari rendering rute biasa.
   gmaps.GoogleMapController? _trackingGmapCtrl;
-  bool _trackingFitDone = false;
-
-  // ── Animasi marker mitra ────────────────────────────────────────────
-  // Update GPS mitra datang tiap ~5 detik. Tanpa animasi marker teleport
-  // tiap update — terasa beku/loncat kasar. Posisi yang DITAMPILKAN
-  // (_shownMitraLoc) di-tween dari posisi tampil sekarang → target baru
-  // ~1,5 detik easeInOut. Pola sama dengan OrderFlowMap (host baru).
-  gmaps.LatLng? _shownMitraLoc;
-  gmaps.LatLng? _mitraAnimFrom;
-  gmaps.LatLng? _mitraAnimTarget;
-  late final AnimationController _mitraAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
-  )..addListener(_onMitraAnimTick);
-
-  void _onMitraAnimTick() {
-    final from = _mitraAnimFrom;
-    final to = _mitraAnimTarget;
-    if (from == null || to == null) return;
-    final t = Curves.easeInOut.transform(_mitraAnim.value);
-    setState(() {
-      _shownMitraLoc = gmaps.LatLng(
-        from.latitude + (to.latitude - from.latitude) * t,
-        from.longitude + (to.longitude - from.longitude) * t,
-      );
-    });
-  }
-
-  /// Dipanggil dari _buildTrackingMap tiap build — deteksi target baru dan
-  /// mulai animasi SETELAH frame selesai (forward() notify listener secara
-  /// sinkron; kalau dipanggil di tengah build → setState-during-build).
-  void _syncMitraMarkerAnim(gmaps.LatLng? target) {
-    if (target == null) {
-      _mitraAnim.stop();
-      _shownMitraLoc = null;
-      _mitraAnimFrom = null;
-      _mitraAnimTarget = null;
-      return;
-    }
-    if (_shownMitraLoc == null) {
-      _shownMitraLoc = target; // posisi pertama: langsung tempatkan
-      return;
-    }
-    if (target == _mitraAnimTarget || target == _shownMitraLoc) return;
-    _mitraAnimFrom = _shownMitraLoc;
-    _mitraAnimTarget = target;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _mitraAnim.forward(from: 0);
-    });
-  }
-
-  // ── Garis rute OSRM ─────────────────────────────────────────────────
-  // Polyline biru ngikutin jalan dari mitra → pelanggan. Recalc di-throttle
-  // (>=100m pergerakan ATAU >=20s) supaya gak spam OSRM public demo.
-  // Kalau OSRM gagal/timeout, _routePoints null → fallback garis lurus
-  // tipis (lihat _buildTrackingMap).
-  List<LatLng>? _routePoints;
-  LatLng? _lastRouteFrom;
-  DateTime? _lastRouteAt;
-  bool _routeFetching = false;
-  bool _routeFitDone = false;
-  static const double _routeRecalcMinMeters = 100;
-  static const Duration _routeRecalcMinInterval = Duration(seconds: 20);
-  static const Distance _distance = Distance();
 
   /// Mitra VM untuk render — di-derive ulang setiap akses dari `_order.zasha`.
   /// Murah (4 field copy). Kalau order.zasha berubah lewat poll/realtime,
@@ -237,9 +176,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    zashaDestinationMarkerIcon().then((icon) {
-      if (mounted) setState(() => _pelangganIcon = icon);
-    });
     // Refresh saat layar dibuka. Update instan via event Reverb
     // (OrderStatusChanged/OrderBerjalan/MitraLocationUpdated via
     // _onRealtimeEvent), PLUS polling fallback (interval dari
@@ -255,13 +191,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
       _poll();
     });
     _initRealtime();
-    // Kalau order pertama datang udah ada mitra_location (mis. user balik
-    // ke screen setelah background), fit setelah frame pertama + trigger
-    // route fetch.
-    if (_order.mitraLocation != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
-      _maybeUpdateRoute();
-    }
   }
 
   @override
@@ -291,7 +220,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _fallbackPoll?.cancel();
-    _mitraAnim.dispose();
     _komentarCtrl.dispose();
     _trackingGmapCtrl?.dispose();
     _rtSub?.cancel();
@@ -321,18 +249,14 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
           updatedAt: final ts
         ):
         // Update marker tanpa hit /status — hemat request paling banyak (event
-        // ini fire tiap mitra GPS ping, bisa per beberapa detik).
-        final hadMitraLoc = _order.mitraLocation != null;
+        // ini fire tiap mitra GPS ping, bisa per beberapa detik). Polyline/
+        // marker/rute/bounds-fit ditangani otomatis oleh `RouteTrackingMap`
+        // begitu `driverLocation` berubah — tidak perlu trigger manual lagi.
         setState(() {
           _order = _order.copyWith(
             mitraLocation: MitraLocation(lat: lat, lng: lng, updatedAt: ts),
           );
         });
-        if (!hadMitraLoc && !_trackingFitDone) {
-          WidgetsBinding.instance
-              .addPostFrameCallback((_) => _fitTrackingBounds());
-        }
-        _maybeUpdateRoute();
       case MitraMenujuLokasiEvent(
           pickupId: final pickupId,
           lat: final lat,
@@ -375,18 +299,7 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
       final res =
           await ref.read(biddingRepositoryProvider).getStatus(_order.uuid);
       if (!mounted) return;
-      final hadMitraLoc = _order.mitraLocation != null;
       setState(() => _order = res.order);
-      // First time mitra_location datang → fit bounds setelah frame siap.
-      if (!hadMitraLoc &&
-          res.order.mitraLocation != null &&
-          !_trackingFitDone) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrackingBounds());
-      }
-      // Trigger throttled route recalc kalau mitra_location ada.
-      if (res.order.mitraLocation != null) {
-        _maybeUpdateRoute();
-      }
     } catch (_) {
       // Telan error transient — event/refresh berikutnya yang akan retry.
     } finally {
@@ -399,76 +312,13 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   /// - mitra pindah >= 100m dari posisi route terakhir, ATAU
   /// - sudah >= 20 detik sejak recalc terakhir.
   /// HEMAT OSRM call (public demo punya rate-limit implisit).
-  Future<void> _maybeUpdateRoute() async {
-    if (_routeFetching) return;
-    final loc = _order.mitraLocation;
-    if (loc == null) return;
-    final mitraNow = LatLng(loc.lat, loc.lng);
-    final pelangganPoint = LatLng(_order.lokasiLat, _order.lokasiLng);
-
-    final lastFrom = _lastRouteFrom;
-    final lastAt = _lastRouteAt;
-    if (lastFrom != null && lastAt != null) {
-      final moved = _distance.as(LengthUnit.Meter, lastFrom, mitraNow);
-      final elapsed = DateTime.now().difference(lastAt);
-      if (moved < _routeRecalcMinMeters &&
-          elapsed < _routeRecalcMinInterval) {
-        return;
-      }
-    }
-
-    _routeFetching = true;
-    final points = await ref
-        .read(routeRepositoryProvider)
-        .getRoute(mitraNow, pelangganPoint);
-    if (!mounted) {
-      _routeFetching = false;
-      return;
-    }
-    setState(() {
-      _routePoints = points;
-      _lastRouteFrom = mitraNow;
-      _lastRouteAt = DateTime.now();
-      _routeFetching = false;
-    });
-    // First time route datang → refit bounds biar seluruh polyline keliatan.
-    if (points != null && !_routeFitDone) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _fitRouteBounds());
-    }
-  }
-
-  void _fitRouteBounds() {
-    if (!mounted) return;
-    final points = _routePoints;
-    if (points == null || points.isEmpty) return;
-    final ctrl = _trackingGmapCtrl;
-    if (ctrl == null) return;
-    double minLat = points.first.latitude, maxLat = points.first.latitude;
-    double minLng = points.first.longitude, maxLng = points.first.longitude;
-    for (final p in points) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLng) minLng = p.longitude;
-      if (p.longitude > maxLng) maxLng = p.longitude;
-    }
-    ctrl.animateCamera(
-      gmaps.CameraUpdate.newLatLngBounds(
-        gmaps.LatLngBounds(
-          southwest: gmaps.LatLng(minLat, minLng),
-          northeast: gmaps.LatLng(maxLat, maxLng),
-        ),
-        48,
-      ),
-    );
-    _routeFitDone = true;
-  }
-
   /// Case 15 — checkpoint "Menuju Lokasi N". SEKALI pindah kamera ke bounds
-  /// antara snapshot GPS mitra saat tap dan titik pickup tujuan (pola sama
-  /// dgn `_fitTrackingBounds`, tapi target lokasinya titik pickup, bukan
-  /// `_order.lokasiLat/lokasiLng` yang mewakili tujuan akhir pelanggan).
-  /// Titik pickup dicocokkan dari `_order.pickups` by id — kalau tidak
-  /// ketemu (payload/state race), skip diam-diam, jangan crash.
+  /// antara snapshot GPS mitra saat tap dan titik pickup tujuan. Titik
+  /// pickup dicocokkan dari `_order.pickups` by id — kalau tidak ketemu
+  /// (payload/state race), skip diam-diam, jangan crash. Dipertahankan
+  /// terpisah dari `RouteTrackingMap` (case-15 bukan bagian dari rendering
+  /// rute biasa) lewat `_trackingGmapCtrl` yang di-capture via
+  /// `onMapCreated` widget itu.
   void _onMenujuLokasi(int pickupId, double lat, double lng) {
     if (!mounted) return;
     final ctrl = _trackingGmapCtrl;
@@ -499,29 +349,6 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
         72,
       ),
     );
-  }
-
-  void _fitTrackingBounds() {
-    if (!mounted) return;
-    final loc = _order.mitraLocation;
-    if (loc == null) return;
-    final ctrl = _trackingGmapCtrl;
-    if (ctrl == null) return;
-    final sw = gmaps.LatLng(
-      loc.lat < _order.lokasiLat ? loc.lat : _order.lokasiLat,
-      loc.lng < _order.lokasiLng ? loc.lng : _order.lokasiLng,
-    );
-    final ne = gmaps.LatLng(
-      loc.lat > _order.lokasiLat ? loc.lat : _order.lokasiLat,
-      loc.lng > _order.lokasiLng ? loc.lng : _order.lokasiLng,
-    );
-    ctrl.animateCamera(
-      gmaps.CameraUpdate.newLatLngBounds(
-        gmaps.LatLngBounds(southwest: sw, northeast: ne),
-        72,
-      ),
-    );
-    _trackingFitDone = true;
   }
 
   Future<void> _submitRating() async {
@@ -1075,95 +902,31 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
   }
 
   // ── Tracking map (live posisi mitra, Google Map full-screen) ──────────
-  // Dua marker: pelanggan (merah, lokasi order), mitra (gold, update
-  // realtime via MitraLocationUpdated). Rute OSRM jadi polyline biru;
-  // fallback garis lurus putus-putus kalau OSRM belum ada. Padding bottom
-  // sinkron initialChildSize sheet (0.40) supaya fit bounds + logo Google
-  // render di area peta yang tidak ketutup sheet. Auto-fit bounds satu
-  // kali pas mitra_location pertama datang.
+  // Rendering (marker pelanggan/mitra, polyline, cache rute, animasi
+  // marker mitra) sepenuhnya lewat `RouteTrackingMap` (zasha_core,
+  // 18 Agustus 2026, bug-3) — widget bersama dengan zasha_driver &
+  // zasha_mitra. Polyline SEKARANG hitam solid tanpa dash fallback
+  // (sebelumnya navy + dash) — perubahan disengaja, disamakan persis
+  // dengan sisi mitra/driver. Padding bottom sinkron initialChildSize
+  // sheet (0.40) supaya bounds-fit + logo Google render di area peta yang
+  // tidak ketutup sheet.
   Widget _buildTrackingMap() {
     final mapBottomPad = MediaQuery.of(context).size.height * 0.40;
     final mitraLoc = _order.mitraLocation;
-    final pelangganPoint = gmaps.LatLng(_order.lokasiLat, _order.lokasiLng);
-    final mitraPoint =
-        mitraLoc == null ? null : gmaps.LatLng(mitraLoc.lat, mitraLoc.lng);
+    final customer = ll.LatLng(_order.lokasiLat, _order.lokasiLng);
+    final mitra =
+        mitraLoc == null ? null : ll.LatLng(mitraLoc.lat, mitraLoc.lng);
 
-    // Deteksi posisi mitra baru → mulai animasi tween (lihat field animasi).
-    _syncMitraMarkerAnim(mitraPoint);
-
-    final markers = <gmaps.Marker>{
-      // Marker pelanggan (lokasi order).
-      gmaps.Marker(
-        markerId: const gmaps.MarkerId('pelanggan'),
-        position: pelangganPoint,
-        icon: _pelangganIcon ??
-            gmaps.BitmapDescriptor.defaultMarkerWithHue(
-              gmaps.BitmapDescriptor.hueRed,
-            ),
-        infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
-      ),
-      // Marker mitra (cuma kalau mitra_location ada). Posisi pakai
-      // _shownMitraLoc (hasil animasi), bukan langsung mitraPoint.
-      if (_shownMitraLoc != null)
-        gmaps.Marker(
-          markerId: const gmaps.MarkerId('mitra'),
-          position: _shownMitraLoc!,
-          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-            gmaps.BitmapDescriptor.hueYellow,
-          ),
-          anchor: const Offset(0.5, 0.5),
-          flat: true,
-          infoWindow: gmaps.InfoWindow(title: _mitraVm.nama),
-        ),
-    };
-
-    final route = _routePoints;
-    final polylines = <gmaps.Polyline>{
-      // Garis rute OSRM. Kalau ada → polyline navy ngikutin jalan.
-      if (route != null && route.length >= 2)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute'),
-          points: [
-            for (final p in route) gmaps.LatLng(p.latitude, p.longitude),
-          ],
-          width: 5,
-          color: AppColors.navy,
-          startCap: gmaps.Cap.roundCap,
-          endCap: gmaps.Cap.roundCap,
-        )
-      // Kalau OSRM gagal/null tapi mitra ada → fallback garis lurus
-      // putus-putus (low opacity) biar ada hint arah.
-      else if (mitraPoint != null)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute-lurus'),
-          points: [mitraPoint, pelangganPoint],
-          width: 3,
-          color: AppColors.navy.withValues(alpha: 0.45),
-          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
-        ),
-    };
-
-    return gmaps.GoogleMap(
-      initialCameraPosition: gmaps.CameraPosition(
-        target: pelangganPoint,
-        zoom: 15,
-      ),
-      onMapCreated: (c) {
-        _trackingGmapCtrl = c;
-        // Posisi mitra bisa udah ada sebelum map siap (buka ulang dari
-        // riwayat) → langsung fit bounds begitu controller tersedia.
-        if (_order.mitraLocation != null && !_trackingFitDone) {
-          _fitTrackingBounds();
-        }
-      },
+    return RouteTrackingMap(
+      waypoints: [customer],
+      driverLocation: mitra,
+      showDriverMarker: true,
+      driverMarkerLabel: _mitraVm.nama,
+      animateDriverMarker: true,
+      showMyLocationDot: false,
       padding: EdgeInsets.only(bottom: mapBottomPad),
-      markers: markers,
-      polylines: polylines,
-      myLocationEnabled: false,
-      myLocationButtonEnabled: false,
-      zoomControlsEnabled: false,
-      mapToolbarEnabled: false,
-      compassEnabled: false,
+      initialZoom: 15,
+      onMapCreated: (c) => _trackingGmapCtrl = c,
     );
   }
 

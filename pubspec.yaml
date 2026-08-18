@@ -10,6 +10,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
+  zasha_core:
+    path: ../zasha_core
+
   cupertino_icons: ^1.0.8
 
   # State management
