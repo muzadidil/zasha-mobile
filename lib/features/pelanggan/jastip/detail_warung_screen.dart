@@ -24,9 +24,10 @@ import 'widgets/jastip_warung_search_bar.dart';
 /// client), TIDAK ada UI pemisah "produk dari mitra X vs Y" sesuai
 /// keputusan desain case-6.
 ///
-/// Beda dari [DetailTokoScreen]: warung TIDAK punya `tarif_per_km`,
-/// `deskripsi`, `foto_cover` sendiri (bukan konsepnya) — header lebih
-/// ringkas (navy polos, foto = fallback foto toko owner dari backend).
+/// Beda dari [DetailTokoScreen]: warung TIDAK punya `tarif_per_km` —
+/// tapi SEJAK case-17 (21 Agustus 2026) warung PUNYA `deskripsi` dan
+/// `sampul` (cover) sendiri, terpisah dari toko manapun (tidak fallback).
+/// Foto profil (`foto`) tetap fallback ke foto toko owner seperti sebelumnya.
 class DetailWarungScreen extends ConsumerStatefulWidget {
   final int warungId;
   const DetailWarungScreen({super.key, required this.warungId});
@@ -268,7 +269,9 @@ class _WarungBody extends ConsumerWidget {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        if (warung.sampul != null) _WarungSampul(url: warung.sampul!),
         _WarungHeroHeader(warung: warung),
+        if (warung.deskripsi != null) _WarungDeskripsi(teks: warung.deskripsi!),
         // Pencarian + filter DI BAWAH header warung (nama/alamat/foto) —
         // sebelumnya dipasang di luar area scroll, jadi tampil duluan
         // sebelum pelanggan tahu ini warung apa. Laporan user 18 Agustus 2026.
@@ -433,6 +436,51 @@ class _MerekRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Sampul/cover warung (case-17) — header besar gambar di atas
+/// [_WarungHeroHeader], gaya cover Facebook/Instagram. Hanya dirender kalau
+/// warung.sampul != null (caller sudah cek).
+class _WarungSampul extends StatelessWidget {
+  final String url;
+  const _WarungSampul({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 160,
+      width: double.infinity,
+      child: CachedNetworkImage(
+        imageUrl: url,
+        fit: BoxFit.cover,
+        placeholder: (_, _) => Container(color: AppColors.slate200),
+        errorWidget: (_, _, _) => Container(color: AppColors.slate200),
+      ),
+    );
+  }
+}
+
+/// Blok teks deskripsi warung (case-17) — di bawah header nama/alamat.
+/// Hanya dirender kalau warung.deskripsi != null (caller sudah cek).
+class _WarungDeskripsi extends StatelessWidget {
+  final String teks;
+  const _WarungDeskripsi({required this.teks});
+
+  @override
+  Widget build(BuildContext context) {
+    final hPad = MediaQuery.sizeOf(context).width * 0.04;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 0),
+      child: Text(
+        teks,
+        style: const TextStyle(
+          fontSize: 12.5,
+          color: AppColors.slate600,
+          height: 1.4,
+        ),
       ),
     );
   }

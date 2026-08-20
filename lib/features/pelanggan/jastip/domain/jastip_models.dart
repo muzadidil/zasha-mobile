@@ -33,6 +33,9 @@ class JastipTokoRingkas {
 class JastipWarungRingkas {
   final int id;
   final String nama;
+  // Deskripsi warung (case-17, 21 Agustus 2026) — beda konsep dari
+  // deskripsi toko, TIDAK fallback ke mana pun. Null/kosong = hidden di UI.
+  final String? deskripsi;
   final String? alamat;
   final double? lat;
   final double? lng;
@@ -40,6 +43,10 @@ class JastipWarungRingkas {
   // DB, lihat case-6 keputusan Bagian A poin 1) — nullable, UI fallback ke
   // inisial/ikon generik kalau kosong.
   final String? foto;
+  // Foto sampul/cover warung (case-17) — header besar, TERPISAH dari
+  // [foto] (profil kecil). TIDAK fallback ke toko (toko tidak punya kolom
+  // ini) — null = tidak render section sampul sama sekali.
+  final String? sampul;
   final String? jamBuka;
   final String? jamTutup;
   final bool sedangBuka;
@@ -47,10 +54,12 @@ class JastipWarungRingkas {
   const JastipWarungRingkas({
     required this.id,
     required this.nama,
+    this.deskripsi,
     this.alamat,
     this.lat,
     this.lng,
     this.foto,
+    this.sampul,
     this.jamBuka,
     this.jamTutup,
     this.sedangBuka = true,
@@ -60,10 +69,12 @@ class JastipWarungRingkas {
     return JastipWarungRingkas(
       id: (json['id'] as num?)?.toInt() ?? 0,
       nama: (json['nama'] ?? '') as String,
+      deskripsi: JastipToko._nonEmptyString(json['deskripsi']),
       alamat: JastipToko._nonEmptyString(json['alamat']),
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
       foto: JastipToko._nonEmptyString(json['foto']),
+      sampul: JastipToko._nonEmptyString(json['sampul']),
       jamBuka: JastipToko._nonEmptyString(json['jam_buka']),
       jamTutup: JastipToko._nonEmptyString(json['jam_tutup']),
       sedangBuka: json['sedang_buka'] != false,
