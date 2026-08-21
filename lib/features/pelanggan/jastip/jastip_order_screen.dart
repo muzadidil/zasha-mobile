@@ -4,19 +4,20 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+// Peta tracking katalog memakai widget rute BERSAMA (case-28) — bukan lagi
+// implementasi peta sendiri. Pola sama matched_screen.dart.
+import 'package:zasha_core/zasha_core.dart'
+    show RouteTrackingMap, GayaTitikJemput;
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/errors/user_friendly_error.dart';
 import '../../../core/realtime/pusher_service.dart';
-import '../../../shared/constants/zasha_marker_icon.dart';
 import '../../../theme/colors.dart';
 import '../../../shared/providers/auth_provider.dart';
-import '../akun/data/places_repository.dart' show placesRepositoryProvider;
 import '../order/data/bidding_repository.dart';
 import '../order/domain/bidding_order.dart';
 import '../order/widgets/nota_pdf.dart';
@@ -1341,243 +1342,74 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 /// pelanggan lihat satu bahasa visual konsisten di semua jenis order.
 /// Throttle refetch rute: copy pola `matched_screen._maybeUpdateRoute`
 /// (≥100m ATAU ≥20 detik).
-class _JastipCustomerMap extends ConsumerStatefulWidget {
+/// Peta tracking order jastip KATALOG (sisi pelanggan).
+///
+/// Case-28: dulu ini implementasi peta SENDIRI (~240 baris: fetch rute
+/// sendiri, marker sendiri, kamera sendiri, DAN polyline garis putus-putus
+/// fallback). Itu membuatnya jadi implementasi peta KEEMPAT di proyek ini,
+/// dan gayanya sudah menyimpang dari gaya kanonik — garis putus-putus
+/// justru sudah dihapus dari sisi driver di
+/// [[bug-3-polyline-driver-warna-navy-bukan-hitam]] supaya seragam.
+///
+/// Sekarang delegasi penuh ke [RouteTrackingMap] (zasha_core) — widget
+/// yang sama dipakai driver & layar tracking pelanggan lain. Efeknya:
+/// satu sumber kebenaran polyline (solid hitam, tanpa fallback dash),
+/// dukungan N titik jemput gratis, dan tidak ada lagi peta keempat yang
+/// bisa menyimpang sendiri.
+class _JastipCustomerMap extends StatelessWidget {
   final BiddingOrder order;
   const _JastipCustomerMap({required this.order});
 
   @override
-  ConsumerState<_JastipCustomerMap> createState() =>
-      _JastipCustomerMapState();
-}
+  Widget build(BuildContext context) {
+    final mapBottomPad = MediaQuery.of(context).size.height * 0.40;
+    final pelanggan = LatLng(order.lokasiLat, order.lokasiLng);
 
-class _JastipCustomerMapState extends ConsumerState<_JastipCustomerMap> {
-  gmaps.GoogleMapController? _mapCtrl;
-  List<gmaps.LatLng>? _routePoints;
-  gmaps.LatLng? _lastRouteFrom;
-  DateTime? _lastRouteAt;
-  bool _routeFetching = false;
-  bool _fitDone = false;
-  gmaps.BitmapDescriptor? _routeOriginIcon;
-  gmaps.BitmapDescriptor? _routeFinishIcon;
+    // Case-28 — N titik jemput (1 toko bisa punya banyak warung).
+    // Fallback berlapis untuk order lama / backend lama:
+    //   titik_jemput[]  →  alamat_pickup (anchor tunggal)  →  lokasi toko.
+    final titik = order.titikJemput ?? const <JastipTitikJemput>[];
+    final waypoints = <LatLng>[];
+    final labels = <String>[];
 
-  static const Distance _distance = Distance();
-  static const double _routeRecalcMinMeters = 100;
-  static const Duration _routeRecalcMinInterval = Duration(seconds: 20);
-
-  gmaps.LatLng get _pelangganPos =>
-      gmaps.LatLng(widget.order.lokasiLat, widget.order.lokasiLng);
-
-  /// Titik pickup untuk peta/rute. PRIORITAS: `alamat_pickup_lat/lng` —
-  /// untuk order multi-warung ini adalah warung ANCHOR (warung terjauh dari
-  /// pelanggan di antara semua produk keranjang), yang bisa beda jauh dari
-  /// lokasi akun toko. FALLBACK: `jastipToko.lat/lng` — cuma untuk order
-  /// lama sebelum backend mengirim alamat_pickup_lat/lng (backward compat,
-  /// supaya peta tidak blank).
-  gmaps.LatLng? get _tokoPos {
-    final pickupLat = widget.order.alamatPickupLat;
-    final pickupLng = widget.order.alamatPickupLng;
-    if (pickupLat != null && pickupLng != null) {
-      return gmaps.LatLng(pickupLat, pickupLng);
-    }
-    final toko = widget.order.jastipToko;
-    if (toko == null) return null;
-    return gmaps.LatLng(toko.lat, toko.lng);
-  }
-
-  gmaps.LatLng? get _mitraPos {
-    final loc = widget.order.mitraLocation;
-    if (loc == null) return null;
-    return gmaps.LatLng(loc.lat, loc.lng);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _maybeUpdateRoute();
-    zashaRouteOriginMarkerIcon().then((icon) {
-      if (mounted) setState(() => _routeOriginIcon = icon);
-    });
-    zashaRouteFinishMarkerIcon().then((icon) {
-      if (mounted) setState(() => _routeFinishIcon = icon);
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _JastipCustomerMap oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _maybeUpdateRoute();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeFitBounds());
-  }
-
-  Future<void> _maybeUpdateRoute() async {
-    if (_routeFetching) return;
-    final mitra = _mitraPos;
-    final toko = _tokoPos;
-    final from = mitra ?? toko;
-    if (from == null) return;
-    final pelanggan = _pelangganPos;
-
-    final lastFrom = _lastRouteFrom;
-    final lastAt = _lastRouteAt;
-    if (lastFrom != null && lastAt != null) {
-      final moved = _distance.as(
-        LengthUnit.Meter,
-        LatLng(lastFrom.latitude, lastFrom.longitude),
-        LatLng(from.latitude, from.longitude),
-      );
-      final elapsed = DateTime.now().difference(lastAt);
-      if (moved < _routeRecalcMinMeters && elapsed < _routeRecalcMinInterval) {
-        return;
+    if (titik.isNotEmpty) {
+      for (final t in titik) {
+        waypoints.add(LatLng(t.lat, t.lng));
+        labels.add(t.label);
+      }
+    } else {
+      final pickupLat = order.alamatPickupLat;
+      final pickupLng = order.alamatPickupLng;
+      if (pickupLat != null && pickupLng != null) {
+        waypoints.add(LatLng(pickupLat, pickupLng));
+        labels.add('Toko');
+      } else {
+        final toko = order.jastipToko;
+        if (toko != null) {
+          waypoints.add(LatLng(toko.lat, toko.lng));
+          labels.add('Toko');
+        }
       }
     }
 
-    _routeFetching = true;
-    final points = await ref.read(placesRepositoryProvider).directions(
-          originLat: from.latitude,
-          originLng: from.longitude,
-          destLat: pelanggan.latitude,
-          destLng: pelanggan.longitude,
-        );
-    if (!mounted) {
-      _routeFetching = false;
-      return;
-    }
-    setState(() {
-      _routePoints = points.length >= 2 ? points : null;
-      _lastRouteFrom = from;
-      _lastRouteAt = DateTime.now();
-      _routeFetching = false;
-    });
-  }
+    waypoints.add(pelanggan);
+    labels.add('Lokasimu');
 
-  /// Fit-bounds sekali di awal (toko/mitra + pelanggan) supaya semua titik
-  /// yang tersedia kelihatan saat peta pertama render.
-  Future<void> _maybeFitBounds() async {
-    if (_fitDone) return;
-    final ctrl = _mapCtrl;
-    if (ctrl == null) return;
-    final points = <gmaps.LatLng>[
-      _pelangganPos,
-      ?_tokoPos,
-      ?_mitraPos,
-    ];
-    if (points.length < 2) return;
-    _fitDone = true;
-    double minLat = points.first.latitude, maxLat = points.first.latitude;
-    double minLng = points.first.longitude, maxLng = points.first.longitude;
-    for (final p in points) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLng) minLng = p.longitude;
-      if (p.longitude > maxLng) maxLng = p.longitude;
-    }
-    await ctrl.animateCamera(
-      gmaps.CameraUpdate.newLatLngBounds(
-        gmaps.LatLngBounds(
-          southwest: gmaps.LatLng(minLat, minLng),
-          northeast: gmaps.LatLng(maxLat, maxLng),
-        ),
-        56,
-      ),
-    );
-  }
+    final loc = order.mitraLocation;
+    final mitra = loc == null ? null : LatLng(loc.lat, loc.lng);
 
-  @override
-  Widget build(BuildContext context) {
-    final pelanggan = _pelangganPos;
-    final toko = _tokoPos;
-    final mitra = _mitraPos;
-    final bottomPad = MediaQuery.sizeOf(context).height * 0.40;
-
-    // Style marker origin/finish DISAMAKAN PERSIS dengan OrderFlowMap
-    // (jastip custom/ojek/kurir) — toko/asal = titik jemput (dot hitam),
-    // pelanggan = tujuan (bendera finish kotak-kotak). Bukan lagi pin merah/
-    // oranye default supaya satu bahasa visual di semua jenis order.
-    final markers = <gmaps.Marker>{
-      gmaps.Marker(
-        markerId: const gmaps.MarkerId('pelanggan'),
-        position: pelanggan,
-        icon: _routeFinishIcon ??
-            gmaps.BitmapDescriptor.defaultMarkerWithHue(
-              gmaps.BitmapDescriptor.hueOrange,
-            ),
-        anchor: const Offset(0.25, 1),
-        zIndexInt: 2,
-        infoWindow: const gmaps.InfoWindow(title: 'Lokasi kamu'),
-      ),
-      if (toko != null)
-        gmaps.Marker(
-          markerId: const gmaps.MarkerId('toko'),
-          position: toko,
-          icon: _routeOriginIcon ??
-              gmaps.BitmapDescriptor.defaultMarkerWithHue(
-                gmaps.BitmapDescriptor.hueAzure,
-              ),
-          anchor: const Offset(0.5, 0.5),
-          zIndexInt: 2,
-          infoWindow: const gmaps.InfoWindow(title: 'Toko'),
-        ),
-      if (mitra != null)
-        gmaps.Marker(
-          markerId: const gmaps.MarkerId('mitra'),
-          position: mitra,
-          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-            gmaps.BitmapDescriptor.hueYellow,
-          ),
-          infoWindow: const gmaps.InfoWindow(title: 'Mitra'),
-        ),
-    };
-
-    // Warna & tebal SAMA dengan 'form-jemput-tujuan'/'rute-titik-lokasi' di
-    // OrderFormContent/OrderMatchedContent (width 5, Colors.black) — rute
-    // sekarang dari Google Directions (bukan OSRM), jadi wajar disamakan
-    // gayanya juga.
-    final route = _routePoints;
-    final polylines = <gmaps.Polyline>{
-      if (route != null && route.length >= 2)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute'),
-          points: route,
-          width: 5,
-          color: Colors.black,
-          startCap: gmaps.Cap.roundCap,
-          endCap: gmaps.Cap.roundCap,
-        )
-      else if (mitra != null)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute-lurus'),
-          points: [mitra, pelanggan],
-          width: 3,
-          color: Colors.black.withValues(alpha: 0.45),
-          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
-        )
-      else if (toko != null)
-        gmaps.Polyline(
-          polylineId: const gmaps.PolylineId('rute-lurus'),
-          points: [toko, pelanggan],
-          width: 3,
-          color: Colors.black.withValues(alpha: 0.45),
-          patterns: [gmaps.PatternItem.dash(24), gmaps.PatternItem.gap(12)],
-        ),
-    };
-
-    return gmaps.GoogleMap(
-      initialCameraPosition: gmaps.CameraPosition(
-        target: toko ?? pelanggan,
-        zoom: 14,
-      ),
-      onMapCreated: (c) {
-        _mapCtrl = c;
-        _maybeFitBounds();
-      },
-      padding: EdgeInsets.only(bottom: bottomPad),
-      markers: markers,
-      polylines: polylines,
-      myLocationEnabled: false,
-      myLocationButtonEnabled: false,
-      zoomControlsEnabled: false,
-      mapToolbarEnabled: false,
-      compassEnabled: false,
+    return RouteTrackingMap(
+      waypoints: waypoints,
+      // Tiap titik jemput = bendera kotak-kotak, tujuan akhir = papan
+      // FINISH (keputusan pemilik produk 22 Agustus 2026, case-28 §6b).
+      gayaTitikJemput: GayaTitikJemput.bendera,
+      labels: labels,
+      driverLocation: mitra,
+      showDriverMarker: true,
+      animateDriverMarker: true,
+      showMyLocationDot: false,
+      padding: EdgeInsets.only(bottom: mapBottomPad),
+      initialZoom: 15,
     );
   }
 }

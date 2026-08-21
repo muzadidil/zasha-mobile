@@ -222,6 +222,47 @@ class PickupPoint {
   }
 }
 
+/// Satu titik jemput (warung) untuk order jastip KATALOG — case-28.
+///
+/// Satu toko boleh punya banyak warung, jadi 1 order bisa perlu mampir ke
+/// beberapa lokasi fisik. Diturunkan backend dari `warung_id` tiap item
+/// (`JastipTitikJemputService`), BUKAN dari [PickupPoint] milik Jastip
+/// Custom — dua jalur data yang sengaja dipisah.
+class JastipTitikJemput {
+  final int? warungId;
+  final String? warungNama;
+  final double lat;
+  final double lng;
+  final int urutan;
+
+  const JastipTitikJemput({
+    required this.lat,
+    required this.lng,
+    required this.urutan,
+    this.warungId,
+    this.warungNama,
+  });
+
+  String get label =>
+      warungNama ?? (warungId != null ? 'Warung #$warungId' : 'Toko');
+
+  /// Null kalau koordinatnya tidak lengkap — titik begitu tidak berguna
+  /// untuk peta dan JANGAN dipaksa jadi 0,0 (marker di tengah laut).
+  static JastipTitikJemput? fromJson(Map<String, dynamic> json) {
+    final lat = (json['lat'] as num?)?.toDouble();
+    final lng = (json['lng'] as num?)?.toDouble();
+    if (lat == null || lng == null) return null;
+
+    return JastipTitikJemput(
+      warungId: (json['warung_id'] as num?)?.toInt(),
+      warungNama: json['warung_nama'] as String?,
+      lat: lat,
+      lng: lng,
+      urutan: (json['urutan'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// Satu item produk katalog di dalam order Jastip (case-19) — versi TYPED
 /// dari data yang sebelumnya cuma masuk `BiddingOrder.rincian` (dynamic,
 /// diparse ad-hoc jadi `_ItemVm` di jastip_order_screen.dart tanpa id/
@@ -304,6 +345,10 @@ class BiddingOrder {
   // biasa, `rincian`/`_ItemVm` yang sudah ada tetap sumber tampilan utama
   // supaya tidak dobel-refactor di luar scope case-19.
   final List<JastipItemRef>? jastipItems;
+
+  /// Case-28 — semua titik jemput (warung) order katalog. Null untuk order
+  /// non-katalog / backend lama; peta jatuh balik ke alamat_pickup tunggal.
+  final List<JastipTitikJemput>? titikJemput;
   final int hargaAjuan;
   final int? hargaSepakat;
   final double komisi;
@@ -388,6 +433,7 @@ class BiddingOrder {
     this.deskripsi,
     this.rincian,
     this.jastipItems,
+    this.titikJemput,
     required this.hargaAjuan,
     this.hargaSepakat,
     required this.komisi,
@@ -456,6 +502,13 @@ class BiddingOrder {
       title: json['title'] as String?,
       deskripsi: json['deskripsi'] as String?,
       rincian: json['rincian'] ?? json['jastip_items'],
+      titikJemput: json['titik_jemput'] is List
+          ? (json['titik_jemput'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(JastipTitikJemput.fromJson)
+              .whereType<JastipTitikJemput>()
+              .toList(growable: false)
+          : null,
       jastipItems: json['jastip_items'] is List
           ? (json['jastip_items'] as List)
               .whereType<Map<String, dynamic>>()
