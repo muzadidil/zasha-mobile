@@ -229,19 +229,30 @@ class PickupPoint {
 /// (`JastipTitikJemputService`), BUKAN dari [PickupPoint] milik Jastip
 /// Custom — dua jalur data yang sengaja dipisah.
 class JastipTitikJemput {
+  /// Penanda titik dari backend: 'w{warung_id}' atau 'toko'.
+  final String kunci;
   final int? warungId;
   final String? warungNama;
+  final String? alamat;
   final double lat;
   final double lng;
   final int urutan;
 
+  /// Null = kurir belum menandai mampir ke titik ini (case-28).
+  final DateTime? visitedAt;
+
   const JastipTitikJemput({
+    required this.kunci,
     required this.lat,
     required this.lng,
     required this.urutan,
     this.warungId,
     this.warungNama,
+    this.alamat,
+    this.visitedAt,
   });
+
+  bool get sudahMampir => visitedAt != null;
 
   String get label =>
       warungNama ?? (warungId != null ? 'Warung #$warungId' : 'Toko');
@@ -254,11 +265,14 @@ class JastipTitikJemput {
     if (lat == null || lng == null) return null;
 
     return JastipTitikJemput(
+      kunci: (json['kunci'] ?? '') as String,
       warungId: (json['warung_id'] as num?)?.toInt(),
       warungNama: json['warung_nama'] as String?,
+      alamat: json['alamat'] as String?,
       lat: lat,
       lng: lng,
       urutan: (json['urutan'] as num?)?.toInt() ?? 0,
+      visitedAt: BiddingOrder._parseDate(json['visited_at']),
     );
   }
 }

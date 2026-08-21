@@ -781,6 +781,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   List<Widget> _berjalanContent(BiddingOrder order) {
     return [
       _JastipTimeline(status: order.status),
+      // Case-28 — kalau pesanan diambil dari beberapa warung, tunjukkan
+      // kurir sudah sampai mana. Otomatis tidak tampil untuk order
+      // 1 warung (mayoritas kasus).
+      _ProgresTitikJemput(titik: order.titikJemput),
       const SizedBox(height: 24),
       Center(
         child: Container(
@@ -1938,6 +1942,106 @@ class _MultiPesananNotice extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Case-28 — progres kurir keliling warung, sisi PELANGGAN.
+///
+/// Hanya tampil kalau pesanan diambil dari LEBIH DARI SATU warung. Untuk
+/// order 1 warung (mayoritas), widget ini otomatis tidak menampilkan apa
+/// pun supaya layar tidak jadi ramai tanpa alasan.
+class _ProgresTitikJemput extends StatelessWidget {
+  final List<JastipTitikJemput>? titik;
+  const _ProgresTitikJemput({required this.titik});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = titik ?? const <JastipTitikJemput>[];
+    if (t.length < 2) return const SizedBox.shrink();
+
+    final sudah = t.where((e) => e.sudahMampir).length;
+    final tuntas = sudah == t.length;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.navyDark.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.navyDark.withValues(alpha: 0.10)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.storefront_rounded,
+                    size: 17, color: AppColors.navyDark),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tuntas
+                        ? 'Semua barang sudah diambil'
+                        : 'Diambil dari ${t.length} warung',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate800,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$sudah/${t.length}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: tuntas ? AppColors.success : AppColors.navyDark,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final e in t)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      e.sudahMampir
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 15,
+                      color: e.sudahMampir
+                          ? AppColors.success
+                          : AppColors.slate400,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        e.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: e.sudahMampir
+                              ? AppColors.slate400
+                              : AppColors.slate800,
+                          fontWeight: e.sudahMampir
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          decoration:
+                              e.sudahMampir ? TextDecoration.lineThrough : null,
+                          decorationColor: AppColors.slate400,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
