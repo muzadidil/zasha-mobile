@@ -175,9 +175,10 @@ class _OrderBiddingContentState extends ConsumerState<OrderBiddingContent>
       case OrderBerjalanEvent() ||
           MitraLocationUpdatedEvent() ||
           MitraMenujuLokasiEvent() ||
-          RincianItemDikoreksiEvent():
+          RincianItemDikoreksiEvent() ||
+          RincianItemKatalogDikoreksiEvent():
         // Belum relevan sebelum sepakat (belum ada pickup items utk
-        // dikoreksi mitra) — ignore, sama seperti 2 event lain di grup ini.
+        // dikoreksi mitra) — ignore, sama seperti event lain di grup ini.
         break;
     }
   }

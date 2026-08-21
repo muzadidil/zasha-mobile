@@ -284,6 +284,44 @@ class BiddingRepository {
     }
   }
 
+  /// Case-19 — versi KATALOG dari [kunciPickupItem] (order produk
+  /// `jastip_produk`, bukan Jastip Custom). `hargaAjuanOverride` null =
+  /// terima nominal ajuan kurir apa adanya. Sama-sama final sekali dikunci
+  /// (422 kalau dipanggil lagi).
+  Future<BiddingOrder> kunciItem(
+    String uuid,
+    int itemId, {
+    int? hargaAjuanOverride,
+  }) async {
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.jastipKunciItem(uuid, itemId),
+        data: {
+          'harga_ajuan_override': ?hargaAjuanOverride,
+        },
+      );
+      final data = response.data as Map<String, dynamic>;
+      return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal mengunci harga item.');
+    }
+  }
+
+  /// Case-19 — versi KATALOG dari [tolakPickupItem]. Item jadi
+  /// `status=ditolak`, di-drop dari subtotal/total di response, order
+  /// TIDAK otomatis batal kecuali semua item ditolak (logic di backend).
+  Future<BiddingOrder> tolakItem(String uuid, int itemId) async {
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.jastipTolakItem(uuid, itemId),
+      );
+      final data = response.data as Map<String, dynamic>;
+      return BiddingOrder.fromJson(data['order'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _toApiException(e, fallback: 'Gagal menolak item.');
+    }
+  }
+
   Future<BiddingStatusResult> getStatus(String uuid) async {
     try {
       final response = await _dio.get(ApiEndpoints.biddingStatus(uuid));

@@ -212,4 +212,15 @@ class ApiEndpoints {
   // Backend: OrderApiController::tolakPickupItem().
   static String biddingTolakPickupItem(String uuid, int itemId) =>
       '/v1/bidding/orders/$uuid/pickup-items/$itemId/tolak';
+
+  // Case-19 — versi KATALOG dari 2 endpoint pickup-item di atas (order
+  // produk `jastip_produk`, bukan Jastip Custom). Body & semantik SAMA
+  // persis (harga_ajuan_override nullable / tolak body kosong), cuma beda
+  // path & guard status backend. Backend: JastipOrderApiController::
+  // kunciItem()/tolakItem().
+  static String jastipKunciItem(String uuid, int itemId) =>
+      '/v1/pelanggan/jastip/orders/$uuid/items/$itemId/kunci';
+
+  static String jastipTolakItem(String uuid, int itemId) =>
+      '/v1/pelanggan/jastip/orders/$uuid/items/$itemId/tolak';
 }

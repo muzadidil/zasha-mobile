@@ -148,8 +148,82 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         _fetchStatus();
       case OrderBerjalanEvent():
         _fetchStatus();
+      case RincianItemKatalogDikoreksiEvent():
+        // Case-19 — kurir ajukan koreksi harga 1 item. Refetch status penuh
+        // (bukan patch lokal) supaya `_order.jastipItems` konsisten dengan
+        // server — banner koreksi diturunkan langsung dari state itu di
+        // build(), bukan queue event terpisah (lebih tahan restart app
+        // daripada pola _koreksiQueue di matched_screen.dart).
+        _fetchStatus();
       default:
         break;
+    }
+  }
+
+  // ─── Koreksi harga per item (case-19) ───────────────────────────────────
+
+  bool _kunciTolakBusy = false;
+
+  Future<void> _kunciItem(JastipItemRef item) async {
+    setState(() => _kunciTolakBusy = true);
+    try {
+      await ref.read(biddingRepositoryProvider).kunciItem(widget.uuid, item.id);
+      await _fetchStatus();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      // 422 kemungkinan besar item sudah keburu dikunci (lazy-expiry server
+      // duluan) — bukan error nyata, cukup refresh diam-diam.
+      if (e.statusCode == 422) {
+        await _fetchStatus();
+      } else {
+        _showError(e.message);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showError(userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _kunciTolakBusy = false);
+    }
+  }
+
+  Future<void> _tolakItem(JastipItemRef item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tolak Item Ini?'),
+        content: Text(
+          '${item.nama} tidak akan dihitung di pesananmu. Item lain tetap lanjut.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Tolak', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _kunciTolakBusy = true);
+    try {
+      await ref.read(biddingRepositoryProvider).tolakItem(widget.uuid, item.id);
+      await _fetchStatus();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 422) {
+        await _fetchStatus();
+      } else {
+        _showError(e.message);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showError(userFriendlyError(e));
+    } finally {
+      if (mounted) setState(() => _kunciTolakBusy = false);
     }
   }
 
@@ -420,6 +494,24 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                 ),
               ),
               const SizedBox(height: 14),
+              // Case-19 — banner koreksi harga item, diturunkan LANGSUNG
+              // dari state order (bukan queue event lokal) supaya tetap
+              // konsisten walau app baru dibuka/di-resume setelah event
+              // Pusher lewat. Tampil di ATAS konten status apa pun selama
+              // masih ada item 'pending' — order bisa di status
+              // sepakat/berjalan saat ini terjadi.
+              for (final item
+                  in (order.jastipItems ?? const <JastipItemRef>[])
+                      .where((it) => it.ajuanMasihPending))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _KoreksiHargaBanner(
+                    item: item,
+                    busy: _kunciTolakBusy,
+                    onKunci: () => _kunciItem(item),
+                    onTolak: () => _tolakItem(item),
+                  ),
+                ),
               ..._statusContent(order),
             ],
           ),
@@ -2012,6 +2104,105 @@ class _MultiPesananNotice extends StatelessWidget {
                 height: 1.4,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Case-19 — banner ajuan koreksi harga 1 item dari kurir yang lagi
+/// belanja. BEDA dari pola case-32 (Jastip Custom, `matched_screen.dart`
+/// `_buildKoreksiBanner`): PUNYA tombol Tolak eksplisit (case-19 §3
+/// mensyaratkan approve/reject per item, bukan cuma diam/kunci).
+class _KoreksiHargaBanner extends StatelessWidget {
+  final JastipItemRef item;
+  final bool busy;
+  final VoidCallback onKunci;
+  final VoidCallback onTolak;
+
+  const _KoreksiHargaBanner({
+    required this.item,
+    required this.busy,
+    required this.onKunci,
+    required this.onTolak,
+  });
+
+  static String _rupiah(int amount) {
+    final s = amount.toString();
+    final buf = StringBuffer('Rp ');
+    final mod = s.length % 3;
+    for (int i = 0; i < s.length; i++) {
+      if (i != 0 && (i - mod) % 3 == 0) buf.write('.');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hargaBaru = item.hargaAjuan ?? item.harga;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.info_outline_rounded,
+                  color: Colors.orange, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Kurir ajukan harga baru untuk "${item.nama}"',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.slate800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${_rupiah(item.harga)} → ${_rupiah(hargaBaru)}  (×${item.qty})',
+            style: const TextStyle(fontSize: 13, color: AppColors.slate600),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Diam saja = otomatis disepakati dalam 60 detik.',
+            style: TextStyle(fontSize: 11, color: AppColors.slate400),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onTolak,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                  child: const Text('Tolak'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: busy ? null : onKunci,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                  ),
+                  child: const Text('Kunci Harga Ini'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

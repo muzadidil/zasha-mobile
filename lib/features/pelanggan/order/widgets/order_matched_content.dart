@@ -274,6 +274,12 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
         // sinkron sehingga `onOrderUpdated` meneruskan state terbaru ke
         // host, TIDAK crash/ignore diam-diam.
         _poll();
+      case RincianItemKatalogDikoreksiEvent():
+        // Case-19, versi KATALOG. Sama seperti RincianItemDikoreksiEvent di
+        // atas — host ini belum punya banner dedicated (ada di
+        // jastip_order_screen.dart), minimal refetch biar state tetap
+        // sinkron.
+        _poll();
     }
   }
 

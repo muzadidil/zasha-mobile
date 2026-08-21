@@ -239,6 +239,16 @@ class PusherService {
               () => RincianItemDikoreksiEvent.fromJson(_payload(e)),
               'RincianItemDikoreksi',
             )),
+        // Case-19 — versi KATALOG dari RincianItemDikoreksi di atas (order
+        // produk, bukan Jastip Custom pickup bebas). Event & payload
+        // TERPISAH (nama field beda: nama_produk/harga_lama/harga_ajuan vs
+        // nama_item/harga_satuan_lama/harga_satuan_baru) — JANGAN disatukan
+        // dengan RincianItemDikoreksiEvent, beda bentuk data.
+        ch.bind('RincianItemKatalogDikoreksi').listen((e) => _safeEmit(
+              controller,
+              () => RincianItemKatalogDikoreksiEvent.fromJson(_payload(e)),
+              'RincianItemKatalogDikoreksi',
+            )),
       ]);
 
       entry = _OrderChannelEntry(
@@ -639,6 +649,55 @@ class RincianItemDikoreksiEvent extends OrderRealtimeEvent {
       hargaSatuanLama: (json['harga_satuan_lama'] as num?)?.toInt() ?? 0,
       hargaSatuanBaru: (json['harga_satuan_baru'] as num?)?.toInt() ?? 0,
       lokasiNama: (json['lokasi_nama'] ?? '') as String,
+      status: (json['status'] ?? '') as String,
+      koreksiExpiredAt: _parseDate(json['koreksi_expired_at']),
+    );
+  }
+}
+
+/// `RincianItemKatalogDikoreksi` — case-19, versi KATALOG dari
+/// [RincianItemDikoreksiEvent] (order produk dari `jastip_produk`, BUKAN
+/// Jastip Custom pickup bebas). Payload dari
+/// `app/Events/RincianItemKatalogDikoreksi.php`: order_uuid, item_id,
+/// nama_produk, qty, harga_lama, harga_ajuan, warung_id, status,
+/// koreksi_expired_at. Beda dari versi pickup: field bernama
+/// `nama_produk`/`harga_lama`/`harga_ajuan` (bukan
+/// `nama_item`/`harga_satuan_lama`/`harga_satuan_baru`), dan punya
+/// `warung_id` (order katalog boleh 1 toko banyak warung). PUNYA aksi
+/// tolak (beda dari versi pickup yang cuma diam/edit — lihat case-19 §
+/// "Item DENGAN ajuan harga → pelanggan approve/reject PER PRODUK").
+class RincianItemKatalogDikoreksiEvent extends OrderRealtimeEvent {
+  final String orderUuid;
+  final int itemId;
+  final String namaProduk;
+  final int qty;
+  final int hargaLama;
+  final int hargaAjuan;
+  final int? warungId;
+  final String status;
+  final DateTime? koreksiExpiredAt;
+
+  const RincianItemKatalogDikoreksiEvent({
+    required this.orderUuid,
+    required this.itemId,
+    required this.namaProduk,
+    required this.qty,
+    required this.hargaLama,
+    required this.hargaAjuan,
+    this.warungId,
+    required this.status,
+    required this.koreksiExpiredAt,
+  });
+
+  factory RincianItemKatalogDikoreksiEvent.fromJson(Map<String, dynamic> json) {
+    return RincianItemKatalogDikoreksiEvent(
+      orderUuid: (json['order_uuid'] ?? '') as String,
+      itemId: (json['item_id'] as num?)?.toInt() ?? 0,
+      namaProduk: (json['nama_produk'] ?? '') as String,
+      qty: (json['qty'] as num?)?.toInt() ?? 0,
+      hargaLama: (json['harga_lama'] as num?)?.toInt() ?? 0,
+      hargaAjuan: (json['harga_ajuan'] as num?)?.toInt() ?? 0,
+      warungId: (json['warung_id'] as num?)?.toInt(),
       status: (json['status'] ?? '') as String,
       koreksiExpiredAt: _parseDate(json['koreksi_expired_at']),
     );

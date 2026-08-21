@@ -1865,7 +1865,8 @@ class _BiddingScreenState extends ConsumerState<_BiddingScreen>
       case OrderBerjalanEvent() ||
           MitraLocationUpdatedEvent() ||
           MitraMenujuLokasiEvent() ||
-          RincianItemDikoreksiEvent():
+          RincianItemDikoreksiEvent() ||
+          RincianItemKatalogDikoreksiEvent():
         // Tidak relevan di bidding screen (status pre-sepakat) — diabaikan.
         break;
     }

@@ -288,6 +288,12 @@ class _MatchedScreenState extends ConsumerState<MatchedScreen>
           _koreksiQueue.removeWhere((e) => e.itemId == event.itemId);
           _koreksiQueue.add(event);
         });
+      case RincianItemKatalogDikoreksiEvent():
+        // Case-19 — versi KATALOG, order jastip produk. Screen ini dipakai
+        // bidding biasa + Jastip Custom; order katalog trackingnya di
+        // jastip_order_screen.dart (banner koreksi ditangani di sana).
+        // Ignore di sini, pola sama TawaranMasukEvent di atas.
+        break;
     }
   }
 

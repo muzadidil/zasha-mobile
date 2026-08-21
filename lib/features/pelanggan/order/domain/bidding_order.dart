@@ -222,6 +222,70 @@ class PickupPoint {
   }
 }
 
+/// Satu item produk katalog di dalam order Jastip (case-19) — versi TYPED
+/// dari data yang sebelumnya cuma masuk `BiddingOrder.rincian` (dynamic,
+/// diparse ad-hoc jadi `_ItemVm` di jastip_order_screen.dart tanpa id/
+/// status ajuan). Dipakai KHUSUS untuk banner koreksi harga kurir — beda
+/// dari [PickupItem] (Jastip Custom, case-32): field beda nama
+/// (`produk_id`/`warung_id` vs teks bebas), endpoint kunci/tolak beda.
+class JastipItemRef {
+  final int id;
+  final int? produkId;
+  final int? warungId;
+  final String nama;
+  final String? fotoUrl;
+  final int qty;
+  final int harga;
+  final int subtotal;
+  final int? hargaAjuan;
+  final String? statusAjuan;
+  final DateTime? koreksiExpiredAt;
+
+  const JastipItemRef({
+    required this.id,
+    required this.nama,
+    required this.qty,
+    required this.harga,
+    required this.subtotal,
+    this.produkId,
+    this.warungId,
+    this.fotoUrl,
+    this.hargaAjuan,
+    this.statusAjuan,
+    this.koreksiExpiredAt,
+  });
+
+  /// Status efektif — lazy-expiry SAMA seperti backend
+  /// (OrderJastipItem::statusEfektif()): 'pending' yang koreksiExpiredAt
+  /// sudah lewat dianggap 'dikunci' otomatis.
+  String? get statusAjuanEfektif {
+    if (statusAjuan == 'pending' &&
+        koreksiExpiredAt != null &&
+        DateTime.now().isAfter(koreksiExpiredAt!)) {
+      return 'dikunci';
+    }
+    return statusAjuan;
+  }
+
+  bool get ajuanMasihPending => statusAjuanEfektif == 'pending';
+
+  factory JastipItemRef.fromJson(Map<String, dynamic> json) {
+    return JastipItemRef(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      produkId: (json['produk_id'] as num?)?.toInt(),
+      warungId: (json['warung_id'] as num?)?.toInt(),
+      nama: (json['nama'] ?? '') as String,
+      fotoUrl: json['foto_url'] as String?,
+      qty: (json['qty'] as num?)?.toInt() ?? 0,
+      harga: (json['harga'] as num?)?.toInt() ?? 0,
+      subtotal: (json['subtotal'] as num?)?.toInt() ?? 0,
+      hargaAjuan: (json['harga_ajuan'] as num?)?.toInt(),
+      statusAjuan: json['status_ajuan'] as String?,
+      koreksiExpiredAt: BiddingOrder._parseDate(json['koreksi_expired_at']),
+    );
+  }
+}
+
 class BiddingOrder {
   /// Integer primary key dari backend. Dipakai oleh endpoint chat
   /// (`/v1/chat/{order}/...` + channel `private-chat.order.{id}`) yang
@@ -234,6 +298,12 @@ class BiddingOrder {
   final String? title;
   final String? deskripsi;
   final dynamic rincian;
+  // Case-19 — versi TYPED dari `rincian` untuk order katalog SAJA (null
+  // untuk Jastip Custom/bidding biasa yang tidak punya jastip_items).
+  // Dipakai banner koreksi harga — JANGAN dipakai untuk render rincian
+  // biasa, `rincian`/`_ItemVm` yang sudah ada tetap sumber tampilan utama
+  // supaya tidak dobel-refactor di luar scope case-19.
+  final List<JastipItemRef>? jastipItems;
   final int hargaAjuan;
   final int? hargaSepakat;
   final double komisi;
@@ -317,6 +387,7 @@ class BiddingOrder {
     this.title,
     this.deskripsi,
     this.rincian,
+    this.jastipItems,
     required this.hargaAjuan,
     this.hargaSepakat,
     required this.komisi,
@@ -385,6 +456,12 @@ class BiddingOrder {
       title: json['title'] as String?,
       deskripsi: json['deskripsi'] as String?,
       rincian: json['rincian'] ?? json['jastip_items'],
+      jastipItems: json['jastip_items'] is List
+          ? (json['jastip_items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(JastipItemRef.fromJson)
+              .toList(growable: false)
+          : null,
       hargaAjuan: (json['harga_ajuan'] as num).toInt(),
       hargaSepakat: (json['harga_sepakat'] as num?)?.toInt(),
       komisi: _toDouble(json['komisi']),
