@@ -8,8 +8,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 // Peta tracking katalog memakai widget rute BERSAMA (case-28) — bukan lagi
 // implementasi peta sendiri. Pola sama matched_screen.dart.
+// `show` WAJIB — zasha_core juga mengekspor AppColors (palet GELAP) yang
+// akan bentrok dengan AppColors milik zasha_mobile (palet TERANG).
 import 'package:zasha_core/zasha_core.dart'
-    show RouteTrackingMap, GayaTitikJemput;
+    show RouteTrackingMap, GayaTitikJemput, QuickReplyChips, QuickReview;
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/endpoints.dart';
@@ -56,6 +58,28 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   bool _submittingRating = false;
   bool _ratingDone = false;
   String? _ratingError;
+
+  /// Ulasan cepat yang sedang dipilih (mode radio, QuickReplyChips di
+  /// zasha_core). Ikut ditulis ke _komentarCtrl — tidak ada kolom baru di
+  /// backend, tetap satu string `komentar`.
+  String? _ulasanCepat;
+
+  /// Tap chip: isi/kosongkan kolom komentar tanpa menimpa teks yang
+  /// diketik user secara manual (itu digeser ke baris bawah).
+  void _pilihUlasanCepat(String? teks) {
+    final manual = _komentarCtrl.text.trim() == (_ulasanCepat ?? '')
+        ? ''
+        : _komentarCtrl.text.trim();
+
+    setState(() {
+      _ulasanCepat = teks;
+      _ratingError = null;
+      _komentarCtrl.text = [?teks, if (manual.isNotEmpty) manual].join('\n');
+      _komentarCtrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: _komentarCtrl.text.length),
+      );
+    });
+  }
 
   StreamSubscription<OrderRealtimeEvent>? _pusherSub;
 
@@ -124,8 +148,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   void _subscribeRealtime() async {
     try {
-      final stream =
-          await PusherService.instance.subscribeOrder(widget.uuid);
+      final stream = await PusherService.instance.subscribeOrder(widget.uuid);
       if (!mounted) {
         // Race: dispose() jalan selama await. dispose sudah unsubscribe sekali,
         // tapi subscribeOrder ini baru increment ref SETELAH itu → kompensasi
@@ -289,7 +312,9 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       _ratingError = null;
     });
     try {
-      await ref.read(biddingRepositoryProvider).rateOrder(
+      await ref
+          .read(biddingRepositoryProvider)
+          .rateOrder(
             widget.uuid,
             bintang: _bintang,
             komentar: _komentarCtrl.text.trim().isEmpty
@@ -314,8 +339,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Batalkan order?',
-            style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text(
+          'Batalkan order?',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
         content: const Text('Order yang dibatalkan tidak bisa dipulihkan.'),
         actions: [
           TextButton(
@@ -324,8 +351,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, batalkan',
-                style: TextStyle(color: AppColors.danger)),
+            child: const Text(
+              'Ya, batalkan',
+              style: TextStyle(color: AppColors.danger),
+            ),
           ),
         ],
       ),
@@ -336,11 +365,13 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   void _showError(String msg) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(msg),
-        backgroundColor: AppColors.danger,
-        behavior: SnackBarBehavior.floating,
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   static String _dioError(DioException e, String fallback) {
@@ -377,12 +408,14 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   }
 
   AppBar _plainAppBar() => AppBar(
-        backgroundColor: AppColors.navyDark,
-        foregroundColor: Colors.white,
-        title: const Text('Order Jastip',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        elevation: 0,
-      );
+    backgroundColor: AppColors.navyDark,
+    foregroundColor: Colors.white,
+    title: const Text(
+      'Order Jastip',
+      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    ),
+    elevation: 0,
+  );
 
   Widget _buildBody() {
     if (_loading) {
@@ -502,8 +535,9 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
               // masih ada item 'pending' — order bisa di status
               // sepakat/berjalan saat ini terjadi.
               for (final item
-                  in (order.jastipItems ?? const <JastipItemRef>[])
-                      .where((it) => it.ajuanMasihPending))
+                  in (order.jastipItems ?? const <JastipItemRef>[]).where(
+                    (it) => it.ajuanMasihPending,
+                  ))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: _KoreksiHargaBanner(
@@ -543,30 +577,30 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── mencari ───────────────────────────────────────────────────────────────
 
   List<Widget> _mencariContent(BiddingOrder order) => [
-        _JastipTimeline(status: order.status),
-        const SizedBox(height: 32),
-        const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
-        const SizedBox(height: 24),
-        const Text(
-          'Menghubungi toko…',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Toko sedang menyiapkan ongkir untuk ordermu.\nMohon tunggu sebentar.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: AppColors.slate400),
-        ),
-        const SizedBox(height: 40),
-        _buildOrderSummaryCard(order),
-        const SizedBox(height: 24),
-        _CancelButton(loading: _cancelling, onTap: _batalkan),
-      ];
+    _JastipTimeline(status: order.status),
+    const SizedBox(height: 32),
+    const Center(child: _PulsingIcon(icon: Icons.phone_in_talk_rounded)),
+    const SizedBox(height: 24),
+    const Text(
+      'Menghubungi toko…',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: AppColors.navyDark,
+      ),
+    ),
+    const SizedBox(height: 8),
+    const Text(
+      'Toko sedang menyiapkan ongkir untuk ordermu.\nMohon tunggu sebentar.',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 13, color: AppColors.slate400),
+    ),
+    const SizedBox(height: 40),
+    _buildOrderSummaryCard(order),
+    const SizedBox(height: 24),
+    _CancelButton(loading: _cancelling, onTap: _batalkan),
+  ];
 
   // ── nego → menunggu kurir ────────────────────────────────────────────────
 
@@ -577,105 +611,115 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   /// sudah diambil dan harganya tidak berubah walau yang mengantar kurir lain.
   /// Tombol batal tetap ada supaya pelanggan tidak terkunci menunggu.
   List<Widget> _menungguKurirContent(BiddingOrder order) => [
-        _JastipTimeline(status: order.status),
-        const SizedBox(height: 32),
-        const Center(child: _PulsingIcon(icon: Icons.delivery_dining_rounded)),
-        const SizedBox(height: 24),
-        const Text(
-          'Mencari kurir…',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Toko sedang mengantar pesanan lain, jadi pesananmu\n'
-          'ditawarkan ke kurir terdekat. Ongkirmu tidak berubah.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: AppColors.slate400),
-        ),
-        const SizedBox(height: 40),
-        _buildOrderSummaryCard(order),
-        const SizedBox(height: 24),
-        _CancelButton(loading: _cancelling, onTap: _batalkan),
-      ];
+    _JastipTimeline(status: order.status),
+    const SizedBox(height: 32),
+    const Center(child: _PulsingIcon(icon: Icons.delivery_dining_rounded)),
+    const SizedBox(height: 24),
+    const Text(
+      'Mencari kurir…',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: AppColors.navyDark,
+      ),
+    ),
+    const SizedBox(height: 8),
+    const Text(
+      'Toko sedang mengantar pesanan lain, jadi pesananmu\n'
+      'ditawarkan ke kurir terdekat. Ongkirmu tidak berubah.',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 13, color: AppColors.slate400),
+    ),
+    const SizedBox(height: 40),
+    _buildOrderSummaryCard(order),
+    const SizedBox(height: 24),
+    _CancelButton(loading: _cancelling, onTap: _batalkan),
+  ];
 
   // ── nego ──────────────────────────────────────────────────────────────────
 
   List<Widget> _negoContent(BiddingOrder order) => [
-        _JastipTimeline(status: order.status),
-        const SizedBox(height: 8),
-        _buildOrderSummaryCard(order),
-        const SizedBox(height: 16),
-        _buildRincianOngkirCard(
-          order,
-          ongkir: order.hargaAjuan,
-          ongkirLabel: 'Ongkos kirim',
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _rejecting || _accepting ? null : _tolakOngkir,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.danger),
-                  foregroundColor: AppColors.danger,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _rejecting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.danger),
-                      )
-                    : const Text('Tolak',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+    _JastipTimeline(status: order.status),
+    const SizedBox(height: 8),
+    _buildOrderSummaryCard(order),
+    const SizedBox(height: 16),
+    _buildRincianOngkirCard(
+      order,
+      ongkir: order.hargaAjuan,
+      ongkirLabel: 'Ongkos kirim',
+    ),
+    const SizedBox(height: 16),
+    Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: _rejecting || _accepting ? null : _tolakOngkir,
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: AppColors.danger),
+              foregroundColor: AppColors.danger,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: ElevatedButton(
-                onPressed: _accepting || _rejecting ? null : _terimaOngkir,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.success,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                child: _accepting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Text('Terima Ongkir',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 15)),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Center(
-          child: TextButton(
-            onPressed: _cancelling ? null : _batalkan,
-            child: const Text('Batalkan order',
-                style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+            child: _rejecting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.danger,
+                    ),
+                  )
+                : const Text(
+                    'Tolak',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
           ),
         ),
-      ];
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: ElevatedButton(
+            onPressed: _accepting || _rejecting ? null : _terimaOngkir,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.success,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
+            ),
+            child: _accepting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    'Terima Ongkir',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+          ),
+        ),
+      ],
+    ),
+    const SizedBox(height: 8),
+    Center(
+      child: TextButton(
+        onPressed: _cancelling ? null : _batalkan,
+        child: const Text(
+          'Batalkan order',
+          style: TextStyle(color: AppColors.slate400, fontSize: 12),
+        ),
+      ),
+    ),
+  ];
 
   /// Kartu rincian ongkir + harga produk + total — pola sama dipakai di
   /// nego, sepakat, dan berjalan (extract dari tampilan nego yang sudah ada).
@@ -706,8 +750,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         children: [
           Row(
             children: [
-              const Icon(Icons.local_shipping_rounded,
-                  color: AppColors.gold, size: 18),
+              const Icon(
+                Icons.local_shipping_rounded,
+                color: AppColors.gold,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               const Text(
                 'Ongkir dari toko',
@@ -723,9 +770,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(ongkirLabel,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.slate600)),
+              Text(
+                ongkirLabel,
+                style: const TextStyle(fontSize: 13, color: AppColors.slate600),
+              ),
               Text(
                 _rupiahFormat(ongkir),
                 style: const TextStyle(
@@ -741,22 +789,31 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Harga produk',
-                    style: TextStyle(fontSize: 13, color: AppColors.slate600)),
-                Text(_rupiahFormat(produkTotal),
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.slate600)),
+                const Text(
+                  'Harga produk',
+                  style: TextStyle(fontSize: 13, color: AppColors.slate600),
+                ),
+                Text(
+                  _rupiahFormat(produkTotal),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.slate600,
+                  ),
+                ),
               ],
             ),
             const Divider(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Total',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark)),
+                const Text(
+                  'Total',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
                 Text(
                   _rupiahFormat(total!),
                   style: const TextStyle(
@@ -794,8 +851,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             color: AppColors.navyDark.withValues(alpha: 0.08),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.shopping_bag_rounded,
-              color: AppColors.navyDark, size: 44),
+          child: const Icon(
+            Icons.shopping_bag_rounded,
+            color: AppColors.navyDark,
+            size: 44,
+          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -853,8 +913,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             color: AppColors.success.withValues(alpha: 0.12),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.check_circle_rounded,
-              color: AppColors.success, size: 44),
+          child: const Icon(
+            Icons.check_circle_rounded,
+            color: AppColors.success,
+            size: 44,
+          ),
         ),
       ),
       const SizedBox(height: 12),
@@ -902,108 +965,130 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
 
   List<Widget> _ratingContent() {
     return [
-        const _JastipTimeline(status: 'selesai'),
-        const SizedBox(height: 16),
-        Center(
-          child: Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: AppColors.gold.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.star_rounded,
-                color: AppColors.gold, size: 44),
+      const _JastipTimeline(status: 'selesai'),
+      const SizedBox(height: 16),
+      Center(
+        child: Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(
+            color: AppColors.gold.withValues(alpha: 0.15),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.star_rounded,
+            color: AppColors.gold,
+            size: 44,
           ),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Order selesai!',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Order selesai!',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyDark,
         ),
-        const SizedBox(height: 4),
-        const Text(
-          'Beri rating untuk mitra kamu.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: AppColors.slate400),
-        ),
-        const SizedBox(height: 28),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(5, (i) {
-            final filled = i < _bintang;
-            return GestureDetector(
-              onTap: () => setState(() => _bintang = i + 1),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Icon(
-                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                  color: AppColors.gold,
-                  size: 40,
-                ),
+      ),
+      const SizedBox(height: 4),
+      const Text(
+        'Beri rating untuk mitra kamu.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 13, color: AppColors.slate400),
+      ),
+      const SizedBox(height: 28),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: List.generate(5, (i) {
+          final filled = i < _bintang;
+          return GestureDetector(
+            // Ganti bintang → daftar ulasan cepat ikut berubah, jadi
+            // pilihan lama dibatalkan (bisa jadi tidak ada di daftar baru).
+            onTap: () {
+              setState(() => _bintang = i + 1);
+              _pilihUlasanCepat(null);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Icon(
+                filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: AppColors.gold,
+                size: 40,
               ),
-            );
-          }),
-        ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _komentarCtrl,
-          maxLines: 3,
-          maxLength: 500,
-          decoration: InputDecoration(
-            hintText: 'Komentar (opsional)',
-            hintStyle:
-                TextStyle(color: AppColors.slate400.withValues(alpha: 0.7)),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.slate200),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.slate200),
-            ),
+          );
+        }),
+      ),
+      const SizedBox(height: 16),
+      QuickReplyChips(
+        options: QuickReview.untukMitra(_bintang),
+        selected: _ulasanCepat,
+        enabled: !_submittingRating,
+        onSelected: _pilihUlasanCepat,
+      ),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _komentarCtrl,
+        maxLines: 3,
+        maxLength: 500,
+        decoration: InputDecoration(
+          hintText: 'Komentar (opsional)',
+          hintStyle: TextStyle(
+            color: AppColors.slate400.withValues(alpha: 0.7),
+          ),
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.slate200),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.slate200),
           ),
         ),
-        if (_ratingError != null) ...[
-          const SizedBox(height: 8),
-          Text(_ratingError!,
-              style: const TextStyle(color: AppColors.danger, fontSize: 12)),
-        ],
-        const SizedBox(height: 16),
-        ElevatedButton(
-          onPressed: (_bintang == 0 || _submittingRating) ? null : _submitRating,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.navyDark,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-            elevation: 0,
+      ),
+      if (_ratingError != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _ratingError!,
+          style: const TextStyle(color: AppColors.danger, fontSize: 12),
+        ),
+      ],
+      const SizedBox(height: 16),
+      ElevatedButton(
+        onPressed: (_bintang == 0 || _submittingRating) ? null : _submitRating,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.navyDark,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-          child: _submittingRating
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white),
-                )
-              : const Text('Kirim Rating',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 15)),
+          elevation: 0,
         ),
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: () => context.go('/riwayat'),
-          child: const Text('Lewati'),
-        ),
-      ];
+        child: _submittingRating
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Text(
+                'Kirim Rating',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              ),
+      ),
+      const SizedBox(height: 12),
+      TextButton(
+        onPressed: () => context.go('/riwayat'),
+        child: const Text('Lewati'),
+      ),
+    ];
   }
 
   Widget _buildRatingDoneView() {
@@ -1013,15 +1098,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.favorite_rounded,
-                color: AppColors.danger, size: 64),
+            const Icon(
+              Icons.favorite_rounded,
+              color: AppColors.danger,
+              size: 64,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Terima kasih!',
               style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyDark),
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppColors.navyDark,
+              ),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -1036,12 +1125,17 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                 backgroundColor: AppColors.navyDark,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 32, vertical: 14),
+                  horizontal: 32,
+                  vertical: 14,
+                ),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
-              child: const Text('Kembali ke Beranda',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text(
+                'Kembali ke Beranda',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
@@ -1052,51 +1146,49 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   // ── batal / expired ───────────────────────────────────────────────────────
 
   List<Widget> _batalContent(BiddingOrder order) => [
-        const SizedBox(height: 16),
-        Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.cancel_rounded,
-                  color: AppColors.danger, size: 64),
-              const SizedBox(height: 16),
-              Text(
-                order.status == 'expired'
-                    ? 'Order expired'
-                    : 'Order dibatalkan',
-                style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navyDark),
-              ),
-              if (order.batalReason != null &&
-                  order.batalReason!.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  order.batalReason!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: AppColors.slate600, fontSize: 13),
-                ),
-              ],
-              const SizedBox(height: 32),
-              ElevatedButton(
-                onPressed: () => context.go('/jastip'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navyDark,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 32, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text('Pesan lagi',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-              ),
-            ],
+    const SizedBox(height: 16),
+    Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cancel_rounded, color: AppColors.danger, size: 64),
+          const SizedBox(height: 16),
+          Text(
+            order.status == 'expired' ? 'Order expired' : 'Order dibatalkan',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
           ),
-        ),
-      ];
+          if (order.batalReason != null && order.batalReason!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              order.batalReason!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.slate600, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 32),
+          ElevatedButton(
+            onPressed: () => context.go('/jastip'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navyDark,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'Pesan lagi',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    ),
+  ];
 
   // ── error state ───────────────────────────────────────────────────────────
 
@@ -1107,8 +1199,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off_rounded,
-                color: AppColors.slate400, size: 48),
+            const Icon(
+              Icons.cloud_off_rounded,
+              color: AppColors.slate400,
+              size: 48,
+            ),
             const SizedBox(height: 16),
             Text(
               _error ?? 'Gagal memuat status order.',
@@ -1128,7 +1223,8 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
                 backgroundColor: AppColors.navyDark,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: const Text('Coba lagi'),
             ),
@@ -1161,8 +1257,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
         children: [
           const Row(
             children: [
-              Icon(Icons.shopping_bag_rounded,
-                  color: AppColors.navyDark, size: 16),
+              Icon(
+                Icons.shopping_bag_rounded,
+                color: AppColors.navyDark,
+                size: 16,
+              ),
               SizedBox(width: 8),
               Text(
                 'Ringkasan Pesanan',
@@ -1176,30 +1275,35 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           ),
           const SizedBox(height: 12),
           if (items.isNotEmpty)
-            ...items.map((item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${item.qty}× ${item.nama}',
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.navyDark),
+            ...items.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${item.qty}× ${item.nama}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.navyDark,
                         ),
                       ),
-                      Text(
-                        _rupiahFormat(_itemSubtotal(item)),
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.slate600),
+                    ),
+                    Text(
+                      _rupiahFormat(_itemSubtotal(item)),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.slate600,
                       ),
-                    ],
-                  ),
-                ))
+                    ),
+                  ],
+                ),
+              ),
+            )
           else if (order.deskripsi != null && order.deskripsi!.isNotEmpty)
             Text(
               order.deskripsi!,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.slate600),
+              style: const TextStyle(fontSize: 13, color: AppColors.slate600),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1208,14 +1312,19 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.location_on_rounded,
-                    color: AppColors.slate400, size: 14),
+                const Icon(
+                  Icons.location_on_rounded,
+                  color: AppColors.slate400,
+                  size: 14,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     order.alamat,
                     style: const TextStyle(
-                        fontSize: 12, color: AppColors.slate600),
+                      fontSize: 12,
+                      color: AppColors.slate600,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1245,8 +1354,11 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
           );
         }
       },
-      icon: const Icon(Icons.picture_as_pdf_outlined,
-          size: 18, color: AppColors.gold),
+      icon: const Icon(
+        Icons.picture_as_pdf_outlined,
+        size: 18,
+        color: AppColors.gold,
+      ),
       label: const Text(
         'Download Nota PDF',
         style: TextStyle(
@@ -1258,9 +1370,7 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       style: OutlinedButton.styleFrom(
         side: const BorderSide(color: AppColors.slate200),
         padding: const EdgeInsets.symmetric(vertical: 10),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -1273,28 +1383,30 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
       if (rincian is List) {
         return rincian
             .whereType<Map<String, dynamic>>()
-            .map((m) => _ItemVm(
-                  nama: (m['nama'] as String?) ??
-                      (m['name'] as String?) ??
-                      '—',
-                  harga: (m['harga'] as num?)?.toInt() ??
-                      (m['price'] as num?)?.toInt() ??
-                      0,
-                  qty: (m['qty'] as num?)?.toInt() ?? 1,
-                  varians: (m['varians'] is List)
-                      ? (m['varians'] as List)
+            .map(
+              (m) => _ItemVm(
+                nama: (m['nama'] as String?) ?? (m['name'] as String?) ?? '—',
+                harga:
+                    (m['harga'] as num?)?.toInt() ??
+                    (m['price'] as num?)?.toInt() ??
+                    0,
+                qty: (m['qty'] as num?)?.toInt() ?? 1,
+                varians: (m['varians'] is List)
+                    ? (m['varians'] as List)
                           .whereType<Map<String, dynamic>>()
-                          .map((v) => _VarianVm(
-                                namaGroup: (v['nama_group'] as String?) ?? '',
-                                namaVarian: (v['nama_varian'] as String?) ?? '',
-                                subopsi: v['subopsi'] as String?,
-                                tambahHarga:
-                                    (v['tambah_harga'] as num?)?.toDouble() ??
-                                        0,
-                              ))
+                          .map(
+                            (v) => _VarianVm(
+                              namaGroup: (v['nama_group'] as String?) ?? '',
+                              namaVarian: (v['nama_varian'] as String?) ?? '',
+                              subopsi: v['subopsi'] as String?,
+                              tambahHarga:
+                                  (v['tambah_harga'] as num?)?.toDouble() ?? 0,
+                            ),
+                          )
                           .toList()
-                      : const [],
-                ))
+                    : const [],
+              ),
+            )
             .toList();
       }
     } catch (_) {}
@@ -1313,8 +1425,10 @@ class _JastipOrderScreenState extends ConsumerState<JastipOrderScreen>
   /// pelanggan sudah bayar varian di checkout. `_RincianItemRow` sudah
   /// menghitung ini dengan benar; helper ini menyamakan kartu lain.
   static int _itemSubtotal(_ItemVm item) {
-    final tambahHargaVarian =
-        item.varians.fold<double>(0, (s, v) => s + v.tambahHarga);
+    final tambahHargaVarian = item.varians.fold<double>(
+      0,
+      (s, v) => s + v.tambahHarga,
+    );
     return ((item.harga + tambahHargaVarian) * item.qty).round();
   }
 
@@ -1429,11 +1543,11 @@ class _JastipTimeline extends StatelessWidget {
 
   // Label singkat supaya tidak terpotong di HP kecil.
   static const _stages = [
-    (label: 'Hubungi\nToko',  statuses: ['mencari']),
-    (label: 'Nego\nOngkir',   statuses: ['nego']),
-    (label: 'Diambil',        statuses: ['sepakat']),
-    (label: 'Diproses',       statuses: ['berjalan']),
-    (label: 'Selesai',        statuses: ['selesai']),
+    (label: 'Hubungi\nToko', statuses: ['mencari']),
+    (label: 'Nego\nOngkir', statuses: ['nego']),
+    (label: 'Diambil', statuses: ['sepakat']),
+    (label: 'Diproses', statuses: ['berjalan']),
+    (label: 'Selesai', statuses: ['selesai']),
   ];
 
   int get _activeIndex {
@@ -1454,8 +1568,7 @@ class _JastipTimeline extends StatelessWidget {
           for (int i = 0; i < _stages.length; i++) ...[
             _StageNode(
               label: _stages[i].label,
-              done: i < active ||
-                  (i == active && active == _stages.length - 1),
+              done: i < active || (i == active && active == _stages.length - 1),
               active: i == active && active < _stages.length - 1,
             ),
             if (i < _stages.length - 1)
@@ -1466,9 +1579,7 @@ class _JastipTimeline extends StatelessWidget {
                   child: Container(
                     height: 2,
                     decoration: BoxDecoration(
-                      color: i < active
-                          ? AppColors.navy
-                          : AppColors.slate200,
+                      color: i < active ? AppColors.navy : AppColors.slate200,
                       borderRadius: BorderRadius.circular(1),
                     ),
                   ),
@@ -1512,8 +1623,8 @@ class _StageNode extends StatelessWidget {
               border: active
                   ? Border.all(color: AppColors.gold, width: 2.5)
                   : done
-                      ? null
-                      : Border.all(color: AppColors.slate200, width: 1.5),
+                  ? null
+                  : Border.all(color: AppColors.slate200, width: 1.5),
               boxShadow: active
                   ? [
                       BoxShadow(
@@ -1525,20 +1636,19 @@ class _StageNode extends StatelessWidget {
                   : null,
             ),
             child: done
-                ? const Icon(Icons.check_rounded,
-                    size: 14, color: Colors.white)
+                ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
                 : active
-                    ? Center(
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.gold,
-                          ),
-                        ),
-                      )
-                    : null,
+                ? Center(
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.gold,
+                      ),
+                    ),
+                  )
+                : null,
           ),
           const SizedBox(height: 5),
           Text(
@@ -1553,8 +1663,8 @@ class _StageNode extends StatelessWidget {
               color: active
                   ? AppColors.navyDark
                   : done
-                      ? AppColors.slate600
-                      : AppColors.slate400,
+                  ? AppColors.slate600
+                  : AppColors.slate400,
             ),
           ),
         ],
@@ -1583,9 +1693,10 @@ class _PulsingIconState extends State<_PulsingIcon>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
-    _scale = Tween<double>(begin: 0.85, end: 1.15).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
-    );
+    _scale = Tween<double>(
+      begin: 0.85,
+      end: 1.15,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
   }
 
   @override
@@ -1605,8 +1716,11 @@ class _PulsingIconState extends State<_PulsingIcon>
           color: AppColors.navyDark.withValues(alpha: 0.08),
           shape: BoxShape.circle,
         ),
-        child: const Icon(Icons.phone_in_talk_rounded,
-            color: AppColors.navyDark, size: 44),
+        child: const Icon(
+          Icons.phone_in_talk_rounded,
+          color: AppColors.navyDark,
+          size: 44,
+        ),
       ),
     );
   }
@@ -1624,18 +1738,18 @@ class _KontakMitraButtons extends StatelessWidget {
   Future<void> _telepon(BuildContext context) async {
     final hp = order.zasha?.hp;
     if (hp == null || hp.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Nomor mitra belum tersedia.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nomor mitra belum tersedia.')),
+      );
       return;
     }
     final uri = Uri.parse('tel:$hp');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     } else if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Tidak bisa membuka aplikasi telepon.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tidak bisa membuka aplikasi telepon.')),
+      );
     }
   }
 
@@ -1649,13 +1763,13 @@ class _KontakMitraButtons extends StatelessWidget {
             // wajib > 0; kalau 0 (backend tidak kirim) tombol disable.
             onPressed: order.id > 0
                 ? () => context.push(
-                      '/orders/${order.id}/chat',
-                      extra: {
-                        'mitraNama': order.zasha?.nama,
-                        'kota': order.zasha?.kotaSnippet,
-                        'jarakKm': order.zasha?.jarakKm,
-                      },
-                    )
+                    '/orders/${order.id}/chat',
+                    extra: {
+                      'mitraNama': order.zasha?.nama,
+                      'kota': order.zasha?.kotaSnippet,
+                      'jarakKm': order.zasha?.jarakKm,
+                    },
+                  )
                 : null,
             icon: const Icon(Icons.forum_outlined, size: 16),
             label: const Text('Chat'),
@@ -1715,8 +1829,7 @@ class _RincianPesananCardState extends State<_RincianPesananCard> {
       (sum, it) =>
           sum +
           ((it.harga +
-                      it.varians.fold<double>(
-                          0, (s, v) => s + v.tambahHarga)) *
+                      it.varians.fold<double>(0, (s, v) => s + v.tambahHarga)) *
                   it.qty)
               .round(),
     );
@@ -1745,8 +1858,11 @@ class _RincianPesananCardState extends State<_RincianPesananCard> {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  const Icon(Icons.receipt_long_rounded,
-                      color: AppColors.navy, size: 18),
+                  const Icon(
+                    Icons.receipt_long_rounded,
+                    color: AppColors.navy,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
@@ -1779,15 +1895,9 @@ class _RincianPesananCardState extends State<_RincianPesananCard> {
                     _RincianItemRow(item: widget.items[i]),
                   ],
                   const Divider(height: 28),
-                  _RincianTotalRow(
-                    label: 'Total Produk',
-                    value: totalProduk,
-                  ),
+                  _RincianTotalRow(label: 'Total Produk', value: totalProduk),
                   const SizedBox(height: 6),
-                  _RincianTotalRow(
-                    label: 'Ongkir',
-                    value: widget.ongkir,
-                  ),
+                  _RincianTotalRow(label: 'Ongkir', value: widget.ongkir),
                   const SizedBox(height: 10),
                   _RincianTotalRow(
                     label: 'Grand Total',
@@ -1927,8 +2037,11 @@ class _MultiPesananNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.delivery_dining_rounded,
-              color: AppColors.navy, size: 20),
+          const Icon(
+            Icons.delivery_dining_rounded,
+            color: AppColors.navy,
+            size: 20,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1978,8 +2091,11 @@ class _ProgresTitikJemput extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.storefront_rounded,
-                    size: 17, color: AppColors.navyDark),
+                const Icon(
+                  Icons.storefront_rounded,
+                  size: 17,
+                  color: AppColors.navyDark,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -2031,8 +2147,9 @@ class _ProgresTitikJemput extends StatelessWidget {
                           fontWeight: e.sudahMampir
                               ? FontWeight.w500
                               : FontWeight.w600,
-                          decoration:
-                              e.sudahMampir ? TextDecoration.lineThrough : null,
+                          decoration: e.sudahMampir
+                              ? TextDecoration.lineThrough
+                              : null,
                           decorationColor: AppColors.slate400,
                         ),
                       ),
@@ -2090,8 +2207,11 @@ class _KoreksiHargaBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.info_outline_rounded,
-                  color: Colors.orange, size: 20),
+              const Icon(
+                Icons.info_outline_rounded,
+                color: Colors.orange,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -2159,18 +2279,21 @@ class _CancelButton extends StatelessWidget {
         side: const BorderSide(color: AppColors.danger),
         foregroundColor: AppColors.danger,
         padding: const EdgeInsets.symmetric(vertical: 14),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       child: loading
           ? const SizedBox(
               width: 18,
               height: 18,
               child: CircularProgressIndicator(
-                  strokeWidth: 2, color: AppColors.danger),
+                strokeWidth: 2,
+                color: AppColors.danger,
+              ),
             )
-          : const Text('Batalkan Order',
-              style: TextStyle(fontWeight: FontWeight.w700)),
+          : const Text(
+              'Batalkan Order',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
     );
   }
 }

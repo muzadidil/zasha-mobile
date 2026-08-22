@@ -24,6 +24,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
+// `show` WAJIB — zasha_core juga mengekspor AppColors (palet GELAP) yang
+// akan bentrok/menimpa AppColors milik zasha_mobile (palet TERANG).
+import 'package:zasha_core/zasha_core.dart' show QuickReplyChips, QuickReview;
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/polling_config.dart';
 import '../../../../core/errors/api_exception.dart';
@@ -114,6 +117,28 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
   bool _thanks = false;
   String? _rateError;
 
+  /// Ulasan cepat yang sedang dipilih (mode radio, lihat QuickReplyChips
+  /// di zasha_core). Isinya ikut ditulis ke _komentarCtrl supaya TIDAK
+  /// perlu kolom baru di backend — tetap satu string `komentar`.
+  String? _ulasanCepat;
+
+  /// Tap chip: isi/kosongkan kolom komentar. Teks yang diketik user secara
+  /// manual TIDAK ditimpa diam-diam — chip cuma menambah di baris atas.
+  void _pilihUlasanCepat(String? teks) {
+    final manual = _komentarCtrl.text.trim() == (_ulasanCepat ?? '')
+        ? ''
+        : _komentarCtrl.text.trim();
+
+    setState(() {
+      _ulasanCepat = teks;
+      _rateError = null;
+      _komentarCtrl.text = [?teks, if (manual.isNotEmpty) manual].join('\n');
+      _komentarCtrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: _komentarCtrl.text.length),
+      );
+    });
+  }
+
   // Rincian item pickup (case-32) — id item yang sedang diproses "Tolak"
   // (null = tidak ada yang sedang submit). Dipakai disable tombol item itu
   // saja, bukan seluruh sheet.
@@ -193,7 +218,9 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
         if (!_titikSama(p.lat, p.lng, titik.jemput.lat, titik.jemput.lng))
           gmaps.LatLng(p.lat, p.lng),
     ];
-    final points = await ref.read(placesRepositoryProvider).directions(
+    final points = await ref
+        .read(placesRepositoryProvider)
+        .directions(
           originLat: titik.jemput.lat,
           originLng: titik.jemput.lng,
           destLat: titik.kedua.lat,
@@ -831,8 +858,9 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
                 ),
                 const SizedBox(height: 6),
               ],
-              for (final item in [...p.items]
-                ..sort((a, b) => a.urutan.compareTo(b.urutan)))
+              for (final item in [
+                ...p.items,
+              ]..sort((a, b) => a.urutan.compareTo(b.urutan)))
                 _buildPickupItemRow(item, p.alamat),
             ],
         ],
@@ -862,10 +890,7 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
             children: [
               Expanded(
                 flex: 3,
-                child: Text(
-                  '${item.namaItem} ×${item.qty}',
-                  style: textStyle,
-                ),
+                child: Text('${item.namaItem} ×${item.qty}', style: textStyle),
               ),
               Expanded(
                 flex: 2,
@@ -1053,12 +1078,18 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
                       final idx = i + 1;
                       final filled = idx <= _bintang;
                       return GestureDetector(
+                        // Ganti bintang → daftar ulasan cepat ikut berubah,
+                        // jadi pilihan lama dibatalkan (bisa jadi sudah tidak
+                        // ada di daftar baru).
                         onTap: _submittingRating
                             ? null
-                            : () => setState(() {
-                                _bintang = idx;
-                                _rateError = null;
-                              }),
+                            : () {
+                                setState(() {
+                                  _bintang = idx;
+                                  _rateError = null;
+                                });
+                                _pilihUlasanCepat(null);
+                              },
                         behavior: HitTestBehavior.opaque,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1072,6 +1103,13 @@ class _OrderMatchedContentState extends ConsumerState<OrderMatchedContent>
                         ),
                       );
                     }),
+                  ),
+                  const SizedBox(height: 14),
+                  QuickReplyChips(
+                    options: QuickReview.untukMitra(_bintang),
+                    selected: _ulasanCepat,
+                    enabled: !_submittingRating,
+                    onSelected: _pilihUlasanCepat,
                   ),
                   const SizedBox(height: 14),
                   TextField(
